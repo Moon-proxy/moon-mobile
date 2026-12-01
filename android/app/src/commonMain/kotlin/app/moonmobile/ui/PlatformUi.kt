@@ -31,6 +31,10 @@ expect fun SystemBarsEffect(dark: Boolean)
 @Composable
 expect fun LandscapeWhileShown()
 
+/** Upright or on its side, as the phone is held, while the report is shown. */
+@Composable
+expect fun AnyOrientationWhileShown()
+
 /** The scale a screen of this smallest width gets when the settings leave it to the app. */
 expect fun autoUiScale(smallestWidthDp: Float): Float
 

@@ -105,6 +105,20 @@ actual fun LandscapeWhileShown() {
     }
 }
 
+/**
+ * The report turns with the phone even when the phone's auto-rotate is off; leaving it hands the
+ * screen back to the phone's own setting.
+ */
+@Composable
+actual fun AnyOrientationWhileShown() {
+    val activity = LocalContext.current.findActivity()
+    DisposableEffect(activity) {
+        val before = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR
+        onDispose { activity?.requestedOrientation = before }
+    }
+}
+
 /** A tablet or an open Fold shows the phone's layout scaled up to its width (drawn for 420 dp). */
 actual fun autoUiScale(smallestWidthDp: Float): Float = (smallestWidthDp / 420f).coerceIn(1f, 2.2f)
 

@@ -15,6 +15,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -77,6 +81,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import app.moonmobile.core.AppState
 import app.moonmobile.core.Core
@@ -99,11 +104,17 @@ internal data class Confirm(
     val request: JSONObject,
 )
 
-private val tabs = listOf("Ядра", "Ордера", "Детекты", "Стратегии", "График")
-private val tabGlyphs = listOf("◉", "≡", "⚑", "⚙", "∿")
+private val tabs = listOf("Ядра", "Ордера", "График", "Детекты", "Стратегии", "Отчёты")
+private val tabGlyphs = listOf("◉", "≡", "∿", "⚑", "⚙", "Σ")
 
 /** The chart takes the whole screen in landscape instead of sitting under the tab bar. */
-private const val CHART_TAB = 4
+private const val CHART_TAB = 2
+
+/**
+ * The report turns with the phone: under the tab bar upright; on its side it takes the whole
+ * screen, as the chart does — under the bars it would show three or four trades.
+ */
+private const val REPORT_TAB = 5
 
 /** The connected app: its tabs over the engine's latest snapshot. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -115,6 +126,8 @@ fun MainScreen(state: AppState) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     // The tab the chart was opened from, to return to.
     var tabBeforeChart by rememberSaveable { mutableIntStateOf(0) }
+    // The tab the report was opened from, for its ✕ on its side.
+    var tabBeforeReport by rememberSaveable { mutableIntStateOf(0) }
     var chartCore by rememberSaveable { mutableLongStateOf(-1L) }
     var chartMarket by rememberSaveable { mutableStateOf("") }
     var confirm by remember { mutableStateOf<Confirm?>(null) }
@@ -162,6 +175,8 @@ fun MainScreen(state: AppState) {
         tab = CHART_TAB
     }
 
+    if (tab == REPORT_TAB) AnyOrientationWhileShown()
+
     if (tab == CHART_TAB) {
         ChartScreen(
             state = state,
@@ -174,98 +189,133 @@ fun MainScreen(state: AppState) {
             },
             onBack = { tab = tabBeforeChart },
         )
-    } else Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("MoonMobile", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            headerLine(state, snapshot),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Palette.textDim,
+    } else BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        if (tab == REPORT_TAB && snapshot != null && maxWidth > maxHeight) {
+            BackHandler { tab = tabBeforeReport }
+            ReportPanel(
+                cores = snapshot.cores,
+                current = null,
+                onPick = openChart,
+                onClose = { tab = tabBeforeReport },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Palette.background)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(4.dp),
+            )
+        } else Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text("MoonMobile", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                headerLine(state, snapshot),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Palette.textDim,
+                            )
+                        }
+                    },
+                    actions = {
+                        UpdateButton { showUpdate = true }
+                        if (tab == 1) {
+                            // «✋ Ручные»: only what was placed by hand from a terminal — this app or
+                            // MoonTerminal; as the market search's «Ликвидность».
+                            Toggle("✋ Ручные", manualOnly) {
+                                manualOnly = !manualOnly
+                                AppPrefs.setFlag(context, "orders_manual_only", manualOnly)
+                            }
+                        }
+                        TextButton(onClick = { showSettings = true }) {
+                            GearIcon(size = 24.dp)
+                        }
+                        TextButton(onClick = {
+                            if (warnings.isEmpty()) {
+                                askDisconnect = true
+                            } else {
+                                exitStep = 1
+                                exitAsk = "disconnect"
+                            }
+                        }) { Text("Закрыть") }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Palette.background),
+                )
+            },
+            bottomBar = {
+                NavigationBar(containerColor = Palette.surface) {
+                    tabs.forEachIndexed { index, title ->
+                        NavigationBarItem(
+                            selected = tab == index,
+                            onClick = {
+                                if (index == CHART_TAB) tabBeforeChart = tab
+                                if (index == REPORT_TAB && tab != REPORT_TAB) tabBeforeReport = tab
+                                tab = index
+                                ordersCore = -1L
+                            },
+                            icon = { Text(tabGlyphs[index], style = MaterialTheme.typography.titleMedium) },
+                            // Six tabs: a size smaller and no letter spacing, so «Стратегии» and
+                            // «Ордера 57» keep to one line on a phone upright.
+                            label = {
+                                Text(
+                                    tabLabel(index, title, snapshot),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp, letterSpacing = 0.sp),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
                         )
                     }
-                },
-                actions = {
-                    UpdateButton { showUpdate = true }
-                    if (tab == 1) {
-                        // «✋ Ручные»: only what was placed by hand from a terminal — this app or
-                        // MoonTerminal; as the market search's «Ликвидность».
-                        Toggle("✋ Ручные", manualOnly) {
-                            manualOnly = !manualOnly
-                            AppPrefs.setFlag(context, "orders_manual_only", manualOnly)
-                        }
-                    }
-                    TextButton(onClick = { showSettings = true }) {
-                        GearIcon(size = 24.dp)
-                    }
-                    TextButton(onClick = {
-                        if (warnings.isEmpty()) {
-                            askDisconnect = true
-                        } else {
-                            exitStep = 1
-                            exitAsk = "disconnect"
-                        }
-                    }) { Text("Закрыть") }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Palette.background),
-            )
-        },
-        bottomBar = {
-            NavigationBar(containerColor = Palette.surface) {
-                tabs.forEachIndexed { index, title ->
-                    NavigationBarItem(
-                        selected = tab == index,
-                        onClick = {
-                            if (index == CHART_TAB) tabBeforeChart = tab
-                            tab = index
-                            ordersCore = -1L
-                        },
-                        icon = { Text(tabGlyphs[index], style = MaterialTheme.typography.titleMedium) },
-                        label = { Text(tabLabel(index, title, snapshot)) },
-                    )
                 }
-            }
-        },
-        snackbarHost = { SnackbarHost(snackbar) },
-        containerColor = Palette.background,
-    ) { padding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-        ) {
-            if (snapshot == null) {
-                Text(
-                    "Подключаюсь к ядрам…",
-                    modifier = Modifier.padding(16.dp),
-                    color = Palette.textDim,
-                )
-            } else {
-                when (tab) {
-                    0 -> CoresTab(
-                        snapshot,
-                        snackbar = snackbar,
-                        hidden = state.balanceHidden,
-                        onToggleHidden = { Session.setBalanceHidden(context, !state.balanceHidden) },
-                        onConfirm = { confirm = it },
-                        onSend = send,
-                        onOrders = { core ->
-                            ordersCore = core
-                            tab = 1
-                        },
+            },
+            snackbarHost = { SnackbarHost(snackbar) },
+            containerColor = Palette.background,
+        ) { padding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+            ) {
+                if (snapshot == null) {
+                    Text(
+                        "Подключаюсь к ядрам…",
+                        modifier = Modifier.padding(16.dp),
+                        color = Palette.textDim,
                     )
-                    1 -> OrdersTab(
-                        snapshot,
-                        manualOnly = manualOnly,
-                        filterCore = ordersCore.takeIf { it >= 0 },
-                        onClearFilter = { ordersCore = -1L },
-                        onConfirm = { confirm = it },
-                        onChart = openChart,
-                    )
-                    2 -> DetectsTab(snapshot, onChart = openChart)
-                    else -> StrategiesTab(snapshot, onSend = send)
+                } else {
+                    when (tab) {
+                        0 -> CoresTab(
+                            snapshot,
+                            snackbar = snackbar,
+                            hidden = state.balanceHidden,
+                            onToggleHidden = { Session.setBalanceHidden(context, !state.balanceHidden) },
+                            onConfirm = { confirm = it },
+                            onSend = send,
+                            onOrders = { core ->
+                                ordersCore = core
+                                tab = 1
+                            },
+                        )
+                        1 -> OrdersTab(
+                            snapshot,
+                            manualOnly = manualOnly,
+                            filterCore = ordersCore.takeIf { it >= 0 },
+                            onClearFilter = { ordersCore = -1L },
+                            onConfirm = { confirm = it },
+                            onChart = openChart,
+                        )
+                        3 -> DetectsTab(snapshot, onChart = openChart)
+                        4 -> StrategiesTab(snapshot, onSend = send)
+                        REPORT_TAB -> ReportPanel(
+                            cores = snapshot.cores,
+                            current = null,
+                            onPick = openChart,
+                            onClose = null,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                        )
+                    }
                 }
             }
         }
