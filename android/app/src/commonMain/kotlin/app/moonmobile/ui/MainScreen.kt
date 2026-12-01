@@ -1190,7 +1190,7 @@ private fun OrdersTab(
         val live = snapshot.orders.firstOrNull { it.core == picked.core && it.uid == picked.uid }
         MoonDialog(
             onDismissRequest = { selected = null },
-            title = { Text("${picked.market} · ${if (picked.short) "SHORT" else "LONG"}") },
+            title = { Text("${marketTitle(picked.core, picked.market)} · ${if (picked.short) "SHORT" else "LONG"}") },
             text = {
                 if (live == null) {
                     Text("Ордер уже закрыт.")
@@ -1208,9 +1208,9 @@ private fun OrdersTab(
                                 Confirm(
                                     title = if (arm) "Panic Sell?" else "Снять Panic Sell?",
                                     text = if (arm) {
-                                        "Позиция ${live.market} будет закрываться по рынку, цена селла пойдёт за стаканом."
+                                        "Позиция ${MarketTitles.of(live.core, live.market)} будет закрываться по рынку, цена селла пойдёт за стаканом."
                                     } else {
-                                        "Panic Sell по ${live.market} будет выключен."
+                                        "Panic Sell по ${MarketTitles.of(live.core, live.market)} будет выключен."
                                     },
                                     action = if (arm) "Panic Sell" else "Снять",
                                     request = JSONObject()
@@ -1227,7 +1227,7 @@ private fun OrdersTab(
                             onConfirm(
                                 Confirm(
                                     title = "Отменить ордер?",
-                                    text = "Ордер на покупку ${live.market} будет отменён.",
+                                    text = "Ордер на покупку ${MarketTitles.of(live.core, live.market)} будет отменён.",
                                     action = "Отменить ордер",
                                     request = JSONObject()
                                         .put("op", "cancel_order")
@@ -1263,7 +1263,7 @@ private fun OrderCard(order: Order, coreName: String, onClick: () -> Unit) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    order.market,
+                    marketTitle(order.core, order.market),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -1394,7 +1394,7 @@ private fun DetectRow(detect: Detect, coreName: String, onClick: () -> Unit) {
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(detect.market, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(marketTitle(detect.core, detect.market), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.width(8.dp))
                 Text(
                     if (detect.alert) "алерт" else if (detect.short) "SHORT" else "LONG",

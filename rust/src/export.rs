@@ -144,6 +144,23 @@ fn bare_coin(coin: &str) -> String {
     coin.to_string()
 }
 
+/// A strategy the core gave no name, as the report spells it: `#0@2` is a hand-placed trade of
+/// core 2, `#5@2` that core's strategy 5. The core has a column of its own, so the label leaves it
+/// out: «Ручная», «Стратегия 5». Any other name stays as it is.
+fn strategy_label(name: &str) -> String {
+    let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    match name.trim().strip_prefix('#').and_then(|rest| rest.split_once('@')) {
+        Some((sid, core)) if digits(sid) && digits(core) => {
+            if sid.trim_start_matches('0').is_empty() {
+                "Ручная".to_string()
+            } else {
+                format!("Стратегия {sid}")
+            }
+        }
+        _ => name.to_string(),
+    }
+}
+
 fn cells(trade: &Trade, names: &HashMap<CoreId, String>, zone: Tz) -> Vec<Cell> {
     vec![
         stamp(trade.close_ms, zone),
@@ -153,7 +170,7 @@ fn cells(trade: &Trade, names: &HashMap<CoreId, String>, zone: Tz) -> Vec<Cell> 
         text(trade.market.clone()),
         text(if trade.short { "Short" } else { "Long" }),
         number(trade.leverage),
-        text(trade.strategy.clone()),
+        text(strategy_label(&trade.strategy)),
         number(trade.buy),
         number(trade.sell),
         number(trade.pct),
@@ -351,6 +368,14 @@ mod tests {
         assert_eq!(digits(5.0), "5");
         assert_eq!(digits(0.0000001), "0.0000001");
         assert_eq!(digits(-1.25), "-1.25");
+    }
+
+    #[test]
+    fn nameless_strategies_read_as_manual_or_numbered() {
+        assert_eq!(strategy_label("#0@2"), "Ручная");
+        assert_eq!(strategy_label("#5@3"), "Стратегия 5");
+        assert_eq!(strategy_label("Drop, 5%"), "Drop, 5%");
+        assert_eq!(strategy_label("#hot@list"), "#hot@list");
     }
 }
 
