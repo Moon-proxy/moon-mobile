@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -41,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -354,7 +356,7 @@ internal fun ReportPanel(
                 CoinField(coinInput) { coinInput = it }
                 Box {
                     Chip(
-                        if (strategy.isEmpty()) "Стратегия: все ▾" else "Стратегия: $strategy ▾",
+                        if (strategy.isEmpty()) "Стратегия: все ▾" else "Стратегия: ${strategyTitle(strategy, byId, many = true)} ▾",
                         selected = strategy.isNotEmpty(),
                     ) { choosingStrategy = true }
                     MoonMenu(expanded = choosingStrategy, onDismissRequest = { choosingStrategy = false }) {
@@ -369,7 +371,7 @@ internal fun ReportPanel(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        "${choice.name.ifEmpty { "ручные" }} · ${choice.trades}" +
+                                        "${if (choice.name.isEmpty()) "ручные" else strategyTitle(choice.name, byId, many = true)} · ${choice.trades}" +
                                             (choice.profit?.let { " · ${dealMoney(it)}" } ?: ""),
                                     )
                                 },
@@ -487,6 +489,27 @@ private fun emptyText(period: ReportPeriod, hint: JSONObject?, byId: Map<Long, C
 /** A strategy of the period for the filter: its name, its trades and their profit. */
 internal data class StrategyChoice(val name: String, val trades: Long, val profit: Double?)
 
+/** A strategy the core gave no name: `#id@core`, as the report spells it. */
+private val NAMELESS_STRATEGY = Regex("""^#(\d+)@(\d+)$""")
+
+/**
+ * What a strategy is called on screen. One the core gave no name comes as `#id@core`: `#0@2` is a
+ * hand-placed trade of core 2, `#5@2` that core's strategy 5 — «Ручная», «Стратегия 5». With
+ * [byId] the core is named after it, for a list that mixes cores ([many]: «Ручные»); a trade's
+ * row names its core already.
+ */
+internal fun strategyTitle(name: String, byId: Map<Long, Core>? = null, many: Boolean = false): String {
+    val match = NAMELESS_STRATEGY.matchEntire(name.trim()) ?: return name
+    val sid = match.groupValues[1]
+    val base = when {
+        sid != "0" -> "Стратегия $sid"
+        many -> "Ручные"
+        else -> "Ручная"
+    }
+    val core = match.groupValues[2].toLongOrNull()?.let { byId?.get(it) }?.name
+    return if (core.isNullOrEmpty()) base else "$base · $core"
+}
+
 private fun parseStrategies(rows: JSONArray): List<StrategyChoice> =
     (0 until rows.length()).mapNotNull { at ->
         val row = rows.optJSONArray(at) ?: return@mapNotNull null
@@ -539,36 +562,66 @@ private fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
+/** One figure of the totals: its caption, its value and the value's colour. */
+private data class TotalFigure(val title: String, val value: String, val color: androidx.compose.ui.graphics.Color = Palette.chartStrong)
+
+/**
+ * The period's totals in an even grid, each figure centered in its cell: as many to a row as fit
+ * (at least [FIGURE_CELL] each), the rows as even as they can be. Upright, on a narrow screen,
+ * «Плюс / минус» and «Винрейт» stay out; on its side every figure shows.
+ */
 @Composable
 private fun TotalsLine(t: ReportTotals) {
-    val profit = t.profit
-    Row(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 6.dp, vertical = 4.dp),
     ) {
-        Figure("Сделок", t.trades.toString())
-        Figure(
-            "Профит",
-            profit?.let { dealMoney(it) } ?: "—",
-            when {
-                profit == null -> Palette.chartStrong
-                profit < 0 -> Palette.terminalRed
-                else -> Palette.terminalGreen
-            },
-        )
-        Figure("Плюс / минус", "${t.wins} / ${t.losses}")
-        t.winrate?.let { Figure("Винрейт", fmt("%.0f%%", it)) }
-        t.pctAvg?.let { Figure("Средний", fmt("%+.2f%%", it)) }
-        t.volume?.let { Figure("Объём", "${plainVolume(it)}$") }
-        t.maxWin?.let { Figure("Лучшая", dealMoney(it), Palette.terminalGreen) }
-        t.maxLoss?.let { Figure("Худшая", dealMoney(it), Palette.terminalRed) }
-        if (t.unvalued > 0) Figure("Без курса USDT", t.unvalued.toString(), Palette.amber)
+        val upright = maxWidth < WIDE_TOTALS
+        val profit = t.profit
+        val figures = buildList {
+            add(TotalFigure("Сделок", t.trades.toString()))
+            add(
+                TotalFigure(
+                    "Профит",
+                    profit?.let { dealMoney(it) } ?: "—",
+                    when {
+                        profit == null -> Palette.chartStrong
+                        profit < 0 -> Palette.terminalRed
+                        else -> Palette.terminalGreen
+                    },
+                ),
+            )
+            if (!upright) {
+                add(TotalFigure("Плюс / минус", "${t.wins} / ${t.losses}"))
+                t.winrate?.let { add(TotalFigure("Винрейт", fmt("%.0f%%", it))) }
+            }
+            t.pctAvg?.let { add(TotalFigure("Средний", fmt("%+.2f%%", it))) }
+            t.volume?.let { add(TotalFigure("Объём", "${plainVolume(it)}$")) }
+            t.maxWin?.let { add(TotalFigure("Лучшая", dealMoney(it), Palette.terminalGreen)) }
+            t.maxLoss?.let { add(TotalFigure("Худшая", dealMoney(it), Palette.terminalRed)) }
+            if (t.unvalued > 0) add(TotalFigure("Без курса USDT", t.unvalued.toString(), Palette.amber))
+        }
+        val fit = (maxWidth / FIGURE_CELL).toInt().coerceAtLeast(1)
+        val rows = (figures.size + fit - 1) / fit
+        val perRow = ((figures.size + rows - 1) / rows.coerceAtLeast(1)).coerceAtLeast(1)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (line in figures.chunked(perRow)) {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    for (figure in line) Figure(figure, Modifier.weight(1f))
+                    // A short last row keeps the cells of the rows above.
+                    repeat(perRow - line.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
     }
 }
+
+/** Narrower than this the panel stands upright on a phone: the shorter set of totals. */
+private val WIDE_TOTALS = 600.dp
+
+/** The least room a figure of the totals gets. */
+private val FIGURE_CELL = 84.dp
 
 private fun plainVolume(value: Double): String = when {
     value >= 1_000_000 -> fmt("%.2fM", value / 1_000_000)
@@ -577,10 +630,18 @@ private fun plainVolume(value: Double): String = when {
 }
 
 @Composable
-private fun Figure(title: String, value: String, color: androidx.compose.ui.graphics.Color = Palette.chartStrong) {
-    Column {
-        Text(title, fontSize = 10.sp, color = Palette.textDim, maxLines = 1)
-        Text(value, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, color = color, maxLines = 1)
+private fun Figure(figure: TotalFigure, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(figure.title, fontSize = 10.sp, color = Palette.textDim, maxLines = 1, textAlign = TextAlign.Center)
+        Text(
+            figure.value,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace,
+            color = figure.color,
+            maxLines = 1,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -639,7 +700,7 @@ private fun TradeRow(row: ReportRow, core: Core?, onClick: () -> Unit) {
             Text(
                 listOfNotNull(
                     core?.name,
-                    row.strategy.ifEmpty { null },
+                    row.strategy.ifEmpty { null }?.let { strategyTitle(it) },
                     row.reason.ifEmpty { null },
                 ).joinToString(" · "),
                 fontSize = 11.sp,

@@ -155,6 +155,10 @@ pub struct RankRow {
     pub core: CoreId,
     pub market: String,
     pub coin: String,
+    /// The market's readable name when the core names it by an index (Hyperliquid spot `@156`
+    /// is `USOL/USDC`): [`crate::snapshot::market_title`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     /// High over low over the interval, percent; `None` while nothing is known yet.
     pub range_pct: Option<f64>,
     /// Signed change over the interval, percent, from the samples.
@@ -388,6 +392,7 @@ impl Ranker {
                     core: *core,
                     market: row.market.clone(),
                     coin: row.coin.clone(),
+                    title: None,
                     range_pct: interval_range(interval, row, stats, sampled),
                     change_pct: sampled.map(|(_, change)| change),
                     vol_24h: stats.map_or(row.vol_24h, |s| s.volume_24h),
@@ -409,6 +414,12 @@ impl Ranker {
         };
         rows.sort_by(|a, b| key(b).total_cmp(&key(a)));
         rows.truncate(limit);
+        // Named after the cut and outside the ranker's lock: the catalog read takes the source's.
+        if let Some(source) = source {
+            for row in &mut rows {
+                row.title = crate::snapshot::market_title(source, row.core, &row.market);
+            }
+        }
         rows
     }
 
@@ -574,6 +585,7 @@ fn demo_rows(core: CoreId, interval: RankInterval, now_ms: i64) -> Vec<RankRow> 
                 core,
                 market: market.to_string(),
                 coin: market.trim_end_matches("USDT").to_string(),
+                title: None,
                 range_pct: Some(f64::from((high - low) / low) * 100.0),
                 change_pct: Some(f64::from((last - first) / first) * 100.0),
                 vol_24h: 4.0e8 / (at as f64 + 1.0),

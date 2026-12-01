@@ -2538,6 +2538,16 @@ fn handle(
             markets.truncate(limit);
             Ok(ok(json!({ "markets": markets })))
         }
+        Call::MarketTitles { items } => {
+            let source = session.market_source();
+            let mut titles = serde_json::Map::new();
+            for item in items.iter().take(200) {
+                if let Some(title) = snapshot::market_title(&source, item.core, item.market.trim()) {
+                    titles.insert(format!("{}:{}", item.core, item.market), json!(title));
+                }
+            }
+            Ok(ok(json!({ "titles": titles })))
+        }
         Call::Search { cores, query, limit } => {
             let limit = limit.clamp(1, 100);
             let query = query.trim().to_string();
@@ -2573,6 +2583,7 @@ fn handle(
                     rows.push(json!({
                         "core": core,
                         "market": market,
+                        "title": snapshot::market_title(&source, core, market),
                         "range_pct": figures.range_pct,
                         "change_pct": figures.change_pct,
                         "vol_24h": figures.vol_24h,

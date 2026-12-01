@@ -451,6 +451,27 @@ pub fn build(
     }
 }
 
+/// What a market is called on screen when the core names it by an index: Hyperliquid spot's
+/// `@156` is `USOL/USDC`, the coin and its quote from the core's catalog. `None` for a market whose
+/// name already says what it is, and for an index the catalog does not hold (yet).
+pub(crate) fn market_title(
+    source: &moon_core::market::MarketDataSource,
+    core: CoreId,
+    market: &str,
+) -> Option<String> {
+    let bare = market.rsplit_once(':').map_or(market, |(_, rest)| rest);
+    if !bare.starts_with('@') {
+        return None;
+    }
+    let label = source.market_label(core, market);
+    let coin = label.display_coin().trim();
+    if coin.is_empty() || coin.starts_with('@') {
+        return None;
+    }
+    let quote = label.quote.trim();
+    Some(if quote.is_empty() { coin.to_string() } else { format!("{coin}/{quote}") })
+}
+
 fn order_dto(core: CoreId, order: &OrderRow) -> OrderDto {
     let pnl_pct = (order.filled && order.buy_price > 0.0 && order.price > 0.0).then(|| {
         let change = (f64::from(order.price) - order.buy_price) / order.buy_price * 100.0;

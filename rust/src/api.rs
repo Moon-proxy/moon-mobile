@@ -184,6 +184,12 @@ pub enum Call {
         #[serde(default = "default_markets_limit")]
         limit: usize,
     },
+    /// Readable names for markets a core names by an index — Hyperliquid spot's `@156` is
+    /// `USOL/USDC` — from each core's catalog: `{"titles": {"core:market": title}}`, only for the
+    /// markets that have one.
+    MarketTitles {
+        items: Vec<ChartRef>,
+    },
     /// Markets matching `query` across several cores, best match first, each named once per
     /// exchange (with the first listed core that reads it). A blank query answers with the
     /// markets the cores have orders or detects on.
