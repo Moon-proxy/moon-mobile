@@ -36,7 +36,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.moonmobile.core.AppState
 import app.moonmobile.core.Phase
@@ -60,13 +59,6 @@ fun SetupScreen(state: AppState) {
 
     // In the logo's style, like the lock screen.
     NeonScreen {
-        Text(
-            "Прямое подключение к вашим ядрам Moonbot, без сервера и бота.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = Neon.dim,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
         when {
             busy || connectingByItself -> Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -130,7 +122,7 @@ private fun Welcome(state: AppState, ensureNotifications: () -> Unit) {
     WayCard(
         title = "Перенести из MoonTerminal",
         text = "В MoonTerminal на ПК задайте пароль: Настройки → Безопасность → «Шифрование файла " +
-            "подключений», сохраните. Перенесите на телефон servers.enc и, по желанию, settings.toml.",
+            "подключений», сохраните. Перенесите на телефон servers.enc.",
         open = way == "import",
         onOpen = { way = if (way == "import") "" else "import" },
     ) {
