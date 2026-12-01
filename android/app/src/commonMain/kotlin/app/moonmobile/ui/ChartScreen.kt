@@ -787,7 +787,10 @@ internal fun ChartScreen(
                             ChartButtons(
                                 view = view,
                                 settings = settings,
-                                joinSplit = ChartPrefs.layers(context).collectAsState().value.joinSplit,
+                                // Only once this core holds a position on this market: before
+                                // that there is no take to join or split.
+                                joinSplit = ChartPrefs.layers(context).collectAsState().value.joinSplit &&
+                                    snapshot?.orders.orEmpty().any { it.core == core && it.market == market && it.filled },
                                 onJoin = { joinOrSplit(true) },
                                 onSplit = { joinOrSplit(false) },
                                 onCancelBuy = {
@@ -2015,7 +2018,7 @@ private fun ChartButtons(
         }
         if (takeShown && joinSplit) {
             // Split between Short and Take, Join between Take and Long: pressed while a take is
-            // held on the book (or just after it is let go).
+            // held on the book (or just after it is let go). Shown only while there is a position.
             val split = Color(0xFF7FC9FF)
             TapButton(
                 label = "Split",
