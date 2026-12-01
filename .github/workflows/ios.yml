@@ -21,8 +21,9 @@ concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: true
 
+# Write: a build from main puts its .ipa into the release of its version.
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   ipa:
@@ -163,3 +164,15 @@ jobs:
           name: MoonMobile-ios-${{ github.run_number }}
           path: out/*.ipa
           if-no-files-found: error
+
+      # Beside the APK in the release of the same version, so it is found on GitHub and downloads
+      # without signing in. A rebuild of the version replaces it; a branch build stays an artifact.
+      - name: Release
+        if: github.ref == 'refs/heads/main' && env.MM_VERSION_NAME != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ipa="out/MoonMobile-ios-v${MM_VERSION_NAME}.ipa"
+          cp out/MoonMobile-ios-*-${{ github.run_number }}.ipa "$ipa"
+          gh release upload "v${MM_VERSION_NAME}" "$ipa" --clobber
+          gh release view "v${MM_VERSION_NAME}" --json assets --jq '.assets[].name'
