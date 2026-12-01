@@ -636,7 +636,7 @@ internal fun ChartScreen(
                     )
                     if (available && !(picking || !chosen)) {
                         BarButton(
-                            "$market ▾",
+                            "${marketTitle(core, market)} ▾",
                             selected = false,
                             onClick = { picking = true },
                         )
@@ -814,7 +814,7 @@ internal fun ChartScreen(
                             )
                         }
                         DetectPanel(
-                            market = market,
+                            market = marketTitle(core, market),
                             exchange = coreInfo?.exchange.orEmpty(),
                             coreName = coreName,
                             vola = view.vola,
@@ -2565,6 +2565,8 @@ private fun parsePickRows(reply: app.moonmobile.core.Reply): List<PickRow>? {
         val o = rows.optJSONObject(at) ?: JSONObject()
         fun number(key: String): Double? =
             if (!o.has(key) || o.isNull(key)) null else o.optDouble(key).takeIf { !it.isNaN() }
+        // A market the core names by an index comes with its readable name.
+        MarketTitles.learn(o.optLong("core"), o.optString("market"), if (o.isNull("title")) null else o.optString("title"))
         PickRow(
             core = o.optLong("core"),
             market = o.optString("market"),
@@ -2695,7 +2697,7 @@ private fun TabStrip(
                         Spacer(Modifier.width(4.dp))
                     }
                     Text(
-                        tab.second,
+                        marketTitle(tab.first, tab.second),
                         fontFamily = FontFamily.Monospace,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                         fontSize = tabFont,
@@ -3616,7 +3618,7 @@ private fun PickLine(row: PickRow, core: Core?, showCore: Boolean, ranking: Bool
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                row.market,
+                marketTitle(row.core, row.market),
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold,
                 fontSize = 12.sp,
