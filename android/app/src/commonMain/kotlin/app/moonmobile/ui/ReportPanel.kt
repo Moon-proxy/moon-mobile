@@ -200,14 +200,16 @@ private val timeFormat = DateFormat("dd.MM HH:mm")
 
 /**
  * The cores' report as MoonTerminal keeps it: closed trades of the period, newest first, with the
- * period's totals. A tap on a trade opens its chart. Fills the chart's area.
+ * period's totals. A tap on a trade opens its chart. Fills the chart's area, or the main screen's
+ * «Отчёты» tab: there [current] is null (no chart to narrow to) and [onClose] is null while the
+ * tab bar is on screen (nothing to close).
  */
 @Composable
 internal fun ReportPanel(
     cores: List<Core>,
     current: Pair<Long, String>?,
     onPick: (Long, String) -> Unit,
-    onClose: () -> Unit,
+    onClose: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val context = platformContext()
@@ -314,63 +316,77 @@ internal fun ReportPanel(
                         AppPrefs.setText(context, "report_period", p.name)
                     }
                 }
-                Spacer(Modifier.width(6.dp))
-                Chip(
-                    if (chartCoreOnly) "Ядро графика" else "Все ядра",
-                    selected = chartCoreOnly,
-                ) {
-                    chartCoreOnly = !chartCoreOnly
-                    AppPrefs.setFlag(context, "report_chart_core", chartCoreOnly)
+                if (current != null) {
+                    Spacer(Modifier.width(6.dp))
+                    Chip(
+                        if (chartCoreOnly) "Ядро графика" else "Все ядра",
+                        selected = chartCoreOnly,
+                    ) {
+                        chartCoreOnly = !chartCoreOnly
+                        AppPrefs.setFlag(context, "report_chart_core", chartCoreOnly)
+                    }
                 }
             }
             if (loading) {
                 CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = Palette.accent)
             }
-            TextButton(onClick = onClose) { Text("✕", color = Palette.chartLabel) }
+            if (onClose != null) {
+                TextButton(onClick = onClose) { Text("✕", color = Palette.chartLabel) }
+            } else {
+                Spacer(Modifier.width(10.dp))
+            }
         }
-        // Narrowing and export.
+        // Narrowing and export: on a narrow screen (upright) the filters scroll sideways and
+        // «Выгрузить» stays at the right.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CoinField(coinInput) { coinInput = it }
-            Box {
-                Chip(
-                    if (strategy.isEmpty()) "Стратегия: все ▾" else "Стратегия: $strategy ▾",
-                    selected = strategy.isNotEmpty(),
-                ) { choosingStrategy = true }
-                MoonMenu(expanded = choosingStrategy, onDismissRequest = { choosingStrategy = false }) {
-                    DropdownMenuItem(
-                        text = { Text("Все стратегии") },
-                        onClick = {
-                            strategy = ""
-                            choosingStrategy = false
-                        },
-                    )
-                    for (choice in strategies) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CoinField(coinInput) { coinInput = it }
+                Box {
+                    Chip(
+                        if (strategy.isEmpty()) "Стратегия: все ▾" else "Стратегия: $strategy ▾",
+                        selected = strategy.isNotEmpty(),
+                    ) { choosingStrategy = true }
+                    MoonMenu(expanded = choosingStrategy, onDismissRequest = { choosingStrategy = false }) {
                         DropdownMenuItem(
-                            text = {
-                                Text(
-                                    "${choice.name.ifEmpty { "ручные" }} · ${choice.trades}" +
-                                        (choice.profit?.let { " · ${dealMoney(it)}" } ?: ""),
-                                )
-                            },
+                            text = { Text("Все стратегии") },
                             onClick = {
-                                strategy = choice.name
+                                strategy = ""
                                 choosingStrategy = false
                             },
                         )
+                        for (choice in strategies) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        "${choice.name.ifEmpty { "ручные" }} · ${choice.trades}" +
+                                            (choice.profit?.let { " · ${dealMoney(it)}" } ?: ""),
+                                    )
+                                },
+                                onClick = {
+                                    strategy = choice.name
+                                    choosingStrategy = false
+                                },
+                            )
+                        }
                     }
                 }
+                Chip("Эмулятор", selected = emulator) {
+                    emulator = !emulator
+                    AppPrefs.setFlag(context, "report_emulator", emulator)
+                }
             }
-            Chip("Эмулятор", selected = emulator) {
-                emulator = !emulator
-                AppPrefs.setFlag(context, "report_emulator", emulator)
-            }
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.width(6.dp))
             Chip("Выгрузить", selected = false) { exporting = true }
         }
         exportNote?.let {
@@ -413,7 +429,7 @@ internal fun ReportPanel(
                 TradeRow(row, byId[row.core]) {
                     if (row.market.isNotEmpty()) {
                         onPick(row.core, row.market)
-                        onClose()
+                        onClose?.invoke()
                     }
                 }
             }

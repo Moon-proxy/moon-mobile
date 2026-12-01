@@ -89,6 +89,13 @@ actual fun LandscapeWhileShown() {
 }
 
 /**
+ * Outside the chart the app already turns either way (Info.plist); iOS's own rotation lock is not
+ * the app's to override.
+ */
+@Composable
+actual fun AnyOrientationWhileShown() {}
+
+/**
  * An iPad gets less of the phone's layout scaled up than an Android tablet: 40% of a
  * point-for-point scale-up (an 11-inch iPad, 834 points, comes to about 140%), so the chart's bar
  * and the market search keep their room.
