@@ -62,7 +62,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -76,6 +75,8 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -1956,9 +1957,9 @@ private fun BoxScope.ChartNote(view: ChartView) {
 }
 
 /**
- * The buttons on the picture. Short and Long sit at the plot's left edge beside the price
- * scale: Short under the funding and detect captions, Long at the very bottom over the volume
- * scale. Cancel Buy and Panic Sell sit at the bottom right, just above the volume band; while
+ * The buttons on the picture. Short, Split, Take, Join and Long sit at the plot's left edge beside
+ * the price scale, in equal steps: Short under the funding and detect captions, Long at the very
+ * bottom over the volume scale. Cancel Buy and Panic Sell sit at the bottom right, just above the volume band; while
  * the window is dragged into the past, LIVE brings it back.
  *
  * Short and Long belong to touch mode, where they are held while the other hand taps the book.
@@ -1990,65 +1991,72 @@ private fun ChartButtons(
         }
     }
     Box(modifier = Modifier.fillMaxSize()) {
-        if (sides) {
-            SideButton(
-                label = "Short",
-                color = terminalRed,
-                hold = holdShort,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(start = left, top = (view.captionsBottom / density).dp + 4.dp),
-            )
-            SideButton(
-                label = "Long",
-                color = terminalGreen,
-                hold = holdLong,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = left, bottom = floor)
-                    .onSizeChanged {
-                        // The picture moves its volume scale out from under the button.
-                        val inset = it.width + 8f * density
-                        if (abs(view.leftInset - inset) > 1f) {
-                            view.leftInset = inset
-                            view.redraw.trySend(Unit)
-                        }
-                    },
-            )
-        }
-        if (takeShown && joinSplit) {
-            // Split between Short and Take, Join between Take and Long: pressed while a take is
-            // held on the book (or just after it is let go). Shown only while there is a position.
-            val split = Color(0xFF7FC9FF)
-            TapButton(
-                label = "Split",
-                color = split,
-                onClick = onSplit,
-                modifier = Modifier
-                    .align(BiasAlignment(-1f, -0.45f))
-                    .padding(start = left),
-            )
-            TapButton(
-                label = "Join",
-                color = split,
-                onClick = onJoin,
-                modifier = Modifier
-                    .align(BiasAlignment(-1f, 0.45f))
-                    .padding(start = left),
-            )
-        }
-        if (takeShown) {
-            // Between Short and Long: held while a tap on the book moves the exit or the entries.
-            SideButton(
-                label = "Take",
-                color = Color(0xFFB8BCC4),
-                hold = holdTake,
-                hint = "Держите Take и нажмите на стакан — переставит выход или ордера",
-                onPress = { takeStep = 0 },
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(start = left),
-            )
+        // Short, Split, Take, Join and Long down the plot's left edge in equal steps, from under
+        // the captions (funding, detect) to the volume band: Short and Long at the ends, Take in
+        // the middle. Fixed places on the screen ran into each other when the captions took more
+        // room. A button that is not shown keeps its place empty.
+        Layout(
+            content = {
+                if (sides) {
+                    SideButton(
+                        label = "Short",
+                        color = terminalRed,
+                        hold = holdShort,
+                        modifier = Modifier.layoutId(0),
+                    )
+                }
+                if (takeShown && joinSplit) {
+                    // Pressed while a take is held on the book (or just after it is let go).
+                    // Shown only while there is a position.
+                    val split = Color(0xFF7FC9FF)
+                    TapButton(label = "Split", color = split, onClick = onSplit, modifier = Modifier.layoutId(1))
+                    TapButton(label = "Join", color = split, onClick = onJoin, modifier = Modifier.layoutId(3))
+                }
+                if (takeShown) {
+                    // Held while a tap on the book moves the exit or the entries.
+                    SideButton(
+                        label = "Take",
+                        color = Color(0xFFB8BCC4),
+                        hold = holdTake,
+                        hint = "Держите Take и нажмите на стакан — переставит выход или ордера",
+                        onPress = { takeStep = 0 },
+                        modifier = Modifier.layoutId(2),
+                    )
+                }
+                if (sides) {
+                    SideButton(
+                        label = "Long",
+                        color = terminalGreen,
+                        hold = holdLong,
+                        modifier = Modifier
+                            .layoutId(4)
+                            .onSizeChanged {
+                                // The picture moves its volume scale out from under the button.
+                                val inset = it.width + 8f * density
+                                if (abs(view.leftInset - inset) > 1f) {
+                                    view.leftInset = inset
+                                    view.redraw.trySend(Unit)
+                                }
+                            },
+                    )
+                }
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = left, top = (view.captionsBottom / density).dp + 4.dp, bottom = floor),
+        ) { measurables, constraints ->
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val placed = measurables.map { (it.layoutId as Int) to it.measure(loose) }
+            // One button's height: a note beside a held button only makes its row taller.
+            val button = placed.minOfOrNull { it.second.height } ?: 0
+            layout(constraints.maxWidth, constraints.maxHeight) {
+                val first = button / 2f
+                val last = constraints.maxHeight - button / 2f
+                placed.forEach { (slot, placeable) ->
+                    val center = first + (last - first) * slot / 4f
+                    placeable.placeRelative(0, (center - placeable.height / 2f).roundToInt())
+                }
+            }
         }
         Row(
             modifier = Modifier
