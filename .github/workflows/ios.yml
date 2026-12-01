@@ -28,7 +28,8 @@ jobs:
   ipa:
     # macOS minutes count ten times against the account's free allowance: only this branch
     # and manual runs build here.
-    runs-on: macos-15
+    # GitHub had no arm64 macOS machines on 2026-12-01: this branch builds the same code on Intel.
+    runs-on: macos-15-intel
     timeout-minutes: 60
     env:
       # The oldest iOS the app runs on; the Rust library and the app agree on it.
