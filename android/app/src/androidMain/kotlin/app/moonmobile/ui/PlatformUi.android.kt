@@ -232,6 +232,15 @@ actual fun writeFileBytes(path: String, bytes: ByteArray) {
 actual fun readAssetText(context: PlatformContext, name: String): String =
     context.assets.open(name).bufferedReader().use { it.readText() }
 
+actual fun extractAsset(context: PlatformContext, name: String, target: String): Boolean =
+    try {
+        val file = File(target).apply { parentFile?.mkdirs() }
+        context.assets.open(name).use { input -> file.outputStream().use { input.copyTo(it) } }
+        true
+    } catch (e: java.io.IOException) {
+        false
+    }
+
 actual class ChartFrame actual constructor(width: Int, height: Int) {
     // The bridge draws into this memory directly; the bitmap is what the screen shows.
     private val buffer = ByteBuffer.allocateDirect(width * height * 4)

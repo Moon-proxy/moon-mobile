@@ -17,6 +17,9 @@ crate-type = ["cdylib", "rlib"]
 android = ["dep:jni"]
 # The C entry points the iOS app calls (src/ffi.rs, declared in include/moonmobile.h).
 ffi = []
+# The station-side gateway (src/gateway/server.rs, the `moonmobile-gateway` binary): the engine
+# runs on the station's server with the keys the station holds; the phone reaches it over SSH.
+gateway = []
 
 [dependencies]
 # MoonTerminal's logic without its window. Built from a local checkout of the released tag with
@@ -49,6 +52,16 @@ zeroize = "1"
 # moon-remote's errors, read back for the app's words; the version moon-core already builds with.
 anyhow = "1"
 zip = { version = "9.0.3", default-features = false, features = ["deflate-flate2"] }
+# The phone's link to the gateway on the station (src/gateway/client.rs): the SSH client and the
+# runtime moon-remote already builds with, and deflate for snapshots and chart frames.
+russh = { version = "0.65", default-features = false, features = ["ring", "rsa"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "io-util", "sync", "macros"] }
+flate2 = "1"
+
+[[bin]]
+name = "moonmobile-gateway"
+path = "src/bin/gateway.rs"
+required-features = ["gateway"]
 
 [profile.release]
 opt-level = 3

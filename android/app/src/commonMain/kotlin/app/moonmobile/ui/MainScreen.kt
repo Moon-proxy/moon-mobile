@@ -12,6 +12,7 @@ import androidx.compose.runtime.collectAsState
 import app.moonmobile.core.AppPrefs
 import app.moonmobile.core.Notifier
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -212,7 +213,9 @@ fun MainScreen(state: AppState) {
                             Text(
                                 headerLine(state, snapshot),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = Palette.textDim,
+                                color = if (state.link != null) Palette.red else Palette.textDim,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     },
@@ -429,11 +432,13 @@ private fun exitWarnings(snapshot: Snapshot?): List<String> {
 }
 
 private fun headerLine(state: AppState, snapshot: Snapshot?): String {
+    if (state.link != null) return "нет связи со станцией · переподключаюсь"
     if (snapshot == null) return "подключение…"
     val ready = snapshot.cores.count { it.status == "ready" }
     val active = snapshot.cores.count { it.active }
     val demo = if (state.demo) "демо · " else ""
-    return "${demo}на связи $ready из $active"
+    val via = if (state.viaStation) "через станцию · " else ""
+    return "${demo}${via}на связи $ready из $active"
 }
 
 private fun tabLabel(index: Int, title: String, snapshot: Snapshot?): String {
@@ -1505,7 +1510,17 @@ private fun CoreStrategies(
         StrategyEditor(core, editing.id, onBack = { openStrategy = null })
         return
     }
-    val byFolder: Map<String, List<Strategy>> = remember(rows) { rows.groupBy { it.folder } }
+    val context = platformContext()
+    // «Все / Включённые / Выключенные», kept across launches.
+    var filter by remember { mutableStateOf(AppPrefs.text(context, "strategies_filter", "all")) }
+    val shown = remember(rows, filter) {
+        when (filter) {
+            "on" -> rows.filter { it.checked }
+            "off" -> rows.filter { !it.checked }
+            else -> rows
+        }
+    }
+    val byFolder: Map<String, List<Strategy>> = remember(shown) { shown.groupBy { it.folder } }
     val showFolders = byFolder.size > 1 || byFolder.keys.any { it.isNotEmpty() }
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -1533,10 +1548,27 @@ private fun CoreStrategies(
                 )
             }
         }
+        if (rows.isNotEmpty()) {
+            val on = rows.count { it.checked }
+            Row(
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                for ((key, title) in listOf("all" to "Все ${rows.size}", "on" to "Включённые $on", "off" to "Выключенные ${rows.size - on}")) {
+                    FilterPill(title, selected = filter == key) {
+                        filter = key
+                        AppPrefs.setText(context, "strategies_filter", key)
+                    }
+                }
+            }
+        }
         ListGrid(
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp),
             spacing = 6.dp,
         ) {
+            if (rows.isNotEmpty() && shown.isEmpty()) {
+                wide { EmptyNote(if (filter == "on") "Включённых стратегий нет." else "Выключенных стратегий нет.") }
+            }
             if (rows.isEmpty()) {
                 wide {
                     EmptyNote(
@@ -1577,6 +1609,29 @@ private fun CoreStrategies(
                 }
             }
         }
+    }
+}
+
+/** One choice of a small filter row: «Все», «Включённые», «Выключенные». */
+@Composable
+private fun FilterPill(text: String, selected: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        modifier = Modifier
+            .height(30.dp)
+            .clip(shape)
+            .background(if (selected) Palette.accent.copy(alpha = 0.22f) else Palette.surface)
+            .border(1.dp, if (selected) Palette.accent else Palette.grey.copy(alpha = 0.5f), shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) Palette.accent else Palette.textDim,
+            maxLines = 1,
+        )
     }
 }
 

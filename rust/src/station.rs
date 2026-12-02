@@ -162,9 +162,13 @@ where
 }
 
 /// Hand in the app's SSH key, or make one: `{"key"?, "public"}`; `key` comes back only when it
-/// was made here, for the app to keep.
-pub fn key(given: Option<&str>) -> ApiResult<Value> {
+/// was made here, for the app to keep. `data_dir` binds the data root (where the servers' pins
+/// live) when no engine has: the station is used before any connection to the cores.
+pub fn key(given: Option<&str>, data_dir: Option<&str>) -> ApiResult<Value> {
     let internal = |e: anyhow::Error| ApiError::new("internal", format!("{e:#}"));
+    if let Some(dir) = data_dir.map(str::trim).filter(|d| !d.is_empty()) {
+        crate::open::init_process(dir)?;
+    }
     let (text, made) = match given.map(str::trim).filter(|t| !t.is_empty()) {
         Some(text) => (Zeroizing::new(text.to_owned()), false),
         None => (moon_remote::app_key::generate_openssh("moonmobile").map_err(internal)?, true),
@@ -482,12 +486,12 @@ mod tests {
 
     #[test]
     fn a_key_made_here_comes_back_and_is_taken_again() {
-        let made = key(None).unwrap();
+        let made = key(None, None).unwrap();
         let text = made["key"].as_str().unwrap().to_owned();
         let public = made["public"].as_str().unwrap().to_owned();
         assert!(public.starts_with("ssh-ed25519 "), "{public}");
         assert!(text.contains("OPENSSH PRIVATE KEY"));
-        let again = key(Some(&text)).unwrap();
+        let again = key(Some(&text), None).unwrap();
         assert_eq!(again["public"], json!(public));
         assert!(again.get("key").is_none());
     }
@@ -510,4 +514,170 @@ mod tests {
         let e = login.first_access().err().unwrap();
         assert_eq!(error_text(&e), "Введите пароль сервера.");
     }
+}
+
+/// Log in as the station's administrator with the phone's key and the confirmed pin.
+fn admin_login(target: &Target) -> anyhow::Result<moon_remote::ssh::Conn> {
+    let hosts = Hosts::load(&Hosts::path())?;
+    let host = hosts
+        .get(&target.addr())
+        .ok_or_else(|| anyhow::anyhow!("станция {} не настроена с этого телефона", target.addr()))?;
+    let admin = host
+        .admin
+        .clone()
+        .ok_or_else(|| anyhow::anyhow!("установка станции {} не была завершена", target.addr()))?;
+    let key = moon_remote::app_key::load_or_create()?;
+    moon_remote::ssh::Conn::open(
+        target,
+        &moon_remote::ssh::Auth::Key { user: &admin, key: &key },
+        &host.fingerprint,
+    )
+    .map_err(|e| match e {
+        OpenError::Refused { .. } => anyhow::anyhow!(
+            "станция не пустила администратора {admin} с ключом этого телефона"
+        ),
+        other => anyhow::anyhow!("{other}"),
+    })
+}
+
+/// Put MoonMobile's gateway on the station from `binary` (the app's own copy), or take it off:
+/// the engine «через станцию» runs there on the keys the station holds.
+pub fn gateway(server: &Server, binary: &str, remove: bool) -> ApiResult<Value> {
+    let target = server.target()?;
+    let binary = binary.trim().to_owned();
+    if !remove && (binary.is_empty() || !std::path::Path::new(&binary).is_file()) {
+        return Err(ApiError::new("no_gateway_binary", "В этой сборке приложения нет шлюза для станции."));
+    }
+    let bin = crate::gateway::BINARY;
+    start(if remove { "gateway_remove" } else { "gateway" }, move |say| {
+        let conn = admin_login(&target)?;
+        say(Progress::Text("Вход на станцию выполнен.".into()));
+        let long = std::time::Duration::from_secs(300);
+        let short = std::time::Duration::from_secs(90);
+        if remove {
+            let out = conn.run(&format!("if [ -x {bin} ]; then sudo -n {bin} remove; else echo absent; fi"), b"", short)?;
+            anyhow::ensure!(out.ok(), "шлюз не удалился: {}", out.stderr_text());
+            say(Progress::Text("Шлюз удалён со станции.".into()));
+            return Ok(json!({ "removed": true }));
+        }
+        let arch = conn.run("uname -m", b"", short)?.stdout_text().trim().to_owned();
+        anyhow::ensure!(arch == "x86_64", "шлюз собран для серверов x86_64, а этот сервер — {arch}");
+        let bytes = std::fs::read(&binary).map_err(|e| anyhow::anyhow!("файл шлюза: {e}"))?;
+        say(Progress::Text(format!("Загрузка шлюза на станцию ({:.1} МБ)…", bytes.len() as f64 / 1e6)));
+        let out = conn.run(
+            &format!("t=$(mktemp) && cat >\"$t\" && sudo -n install -D -m 0755 \"$t\" {bin}; r=$?; rm -f \"$t\"; exit $r"),
+            &bytes,
+            long,
+        )?;
+        anyhow::ensure!(out.ok(), "шлюз не загрузился: {}", out.stderr_text());
+        say(Progress::Text("Шлюз загружен, запускаю службу…".into()));
+        let out = conn.run(&format!("sudo -n {bin} install"), b"", short)?;
+        anyhow::ensure!(out.ok(), "служба шлюза не запустилась: {}", out.stderr_text());
+        let version = conn.run(&format!("{bin} version"), b"", short)?.stdout_text().trim().to_owned();
+        say(Progress::Text(format!("Шлюз {version} работает на станции.")));
+        Ok(json!({ "installed": true, "version": version }))
+    })
+}
+
+/// Take one of the phone's cores off the station: found there by its key, whatever uid the station
+/// gave it (MoonTerminal and the phone number their cores apart).
+pub fn drop_core(server: &Server, core: Option<StationCore>) -> ApiResult<Value> {
+    let target = server.target()?;
+    let core = core.ok_or_else(|| ApiError::new("not_found", "no such core"))?;
+    start("cores_remove", move |say| {
+        let state = remote::bot::bot_state(&target)?;
+        let fp = moon_core::station_api::key_fingerprint(core.key.expose());
+        let uids: Vec<u64> = state
+            .station
+            .as_ref()
+            .and_then(|s| s.cores.as_ref())
+            .map(|cores| {
+                cores
+                    .iter()
+                    .filter(|c| c.key_fp.as_deref() == Some(fp.as_str()))
+                    .map(|c| c.uid)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if uids.is_empty() {
+            say(Progress::Text(format!("На станции ядра «{}» нет.", core.name)));
+            return Ok(json!({ "removed": 0 }));
+        }
+        remote::remove_cores(&target, &uids, say)?;
+        Ok(json!({ "removed": uids.len() }))
+    })
+}
+
+/// The stations in MoonTerminal's `remote/hosts.toml`: `{"hosts":[{"host","port","fingerprint","admin"}]}`.
+/// Nothing in that file is secret; the terminal's own key stays on the computer.
+pub fn terminal_hosts(text: &str) -> ApiResult<Value> {
+    #[derive(Deserialize)]
+    struct File {
+        #[serde(default, rename = "host")]
+        hosts: Vec<Entry>,
+    }
+    #[derive(Deserialize)]
+    struct Entry {
+        addr: String,
+        fingerprint: String,
+        #[serde(default)]
+        admin: Option<String>,
+    }
+    let file: File = toml::from_str(text)
+        .map_err(|e| ApiError::new("bad_file", format!("Это не hosts.toml MoonTerminal: {e}")))?;
+    let hosts: Vec<Value> = file
+        .hosts
+        .into_iter()
+        .filter_map(|entry| {
+            let admin = entry.admin.filter(|a| !a.trim().is_empty())?;
+            let (host, port) = match entry.addr.rsplit_once(':') {
+                Some((host, port)) if !host.contains(':') => (host.to_owned(), port.parse::<u16>().ok()?),
+                _ => (entry.addr.clone(), 22),
+            };
+            Some(json!({ "host": host, "port": port, "fingerprint": entry.fingerprint, "admin": admin }))
+        })
+        .collect();
+    Ok(crate::api::ok(json!({ "hosts": hosts })))
+}
+
+/// Take over a station another app set up (MoonTerminal): log in as its administrator with this
+/// phone's key — added on the server beforehand — against the host key that app confirmed, then
+/// keep both here, as if the phone had set the station up.
+pub fn adopt(server: &Server, fingerprint: String, admin: String) -> ApiResult<Value> {
+    let target = server.target()?;
+    let fingerprint = fingerprint.trim().to_owned();
+    let admin = admin.trim().to_owned();
+    if fingerprint.is_empty() || admin.is_empty() {
+        return Err(ApiError::new("bad_request", "нет отпечатка ключа сервера или имени администратора"));
+    }
+    start("adopt", move |say| {
+        let key = moon_remote::app_key::load_or_create()?;
+        let conn = moon_remote::ssh::Conn::open(
+            &target,
+            &moon_remote::ssh::Auth::Key { user: &admin, key: &key },
+            &fingerprint,
+        )
+        .map_err(|e| match e {
+            OpenError::Refused { .. } => anyhow::anyhow!(
+                "сервер не принял ключ телефона для {admin}: добавьте его командой выше и повторите"
+            ),
+            OpenError::HostKeyChanged { presented, .. } => anyhow::anyhow!(
+                "ключ сервера не тот, что в MoonTerminal ({presented}); проверьте адрес"
+            ),
+            other => anyhow::anyhow!("{other}"),
+        })?;
+        say(Progress::Text("Вход на станцию по ключу телефона выполнен.".into()));
+        let out = conn.run("test -f /etc/moon-station/station.toml && echo station", b"", std::time::Duration::from_secs(30))?;
+        anyhow::ensure!(out.stdout_text().contains("station"), "на этом сервере нет станции MoonTerminal");
+        let path = Hosts::path();
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let mut hosts = Hosts::load(&path)?;
+        hosts.pin(&target.addr(), &fingerprint)?;
+        hosts.set_admin(&target.addr(), &admin)?;
+        hosts.save(&path)?;
+        say(Progress::Text("Станция перенесена в приложение.".into()));
+        Ok(json!({ "adopted": true }))
+    })
 }

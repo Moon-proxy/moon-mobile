@@ -124,6 +124,20 @@ jobs:
             build --release --locked --features android
           ls -la ../android/app/src/androidMain/jniLibs/arm64-v8a/
 
+      # «Через станцию»: the gateway the app puts on the station's server (rust/src/gateway), a
+      # static x86_64 Linux binary like MoonTerminal's station, carried in the APK's assets.
+      - name: Station gateway (x86_64-linux-musl)
+        working-directory: rust
+        env:
+          CFLAGS_x86_64_unknown_linux_musl: -march=x86-64 -mtune=generic
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends musl-tools
+          rustup target add x86_64-unknown-linux-musl
+          cargo build --release --locked --features gateway --bin moonmobile-gateway --target x86_64-unknown-linux-musl
+          install -D -m 0755 target/x86_64-unknown-linux-musl/release/moonmobile-gateway \
+            ../android/app/src/androidMain/assets/gateway/moonmobile-gateway-x86_64
+          ls -la ../android/app/src/androidMain/assets/gateway/
+
       # Android 15+ may run with 16 KB memory pages; a library aligned to 4 KB does not load there.
       - name: Check 16 KB alignment
         run: |
