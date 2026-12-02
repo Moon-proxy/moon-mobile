@@ -54,10 +54,21 @@ struct Reply {
 
 /// The SSH login and its channel.
 struct Link {
-    _handle: Handle<Pin>,
-    writer: tokio::sync::Mutex<WriteHalf<Stream>>,
+    rt: tokio::runtime::Handle,
+    handle: Option<Handle<Pin>>,
+    writer: Option<tokio::sync::Mutex<WriteHalf<Stream>>>,
     pending: Arc<Mutex<HashMap<u32, SyncSender<Reply>>>>,
     alive: Arc<AtomicBool>,
+}
+
+impl Drop for Link {
+    fn drop(&mut self) {
+        // russh closes a channel by spawning on the runtime: whichever thread lets the link go,
+        // it goes inside the runtime.
+        let _inside = self.rt.enter();
+        drop(self.writer.take());
+        drop(self.handle.take());
+    }
 }
 
 /// A chart picture the phone holds, with the request and reply it came with.
@@ -228,8 +239,9 @@ impl Client {
                 .map_err(|e| lost(format!("Запуск шлюза: {e}")))?;
             let (reader, writer) = tokio::io::split(channel.into_stream());
             let link = Arc::new(Link {
-                _handle: handle,
-                writer: tokio::sync::Mutex::new(writer),
+                rt: tokio::runtime::Handle::current(),
+                handle: Some(handle),
+                writer: Some(tokio::sync::Mutex::new(writer)),
                 pending: Arc::new(Mutex::new(HashMap::new())),
                 alive: Arc::new(AtomicBool::new(true)),
             });
@@ -306,7 +318,10 @@ impl Client {
         link.pending.lock().unwrap_or_else(|e| e.into_inner()).insert(id, tx);
         let bytes = super::frame(id, kind, body);
         let sent = self.rt.block_on(async {
-            let mut writer = link.writer.lock().await;
+            let Some(writer) = link.writer.as_ref() else {
+                return Err(std::io::Error::other("the link is closed"));
+            };
+            let mut writer = writer.lock().await;
             writer.write_all(&bytes).await?;
             writer.flush().await
         });
@@ -428,7 +443,9 @@ impl Client {
 impl Drop for Client {
     fn drop(&mut self) {
         // Dropping the link closes the channel and the login; the runtime goes with the client.
-        self.link.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let _inside = self.rt.enter();
+        let link = self.link.lock().unwrap_or_else(|e| e.into_inner()).take();
+        drop(link);
     }
 }
 
