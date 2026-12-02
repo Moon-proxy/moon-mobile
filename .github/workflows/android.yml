@@ -196,10 +196,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # What is new, as the phone's update prompt shows it: the changelog's first block.
+          {
+            echo "Что нового:"
+            echo
+            awk 'NR == 1 { next } /^$/ { exit } { print }' android/app/src/androidMain/assets/changelog.txt
+            echo
+            echo "Коммит ${{ github.sha }}. Возможности приложения описаны в README."
+          } > release-notes.md
           gh release create "v${MM_VERSION_NAME}" out/*.apk "out/MoonMobile-v${MM_VERSION_NAME}.version.json" \
             --target "${{ github.sha }}" \
             --title "MoonMobile v${MM_VERSION_NAME}" \
-            --notes "Коммит ${{ github.sha }}. Возможности приложения описаны в README." \
+            --notes-file release-notes.md \
             --latest
 
       # The in-app update: the APK and then version.json (so a phone never sees a version whose
