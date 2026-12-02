@@ -1,0 +1,124 @@
+name: MoonTerminal update
+
+# Once a day: is there a MoonTerminal release newer than the tag scripts/fetch-moon-core.sh pins?
+# If so, the bridge is moved to it on a branch of its own — the tag, our patches on top, the
+# MoonProto commit that release builds with — then checked and tested, and a pull request says
+# how it went. Nothing is released from here: the branch goes to main the usual way, after a
+# check on live cores.
+on:
+  schedule:
+    - cron: "23 7 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: moonterminal-update
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Newer release?
+        id: tag
+        run: |
+          pinned=$(sed -n 's/^TAG="\(.*\)"$/\1/p' scripts/fetch-moon-core.sh)
+          latest=$(git ls-remote --tags https://github.com/Moonbot-Tech/MoonTerminal.git \
+            | sed -n 's#.*refs/tags/\(v[0-9]*\.[0-9]*\.[0-9]*\)$#\1#p' | sort -V | tail -1)
+          echo "pinned $pinned, latest $latest"
+          branch="kmp-moonterminal-$latest"
+          if [ -z "$latest" ] || [ "$latest" = "$pinned" ] \
+             || [ "$(printf '%s\n%s\n' "$pinned" "$latest" | sort -V | tail -1)" = "$pinned" ]; then
+            echo "Nothing newer."
+            exit 0
+          fi
+          if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+            echo "$branch is already there."
+            exit 0
+          fi
+          {
+            echo "pinned=$pinned"
+            echo "latest=$latest"
+            echo "branch=$branch"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Move to it
+        if: steps.tag.outputs.latest != ''
+        id: move
+        run: |
+          sed -i "s/^TAG=\".*\"$/TAG=\"${{ steps.tag.outputs.latest }}\"/" scripts/fetch-moon-core.sh
+          # Our patches on the new tag, and rust/Cargo.lock on the MoonProto commit it builds with.
+          if SYNC_LOCK=1 bash scripts/fetch-moon-core.sh > fetch.log 2>&1; then
+            echo "fetch=ok" >> "$GITHUB_OUTPUT"
+          else
+            echo "fetch=failed" >> "$GITHUB_OUTPUT"
+          fi
+          cat fetch.log
+
+      - name: Check and test the bridge
+        if: steps.tag.outputs.latest != '' && steps.move.outputs.fetch == 'ok'
+        id: build
+        working-directory: rust
+        run: |
+          # The rest of Cargo.lock follows only as far as the new moon-core needs.
+          if cargo check --all-targets > ../check.log 2>&1 && cargo test --lib > ../test.log 2>&1; then
+            echo "build=ok" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=failed" >> "$GITHUB_OUTPUT"
+          fi
+          tail -40 ../check.log ../test.log 2>/dev/null || true
+
+      - name: Branch and pull request
+        if: steps.tag.outputs.latest != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PINNED: ${{ steps.tag.outputs.pinned }}
+          LATEST: ${{ steps.tag.outputs.latest }}
+          BRANCH: ${{ steps.tag.outputs.branch }}
+          FETCH: ${{ steps.move.outputs.fetch }}
+          BUILD: ${{ steps.build.outputs.build }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git add scripts/fetch-moon-core.sh rust/Cargo.lock
+          git commit -m "MoonTerminal $LATEST (was $PINNED)"
+          git push origin "$BRANCH"
+          if [ "$FETCH" != ok ]; then
+            state="❌ наши патчи не легли на $LATEST — нужен разбор"
+            detail=$(tail -30 fetch.log)
+          elif [ "$BUILD" != ok ]; then
+            state="❌ мост не собирается или тесты падают — нужны правки"
+            detail=$( (grep -E '^(error|warning)|-->|FAILED|panicked' check.log test.log 2>/dev/null || true) | head -60)
+          else
+            state="✅ патчи легли, мост собирается, тесты прошли"
+            detail=""
+          fi
+          {
+            echo "MoonTerminal $PINNED → $LATEST."
+            echo
+            echo "$state"
+            if [ -n "$detail" ]; then
+              echo
+              echo '```'
+              echo "$detail"
+              echo '```'
+            fi
+            echo
+            echo "Перед выпуском: сборка APK с этой ветки и проверка на живых ядрах."
+          } > body.md
+          cat body.md >> "$GITHUB_STEP_SUMMARY"
+          gh pr create --base main --head "$BRANCH" --title "MoonTerminal $LATEST" --body-file body.md \
+            || echo "::warning::No pull request (Actions may not be allowed to open them here); the branch $BRANCH is pushed."
+          if [ "$FETCH" != ok ] || [ "$BUILD" != ok ]; then
+            echo "::error::MoonTerminal $LATEST needs work: $state"
+            exit 1
+          fi
