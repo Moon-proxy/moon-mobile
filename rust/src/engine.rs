@@ -29,7 +29,7 @@ use crate::chart::{
     View,
 };
 use crate::rank::{self, RankBy, RankInterval, RankRow, Ranker};
-use moon_core::config::{MoveKind, MoveSide};
+use moon_core::config::{MoveGestureCommand, MoveKind, MoveSide};
 use moon_core::feed::OrderLinePriceKind;
 use crate::reports::TradeMark;
 use crate::snapshot;
@@ -3063,8 +3063,9 @@ fn take_to(
         // Moonbot's parallel shift: the entry nearest the price lands on it, the rest keep
         // their spacing.
         let side = if short { MoveSide::Short } else { MoveSide::Long };
+        let shift = MoveGestureCommand { sell: false, kind: MoveKind::ParallelShift, side };
         session
-            .move_orders_to_price(core, market.to_string(), false, MoveKind::ParallelShift, price, side)
+            .move_orders_to_price(core, market.to_string(), price, vec![shift], short)
             .map_err(|e| unavailable(e.to_string()))?;
     }
     log::info!("take: {} entries on {market} moved to {price}", entries.len());

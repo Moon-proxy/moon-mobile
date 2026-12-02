@@ -3,7 +3,7 @@
 # applied. rust/Cargo.toml builds moon-core from there. Safe to run again: it starts clean.
 set -euo pipefail
 
-TAG="v0.67.3"
+TAG="v0.69.5"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DEST="$ROOT/third_party/MoonTerminal"
 
@@ -14,4 +14,24 @@ for patch in "$ROOT"/patches/*.patch; do
   echo "applying $(basename "$patch")"
   git -C "$DEST" apply --whitespace=nowarn "$patch"
 done
-echo "moon-core $TAG ready at $DEST"
+
+# MoonTerminal names MoonProto by its repository alone: the version it builds with is the one its
+# own Cargo.lock records. rust/Cargo.lock must record the same, or moon-core does not compile.
+# SYNC_LOCK=1 moves rust/Cargo.lock to it (the update workflow does); otherwise a mismatch stops here.
+moonproto_rev() {
+  awk '/^name = "moonproto"$/ { found = 1 } found && /^source = / { print; exit }' "$1" \
+    | sed -E 's/.*#([0-9a-f]+)".*/\1/'
+}
+want=$(moonproto_rev "$DEST/Cargo.lock")
+have=$(moonproto_rev "$ROOT/rust/Cargo.lock")
+if [ -n "$want" ] && [ "$want" != "$have" ]; then
+  if [ "${SYNC_LOCK:-}" = 1 ]; then
+    (cd "$ROOT/rust" && cargo update -p moonproto --precise "$want")
+    echo "rust/Cargo.lock: moonproto $have -> $want"
+  else
+    echo "rust/Cargo.lock pins moonproto $have, MoonTerminal $TAG builds with $want." >&2
+    echo "Run: SYNC_LOCK=1 bash scripts/fetch-moon-core.sh" >&2
+    exit 1
+  fi
+fi
+echo "moon-core $TAG ready at $DEST (moonproto ${want:-?})"

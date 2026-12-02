@@ -444,6 +444,8 @@ fn error_text(e: &anyhow::Error) -> String {
             StationError::ServiceTooOld => "Служба станции устарела. Нажмите «Обновить службу».".into(),
             StationError::TerminalTooOld => "Станция использует более новую версию API. Обновите MoonMobile.".into(),
             StationError::Timeout => "Сервер не ответил вовремя. Проверьте сеть и состояние сервера, затем повторите действие.".into(),
+            // MoonTerminal's wording: its Timeout text and its fail2ban hint, for the phone.
+            StationError::ConnectTimeout => "Сервер не ответил вовремя. Проверьте сеть и состояние сервера, затем повторите действие.\nЕсли с этого телефона недавно были неудачные входы на сервер по SSH (например, под root), сервер мог заблокировать его адрес на 10 минут (fail2ban) — подождите и повторите.".into(),
             StationError::SystemdMissing => "На сервере нет systemd. Выберите Linux-сервер с systemd 250 или новее.".into(),
             StationError::SystemdTooOld => "Версия systemd слишком старая для шифрованных ключей. Обновите ОС сервера до systemd 250 или новее.".into(),
             StationError::PasswordStillOffered => "Сервер всё ещё предлагает вход по паролю. Проверьте настройки SSH и повторите установку.".into(),
