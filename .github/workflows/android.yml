@@ -83,6 +83,9 @@ jobs:
           n=$((last + 1))
           (( n < floor )) && n=$floor
           if (( n == 0 )); then name="${major}.0${stage}"; else name=$(printf '%s.%02d%s' "$major" "$n" "$stage"); fi
+          # A build from any other branch is a test build: named apart from the release it
+          # precedes, and never published (every publishing step below is main-only).
+          if [ "$GITHUB_REF" != refs/heads/main ]; then name="${name}-test"; fi
           echo "Version: v$name"
           echo "MM_VERSION_NAME=$name" >> "$GITHUB_ENV"
           echo "MM_VERSION_CODE=$(( ($(date -u +%s) - 1767225600) / 60 ))" >> "$GITHUB_ENV"
