@@ -76,6 +76,13 @@ internal data class ReportRow(
     val currency: String,
     val volume: Double?,
     val reason: String,
+    /**
+     * A funding payment, not a trade: money paid or received for holding a position. The core
+     * files it without a strategy, as if placed by hand; [position] names the strategy of the
+     * position it was paid on, when the report holds that trade.
+     */
+    val funding: Boolean = false,
+    val position: String? = null,
     /** The row's key in the list, unique: set by [withKeys]. */
     val key: String = "",
 )
@@ -142,6 +149,8 @@ internal fun parseRows(json: JSONObject): List<ReportRow> {
             currency = text("currency"),
             volume = number("volume_usdt"),
             reason = text("sellreason").ifEmpty { text("reason") },
+            funding = text("reason") == "funding",
+            position = text("position_strategy").ifEmpty { null },
         )
     }
 }
@@ -371,7 +380,9 @@ internal fun ReportPanel(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        "${if (choice.name.isEmpty()) "ручные" else strategyTitle(choice.name, byId, many = true)} · ${choice.trades}" +
+                                        (if (choice.name.isEmpty()) "ручные" else strategyTitle(choice.name, byId, many = true)) +
+                                            // Funding is money, not trades: no count.
+                                            (if (isFundingChoice(choice.name)) "" else " · ${choice.trades}") +
                                             (choice.profit?.let { " · ${dealMoney(it)}" } ?: ""),
                                     )
                                 },
@@ -492,6 +503,11 @@ internal data class StrategyChoice(val name: String, val trades: Long, val profi
 /** A strategy the core gave no name: `#id@core`, as the report spells it. */
 private val NAMELESS_STRATEGY = Regex("""^#(\d+)@(\d+)$""")
 
+/** One core's funding in the strategy list: `~funding@core` (the bridge's `reports.rs`). */
+private val FUNDING_CHOICE = Regex("""^~funding@(\d+)$""")
+
+private fun isFundingChoice(name: String) = FUNDING_CHOICE.matches(name.trim())
+
 /**
  * What a strategy is called on screen. One the core gave no name comes as `#id@core`: `#0@2` is a
  * hand-placed trade of core 2, `#5@2` that core's strategy 5 — «Ручная», «Стратегия 5». With
@@ -499,6 +515,10 @@ private val NAMELESS_STRATEGY = Regex("""^#(\d+)@(\d+)$""")
  * row names its core already.
  */
 internal fun strategyTitle(name: String, byId: Map<Long, Core>? = null, many: Boolean = false): String {
+    FUNDING_CHOICE.matchEntire(name.trim())?.let { funding ->
+        val core = funding.groupValues[1].toLongOrNull()?.let { byId?.get(it) }?.name
+        return if (core.isNullOrEmpty()) "Фандинг" else "Фандинг · $core"
+    }
     val match = NAMELESS_STRATEGY.matchEntire(name.trim()) ?: return name
     val sid = match.groupValues[1]
     val base = when {
@@ -698,11 +718,20 @@ private fun TradeRow(row: ReportRow, core: Core?, onClick: () -> Unit) {
                 )
             }
             Text(
-                listOfNotNull(
-                    core?.name,
-                    row.strategy.ifEmpty { null }?.let { strategyTitle(it) },
-                    row.reason.ifEmpty { null },
-                ).joinToString(" · "),
+                if (row.funding) {
+                    // «Bin-FUT · AI - 1 · Фандинг»: the position's strategy, not «Ручная».
+                    listOfNotNull(
+                        core?.name,
+                        row.position?.split(", ")?.joinToString(", ") { strategyTitle(it) },
+                        "Фандинг",
+                    ).joinToString(" · ")
+                } else {
+                    listOfNotNull(
+                        core?.name,
+                        row.strategy.ifEmpty { null }?.let { strategyTitle(it) },
+                        row.reason.ifEmpty { null },
+                    ).joinToString(" · ")
+                },
                 fontSize = 11.sp,
                 color = Palette.textDim,
                 maxLines = 1,

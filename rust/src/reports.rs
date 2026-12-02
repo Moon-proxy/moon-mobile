@@ -47,6 +47,17 @@ pub(crate) fn generation() -> u64 {
 /// The longest period one read covers, as the automation tools allow.
 const MAX_WINDOW_MS: i64 = 366 * 86_400_000;
 
+/// The close-reason class of MoonBot's funding rows: money paid or received for holding a
+/// position, not a trade. The core files them without a strategy (id 0), as a hand-placed trade
+/// would be; MoonTerminal counts them apart from the trades, and so does the app.
+const FUNDING: &str = "funding";
+
+/// How the report's strategy list and filter name one core's funding: `~funding@<core>`.
+const FUNDING_CHOICE: &str = "~funding@";
+
+/// How far after a funding payment the position it was paid on may have closed.
+const FUNDING_POSITION_MS: i64 = 30 * 86_400_000;
+
 /// Columns of a report row, in the order the reply lists them.
 const ROW_FIELDS: &[&str] = &[
     "core",
@@ -230,10 +241,23 @@ impl Narrow {
             filter["coin_like"] = json!(format!("%{coin}%"));
         }
         let strategy = self.strategy.trim();
-        if !strategy.is_empty() {
+        if let Some(core) = strategy.strip_prefix(FUNDING_CHOICE) {
+            // One core's funding.
+            filter["reason"] = json!([FUNDING]);
+            filter["cores"] = json!([core]);
+        } else if !strategy.is_empty() {
             filter["strategy_name"] = json!(strategy);
+            // Hand-placed trades are trades: the funding the core files beside them is not.
+            if is_manual(strategy) {
+                filter["exclude_reason"] = json!([FUNDING]);
+            }
         }
     }
+}
+
+/// `#0@<core>`: a core's hand-placed trades, as the report spells their strategy.
+fn is_manual(name: &str) -> bool {
+    name.strip_prefix("#0@").is_some_and(|core| !core.is_empty() && core.bytes().all(|b| b.is_ascii_digit()))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -261,23 +285,8 @@ pub(crate) fn report(
         "to_ms": to,
     });
     // The strategies of the period, for the filter's list: before the narrowing, so the list
-    // keeps every choice while one is picked.
-    let strategies = if offset > 0 {
-        Ok(Value::Null)
-    } else {
-        auto::run(
-        "reports_aggregate",
-        &scope,
-        json!({
-            "filter": filter,
-            "group_by": ["strategy_name"],
-            "metrics": ["trades", "profit_usdt_sum"],
-            "limit": 200,
-        }),
-    )
-    }
-    .map(|answer| answer.get("rows").cloned().unwrap_or(Value::Null))
-    .unwrap_or(Value::Null);
+    // keeps every choice while one is picked. Funding is listed apart, one entry per core.
+    let strategies = if offset > 0 { Value::Null } else { strategy_choices(&scope, &filter) };
     narrow.apply(&mut filter);
     let mut page = auto::run(
         "reports_query",
@@ -298,6 +307,7 @@ pub(crate) fn report(
     .map_err(|e| e.to_string())?;
     page["totals"] = totals.get("totals").cloned().unwrap_or(Value::Null);
     page["strategies"] = strategies;
+    tag_funding(&scope, &mut page);
     let empty = page.get("total_rows").and_then(Value::as_u64) == Some(0)
         || page.get("rows").and_then(Value::as_array).is_some_and(Vec::is_empty);
     if offset == 0 && empty {
@@ -307,6 +317,128 @@ pub(crate) fn report(
         map.remove("text_is_data");
     }
     Ok(page)
+}
+
+/// The filter's list: `[name, trades, profit]` per strategy without the funding rows, then one
+/// `[~funding@<core>, 0, money]` per core that was paid or charged funding.
+fn strategy_choices(scope: &Scope, filter: &Value) -> Value {
+    let rows = |answer: Result<Value, _>| -> Vec<Value> {
+        answer
+            .ok()
+            .and_then(|answer: Value| answer.get("rows").and_then(Value::as_array).cloned())
+            .unwrap_or_default()
+    };
+    let mut trades = filter.clone();
+    trades["exclude_reason"] = json!([FUNDING]);
+    let mut list = rows(auto::run(
+        "reports_aggregate",
+        scope,
+        json!({
+            "filter": trades,
+            "group_by": ["strategy_name"],
+            "metrics": ["trades", "profit_usdt_sum"],
+            "limit": 200,
+        }),
+    ));
+    let mut funding = filter.clone();
+    funding["reason"] = json!([FUNDING]);
+    for row in rows(auto::run(
+        "reports_aggregate",
+        scope,
+        json!({
+            "filter": funding,
+            "group_by": ["core"],
+            "metrics": ["profit_usdt_sum"],
+            "limit": 64,
+        }),
+    )) {
+        let Some(cells) = row.as_array() else { continue };
+        let core = match cells.first() {
+            Some(Value::String(core)) => core.clone(),
+            Some(other) => other.to_string(),
+            None => continue,
+        };
+        list.push(json!([format!("{FUNDING_CHOICE}{core}"), 0, cells.get(1).cloned().unwrap_or(Value::Null)]));
+    }
+    Value::Array(list)
+}
+
+/// Funding rows get the strategy of the position they were paid on (column
+/// `position_strategy`): the trade of the same core and coin that was open at that moment, as far
+/// as the report holds it. The core files funding without a strategy, which read as a hand-placed
+/// trade.
+fn tag_funding(scope: &Scope, page: &mut Value) {
+    let Some(columns) = page.get("columns").and_then(Value::as_array).cloned() else {
+        return;
+    };
+    let at = |name: &str| columns.iter().position(|c| c.as_str() == Some(name));
+    let (Some(core_ix), Some(coin_ix), Some(close_ix), Some(reason_ix)) =
+        (at("core"), at("coin"), at("close_utc_ms"), at("reason"))
+    else {
+        return;
+    };
+    let Some(rows) = page.get_mut("rows").and_then(Value::as_array_mut) else {
+        return;
+    };
+    let mut known: HashMap<(String, String, i64), Option<String>> = HashMap::new();
+    for row in rows.iter_mut() {
+        let Some(cells) = row.as_array_mut() else { continue };
+        let funding = cells.get(reason_ix).and_then(Value::as_str) == Some(FUNDING);
+        let position = if funding {
+            let core = match cells.get(core_ix) {
+                Some(Value::String(core)) => core.clone(),
+                Some(other) => other.to_string(),
+                None => String::new(),
+            };
+            let coin = cells.get(coin_ix).and_then(Value::as_str).unwrap_or_default().to_owned();
+            let paid = cells.get(close_ix).and_then(Value::as_i64).unwrap_or_default();
+            known
+                .entry((core.clone(), coin.clone(), paid))
+                .or_insert_with(|| position_strategy(scope, &core, &coin, paid))
+                .clone()
+        } else {
+            None
+        };
+        cells.push(json!(position));
+    }
+    if let Some(columns) = page.get_mut("columns").and_then(Value::as_array_mut) {
+        columns.push(json!("position_strategy"));
+    }
+}
+
+/// The strategy of the trade on `core` and `coin` that was open at `paid`; several at once are
+/// named together. `None` when the report holds no such trade (the position is still open, say).
+fn position_strategy(scope: &Scope, core: &str, coin: &str, paid: i64) -> Option<String> {
+    if core.is_empty() || coin.is_empty() || paid <= 0 {
+        return None;
+    }
+    let answer = auto::run(
+        "reports_query",
+        scope,
+        json!({
+            "filter": {
+                "cores": [core],
+                "coins": [coin],
+                "from_ms": paid,
+                "to_ms": paid + FUNDING_POSITION_MS,
+                "exclude_reason": [FUNDING],
+            },
+            "fields": ["open_utc_ms", "strategy_name"],
+            "limit": 200,
+        }),
+    )
+    .map_err(|e| log::debug!("позиция фандинга: {e}"))
+    .ok()?;
+    let mut names: Vec<String> = Vec::new();
+    for row in answer.get("rows").and_then(Value::as_array).into_iter().flatten() {
+        let Some(cells) = row.as_array() else { continue };
+        let opened = cells.first().and_then(Value::as_i64).unwrap_or(i64::MAX);
+        let Some(name) = cells.get(1).and_then(Value::as_str) else { continue };
+        if opened <= paid && !names.iter().any(|n| n == name) {
+            names.push(name.to_owned());
+        }
+    }
+    (!names.is_empty()).then(|| names.join(", "))
 }
 
 /// Why a period came out empty, as far as the replica can tell: the newest trade it holds for
@@ -406,6 +538,7 @@ pub(crate) fn last_deal(
                 "cores": cores.iter().map(u64::to_string).collect::<Vec<_>>(),
                 "from_ms": now_ms - LAST_DEAL_BACK_MS,
                 "to_ms": now_ms + 60_000,
+                "exclude_reason": [FUNDING],
             },
             "fields": fields,
             "limit": 1,
@@ -462,6 +595,7 @@ pub(crate) fn chart_trades(core: u64, coins: &[String], now_ms: i64) -> Vec<Trad
                 "from_ms": now_ms - CHART_TRADES_BACK_MS,
                 "to_ms": now_ms + 60_000,
                 "coins": coins,
+                "exclude_reason": [FUNDING],
             },
             "fields": fields,
             "limit": 300,
@@ -493,4 +627,28 @@ pub(crate) fn chart_trades(core: u64, coins: &[String], now_ms: i64) -> Vec<Trad
             })
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn funding_is_its_own_choice_and_not_manual() {
+        let mut filter = json!({ "cores": ["5", "13"] });
+        Narrow { strategy: "~funding@13".into(), ..Default::default() }.apply(&mut filter);
+        assert_eq!(filter["reason"], json!(["funding"]));
+        assert_eq!(filter["cores"], json!(["13"]));
+
+        let mut filter = json!({});
+        Narrow { strategy: "#0@5".into(), ..Default::default() }.apply(&mut filter);
+        assert_eq!(filter["strategy_name"], "#0@5");
+        assert_eq!(filter["exclude_reason"], json!(["funding"]));
+
+        let mut filter = json!({});
+        Narrow { strategy: "AI - 1".into(), ..Default::default() }.apply(&mut filter);
+        assert_eq!(filter["strategy_name"], "AI - 1");
+        assert!(filter.get("exclude_reason").is_none());
+        assert!(is_manual("#0@12") && !is_manual("#0@") && !is_manual("#5@2"));
+    }
 }

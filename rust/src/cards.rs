@@ -1,8 +1,13 @@
 //! Detect cards: the short-lived buttons the terminal's detect feed shows beside the chart.
 //!
-//! A detect becomes a card under the terminal's own rule — its strategy asks for a sound alert,
-//! or it is a drawn-alert firing — and lives for the strategy's `KeepAlert` seconds. One card per
-//! core and market: a market that fires again restarts its card rather than adding a second.
+//! A detect becomes a card under the terminal's own rule (`panels/detects/selection.rs`,
+//! `feed_admits`) — its strategy asks for a sound alert, or it is a drawn-alert firing — and lives
+//! for the strategy's `KeepAlert` seconds. One card per core and market: a market that fires again
+//! restarts its card rather than adding a second.
+//!
+//! Kept apart from the terminal on purpose: a detect routed to a chart tab (`AddToChart`) is a
+//! card here too. The terminal hides those from its feed by default because it opens their chart
+//! tab instead; the phone opens no tab by itself, so hiding them would lose them.
 
 use std::collections::HashMap;
 
@@ -56,9 +61,11 @@ pub struct CardDto {
 /// The longest detect line a card carries.
 const MSG_KEEP: usize = 140;
 
-/// How long a drawn-alert firing with no `KeepAlert` of its own stays: the terminal's default
-/// Alerts duration.
-const ALERT_SECS: i64 = 60;
+/// How long a drawn-alert firing with no `KeepAlert` of its own stays: the terminal's Alerts
+/// duration, its default unless set (the phone has no Alerts panel to set it in).
+fn alert_secs() -> i64 {
+    i64::from(moon_core::config::resolve_alert_duration_s(None))
+}
 /// How long a card of the demo core stays; its invented detects name no strategy.
 const DEMO_SECS: i64 = 60;
 /// Strategy-kind ordinals of PumpDetection and Drops, as the badge table numbers them.
@@ -74,7 +81,7 @@ fn ttl_ms(row: &DetectRow, synthetic: bool) -> i64 {
     } else if synthetic {
         DEMO_SECS
     } else if row.is_alert {
-        ALERT_SECS
+        alert_secs()
     } else {
         1
     };

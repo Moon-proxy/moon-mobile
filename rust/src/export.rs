@@ -41,6 +41,10 @@ pub struct Trade {
     pub currency: String,
     pub volume: Option<f64>,
     pub reason: String,
+    /// A funding payment, not a trade; `position` names the strategy of the position it was paid
+    /// on (the report's `position_strategy`).
+    pub funding: bool,
+    pub position: Option<String>,
 }
 
 /// The trades of one report page (`{columns, rows}`), read by column name.
@@ -89,6 +93,8 @@ pub fn trades(page: &Value) -> Vec<Trade> {
                 currency: text("currency"),
                 volume: number("volume_usdt"),
                 reason: if reason.is_empty() { text("reason") } else { reason },
+                funding: text("reason") == "funding",
+                position: Some(text("position_strategy")).filter(|p| !p.is_empty()),
             }
         })
         .collect()
@@ -170,7 +176,18 @@ fn cells(trade: &Trade, names: &HashMap<CoreId, String>, zone: Tz) -> Vec<Cell> 
         text(trade.market.clone()),
         text(if trade.short { "Short" } else { "Long" }),
         number(trade.leverage),
-        text(strategy_label(&trade.strategy)),
+        text(if trade.funding {
+            // The core files funding without a strategy: not «Ручная», but whose position it was.
+            match &trade.position {
+                Some(position) => format!(
+                    "Фандинг · {}",
+                    position.split(", ").map(strategy_label).collect::<Vec<_>>().join(", ")
+                ),
+                None => "Фандинг".to_string(),
+            }
+        } else {
+            strategy_label(&trade.strategy)
+        }),
         number(trade.buy),
         number(trade.sell),
         number(trade.pct),
@@ -268,7 +285,14 @@ pub fn xlsx(trades: &[Trade], names: &HashMap<CoreId, String>, zone: Tz) -> Resu
     let profit: f64 = trades.iter().filter_map(|t| t.usdt).sum();
     let volume: f64 = trades.iter().filter_map(|t| t.volume).sum();
     let mut totals: Vec<Cell> = (0..HEADER.len()).map(|_| Cell::Empty).collect();
-    totals[0] = text(format!("Итого: {} сделок", trades.len()));
+    // Funding rows are money, not trades: in the profit, not in the count.
+    let deals = trades.iter().filter(|t| !t.funding).count();
+    let funding = trades.len() - deals;
+    totals[0] = text(if funding > 0 {
+        format!("Итого: {deals} сделок и {funding} фандинг")
+    } else {
+        format!("Итого: {deals} сделок")
+    });
     totals[11] = number(Some(profit));
     totals[14] = number(Some(volume));
     sheet_row(&mut sheet, trades.len() + 3, &totals, true);
@@ -368,6 +392,30 @@ mod tests {
         assert_eq!(digits(5.0), "5");
         assert_eq!(digits(0.0000001), "0.0000001");
         assert_eq!(digits(-1.25), "-1.25");
+    }
+
+    #[test]
+    fn funding_rows_are_not_manual_trades() {
+        let page = json!({
+            "columns": ["core", "coin", "side", "close_utc_ms", "profit_usdt", "sellreason", "reason",
+                        "strategy_name", "position_strategy"],
+            "rows": [
+                ["5", "MEMEUSDT", "long", 1_700_000_000_000i64, 21.48, "Funding", "funding", "#0@5", "AI - 1"],
+                ["13", "MEMEUSDT", "long", 1_700_000_000_000i64, 21.48, "Funding", "funding", "#0@13", null],
+                ["5", "MEMEUSDT", "long", 1_700_000_100_000i64, 40.33, "Sell Price", "sell_price", "AI - 1", null]
+            ]
+        });
+        let rows = trades(&page);
+        assert!(rows[0].funding && rows[1].funding && !rows[2].funding);
+        let text = String::from_utf8(csv(&rows, &HashMap::new(), Tz::UTC)).unwrap();
+        assert!(text.contains(",Фандинг · AI - 1,"), "{text}");
+        assert!(text.contains(",Фандинг,"), "{text}");
+        assert!(!text.contains("Ручная"), "{text}");
+        let bytes = xlsx(&rows, &HashMap::new(), Tz::UTC).unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let mut sheet = String::new();
+        std::io::Read::read_to_string(&mut archive.by_name("xl/worksheets/sheet1.xml").unwrap(), &mut sheet).unwrap();
+        assert!(sheet.contains("Итого: 1 сделок и 2 фандинг"), "{sheet}");
     }
 
     #[test]

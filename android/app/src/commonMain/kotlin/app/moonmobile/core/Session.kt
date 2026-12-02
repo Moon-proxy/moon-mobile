@@ -40,6 +40,12 @@ data class AppState(
     val balanceHidden: Boolean = false,
     /** Connect with market data for charts. Off is the accounts-only session of earlier builds. */
     val chartsEnabled: Boolean = true,
+    /** Connected «через станцию»: the engine runs on the station's server, the keys stay there. */
+    val viaStation: Boolean = false,
+    /** Through the station, why the link is down now; null while it is up. */
+    val link: String? = null,
+    /** The code of the last failed connect through the station, for the screen's way out of it. */
+    val stationCode: String? = null,
 )
 
 /**
@@ -52,6 +58,8 @@ object Session {
     private const val PREF_HIDE_BALANCE = "hide_balance"
     private const val PREF_CHARTS = "charts"
     private const val PREF_MINE = "mine_orders"
+    /** `station` to connect through the station at start, otherwise straight to the cores. */
+    private const val PREF_MODE = "connect_mode"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mutableState = MutableStateFlow(AppState())
@@ -76,6 +84,9 @@ object Session {
 
     /** The bridge's data root: `servers.enc`, `cfg/`, logs and caches. */
     private fun dataDir(context: Context): String = Platform.dataRoot(context) + "/moon"
+
+    /** The bridge's data root. */
+    fun dataRoot(context: Context): String = dataDir(Platform.app(context))
 
     private fun serversFile(context: Context): String = dataDir(context) + "/servers.enc"
 
@@ -177,6 +188,7 @@ object Session {
         val request = JSONObject()
             .put("source", "servers_enc")
             .put("password", password)
+        setStationPreferred(app, false)
         open(app, request, demo = false) {
             // Kept only once it has opened the file.
             SecureStore.put(app, KEY_PASSWORD, if (remember) password else null)
@@ -237,7 +249,10 @@ object Session {
             }
             mutableState.update { it.copy(phase = Phase.SETUP) }
             refreshFiles(app)
-            if (SecureStore.has(app, KEY_PASSWORD)) {
+            if (stationPreferred(app)) {
+                autoConnect = true
+                connectStation(app)
+            } else if (SecureStore.has(app, KEY_PASSWORD)) {
                 autoConnect = true
                 connectSaved(app)
             } else {
@@ -245,6 +260,38 @@ object Session {
                 Platform.stopBackground(app)
             }
         }
+    }
+
+    /** Whether the app connects through the station when it starts. */
+    fun stationPreferred(context: Context): Boolean =
+        prefsOf(Platform.app(context), PREFS).getString(PREF_MODE, "") == "station" &&
+            StationClient.saved(context) != null
+
+    fun setStationPreferred(context: Context, on: Boolean) {
+        prefsOf(Platform.app(context), PREFS).edit().putString(PREF_MODE, if (on) "station" else "direct").apply()
+    }
+
+    /**
+     * Connects «через станцию»: the engine is the gateway on the station's server, reached over
+     * the station's SSH login; no core key is used or kept on the phone.
+     */
+    fun connectStation(context: Context) {
+        val app = Platform.app(context)
+        val address = StationClient.saved(app)
+        val key = StationClient.savedKey(app)
+        if (address == null || key == null) {
+            mutableState.update {
+                it.copy(error = "Станция не настроена на этом телефоне: настройте её или перенесите из MoonTerminal.")
+            }
+            return
+        }
+        setStationPreferred(app, true)
+        val request = JSONObject()
+            .put("source", "station")
+            .put("host", address.host)
+            .put("port", address.port)
+            .put("app_key", key)
+        open(app, request, demo = false, station = true) {}
     }
 
     /** Connects with the password remembered on this phone. */
@@ -258,6 +305,7 @@ object Session {
             }
             return
         }
+        setStationPreferred(app, false)
         open(app, JSONObject().put("source", "servers_enc").put("password", password), demo = false) {}
     }
 
@@ -280,9 +328,9 @@ object Session {
         open(Platform.app(context), JSONObject().put("source", "demo"), demo = true) {}
     }
 
-    private fun open(app: Context, request: JSONObject, demo: Boolean, onOpened: () -> Unit) {
+    private fun open(app: Context, request: JSONObject, demo: Boolean, station: Boolean = false, onOpened: () -> Unit) {
         if (mutableState.value.phase != Phase.SETUP) return
-        mutableState.update { it.copy(phase = Phase.CONNECTING, error = null) }
+        mutableState.update { it.copy(phase = Phase.CONNECTING, error = null, stationCode = null) }
         scope.launch(ioDispatcher) {
             prepareProcess(app, demo)
             request.put("data_dir", dataDir(app))
@@ -290,7 +338,9 @@ object Session {
                 .getBoolean(PREF_CHARTS, true)
             request.put("market_data", if (charts) "scoped" else "none")
             // The app's own changes to cores, and the cores' log only for the API-limit alerts.
+            // The station numbers its cores its own way, so its switches are kept apart.
             AppPrefs.load(app)
+            AppPrefs.useStationOverrides(app, station)
             val overrides = JSONArray()
             for ((id, o) in AppPrefs.coreOverrides(app)) {
                 val entry = JSONObject().put("core", id)
@@ -309,7 +359,13 @@ object Session {
             }
             if (!reply.ok) {
                 autoConnect = false
-                mutableState.update { it.copy(phase = Phase.SETUP, error = describeError(reply)) }
+                mutableState.update {
+                    it.copy(
+                        phase = Phase.SETUP,
+                        error = describeError(reply),
+                        stationCode = if (station) reply.code else null,
+                    )
+                }
                 return@launch
             }
             onOpened()
@@ -318,7 +374,7 @@ object Session {
             log("MoonMobile ${appVersion(app)}: подключение открыто")
             for (line in waitingLines.getAndUpdate { emptyList() }) log(line)
             mutableState.update {
-                it.copy(phase = Phase.ONLINE, error = null, demo = demo, snapshot = null)
+                it.copy(phase = Phase.ONLINE, error = null, demo = demo, snapshot = null, viaStation = station, link = null)
             }
             refreshFiles(app)
             appContext = app
@@ -345,6 +401,13 @@ object Session {
             while (isActive) {
                 try {
                     val json = JSONObject(Native.snapshot(rev))
+                    // Through the station: whether the link is up, for the screen's banner.
+                    val link = if (!json.optBoolean("ok", false) && json.optString("error") == "station_lost") {
+                        json.optString("message").ifEmpty { "Нет связи со станцией" }
+                    } else {
+                        null
+                    }
+                    if (link != state.value.link) mutableState.update { it.copy(link = link) }
                     if (json.optBoolean("ok", false) && json.optBoolean("changed", true)) {
                         val snapshot = parseSnapshot(json)
                         rev = snapshot.rev
@@ -420,7 +483,7 @@ object Session {
         poller?.cancel()
         poller = null
         mutableState.update {
-            it.copy(phase = Phase.SETUP, snapshot = null, error = null, demo = false)
+            it.copy(phase = Phase.SETUP, snapshot = null, error = null, demo = false, viaStation = false, link = null)
         }
         Platform.stopBackground(app)
         scope.launch(ioDispatcher) {
@@ -505,6 +568,11 @@ object Session {
         }
     }
 
+    /** Sends one command without waiting for its answer. */
+    fun send(request: JSONObject) {
+        scope.launch(ioDispatcher) { call(request) }
+    }
+
     /** Sends one command and waits for the engine's answer. */
     suspend fun call(request: JSONObject): Reply = withContext(ioDispatcher) {
         try {
@@ -538,6 +606,11 @@ object Session {
         "timeout" -> "Нет ответа от движка"
         "closed" -> "Соединение закрыто"
         "already_open" -> "Уже подключено"
+        "no_gateway" -> "На станции не установлен шлюз MoonMobile — установите его кнопкой ниже"
+        "gateway_down" -> "Шлюз MoonMobile на станции не запущен — переустановите его кнопкой ниже"
+        "gateway_old" -> "Шлюз на станции другой версии — обновите его кнопкой ниже"
+        "station_lost", "station_refused", "station_host_key", "station_setup", "no_cores", "gateway_failed",
+        "no_keys", "not_on_station" -> reply.message.ifEmpty { reply.code }
         else -> if (reply.message.isNotEmpty()) "Ошибка: ${reply.message}" else "Ошибка: ${reply.code}"
     }
 }

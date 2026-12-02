@@ -206,6 +206,15 @@ actual fun readAssetText(context: PlatformContext, name: String): String {
     return NSString.stringWithContentsOfFile(path, NSUTF8StringEncoding, null) ?: ""
 }
 
+actual fun extractAsset(context: PlatformContext, name: String, target: String): Boolean {
+    val file = name.substringAfterLast('/')
+    val path = NSBundle.mainBundle.pathForResource(file.substringBeforeLast('.'), file.substringAfterLast('.', ""))
+        ?: return false
+    val manager = NSFileManager.defaultManager
+    manager.removeItemAtPath(target, null)
+    return manager.copyItemAtPath(path, target, null)
+}
+
 /**
  * The bridge draws into [pixels] off the main thread; [publish] copies them into the bitmap on
  * the main thread. Replacing a Skia bitmap's pixels while the screen turns it into an image —

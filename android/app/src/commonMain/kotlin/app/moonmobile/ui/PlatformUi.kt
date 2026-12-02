@@ -85,6 +85,9 @@ expect fun writeFileBytes(path: String, bytes: ByteArray)
 /** A text file shipped with the app (the changelog). */
 expect fun readAssetText(context: PlatformContext, name: String): String
 
+/** Copy a file shipped with the app to [target]; false when this build has none. */
+expect fun extractAsset(context: PlatformContext, name: String, target: String): Boolean
+
 /** One chart picture of [width] × [height] pixels that the bridge draws into. */
 expect class ChartFrame(width: Int, height: Int) {
     /** The picture as the screen draws it; the same object frame after frame. */

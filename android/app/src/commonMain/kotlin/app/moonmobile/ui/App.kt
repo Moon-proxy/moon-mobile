@@ -53,10 +53,12 @@ private fun MoonContent(state: AppState) {
     // With the password remembered the app goes straight to work: no start screen, once the
     // lock (when there is one) is open.
     LaunchedEffect(locked, state.phase, state.hasServersFile, state.savedPassword) {
-        if (!locked && state.phase == Phase.SETUP && state.hasServersFile && state.savedPassword &&
-            Session.autoConnect && state.error == null
-        ) {
-            Session.connectSaved(context)
+        if (!locked && state.phase == Phase.SETUP && Session.autoConnect && state.error == null) {
+            if (Session.stationPreferred(context)) {
+                Session.connectStation(context)
+            } else if (state.hasServersFile && state.savedPassword) {
+                Session.connectSaved(context)
+            }
         }
     }
     MoonTheme {
