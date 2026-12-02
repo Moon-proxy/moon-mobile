@@ -34,15 +34,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import app.moonmobile.core.AppState
 import app.moonmobile.core.Reply
+import app.moonmobile.core.Session
 import app.moonmobile.core.Snapshot
 import app.moonmobile.core.StationClient
 import app.moonmobile.core.StationClient.Address
 import app.moonmobile.json.JSONArray
 import app.moonmobile.json.JSONObject
 import app.moonmobile.platform.Platform
+import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /*
  * Settings → Станция: a station on the user's Linux server, set up from the phone the way
@@ -92,6 +97,7 @@ private fun JSONArray.strings(): List<String> = (0 until length()).map { optStri
 internal fun StationPanel(snapshot: Snapshot?) {
     val context = platformContext()
     val job = remember { StationJob() }
+    val appState by Session.state.collectAsState()
     var saved by remember { mutableStateOf(StationClient.saved(context)) }
     var keyError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(snapshot != null) {
@@ -101,17 +107,217 @@ internal fun StationPanel(snapshot: Snapshot?) {
         val address = saved
         when {
             snapshot == null -> Hint("Сначала подключитесь к ядрам: станция получает их ключи из этого телефона.")
-            address == null -> InstallWizard(snapshot, job) { installed ->
-                StationClient.save(context, installed)
-                saved = installed
+            address == null -> {
+                TerminalImport(job) { adopted ->
+                    StationClient.save(context, adopted)
+                    saved = adopted
+                }
+                HorizontalDivider()
+                SubTitle("Новая станция")
+                InstallWizard(snapshot, job) { installed ->
+                    StationClient.save(context, installed)
+                    saved = installed
+                }
             }
-            else -> StationView(address, snapshot, job) {
+            else -> StationView(address, snapshot, appState.viaStation, job) {
                 StationClient.save(context, null)
                 saved = null
             }
         }
         keyError?.let { Problem(it) }
         JobLog(job)
+    }
+}
+
+/**
+ * «Через станцию» before any connection: connect through the station this phone knows, put the
+ * gateway on it when it is missing or old, or take over a station MoonTerminal set up.
+ */
+@Composable
+internal fun StationConnect(state: AppState, onConnect: () -> Unit) {
+    val context = platformContext()
+    val scope = rememberCoroutineScope()
+    val job = remember { StationJob() }
+    var saved by remember { mutableStateOf(StationClient.saved(context)) }
+    var keyError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { keyError = StationClient.ensureKey(context) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        val address = saved
+        if (address == null) {
+            Hint(
+                "Станция ещё не настроена на этом телефоне. Перенесите её из MoonTerminal ниже — или " +
+                    "установите новую: подключитесь к ядрам напрямую и откройте Настройки → Станция.",
+            )
+            TerminalImport(job) { adopted ->
+                StationClient.save(context, adopted)
+                saved = adopted
+            }
+        } else {
+            Hint("Станция ${address.text}")
+            Button(
+                onClick = {
+                    onConnect()
+                    Session.autoConnect = true
+                    Session.connectStation(context)
+                },
+                enabled = !job.running,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Подключиться через станцию") }
+            val code = state.stationCode
+            if (code == "no_gateway" || code == "gateway_down" || code == "gateway_old") {
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            if (installGateway(context, job, address)) {
+                                onConnect()
+                                Session.autoConnect = true
+                                Session.connectStation(context)
+                            }
+                        }
+                    },
+                    enabled = !job.running,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(if (code == "no_gateway") "Установить шлюз на станцию" else "Обновить шлюз на станции") }
+                GatewayHint()
+            }
+            TextButton(onClick = { StationClient.save(context, null); saved = null }, enabled = !job.running) {
+                Text("Забыть эту станцию")
+            }
+        }
+        keyError?.let { Problem(it) }
+        JobLog(job)
+    }
+}
+
+@Composable
+private fun GatewayHint() {
+    Hint(
+        "Шлюз — вторая служба рядом со станцией на вашем сервере: на ключах, которые уже хранит станция, " +
+            "он держит подключения к ядрам, а телефон заходит к нему по SSH станции. Новых портов и паролей нет.",
+    )
+}
+
+/** Put the gateway the app carries on the station; whether it went through (the job says why not). */
+private suspend fun installGateway(context: app.moonmobile.platform.PlatformContext, job: StationJob, address: Address): Boolean {
+    val path = Platform.cacheRoot(context) + "/moonmobile-gateway"
+    val copied = withContext(Dispatchers.Default) { extractAsset(context, "gateway/moonmobile-gateway-x86_64", path) }
+    if (!copied) {
+        job.error = "В этой сборке приложения нет шлюза для станции."
+        return false
+    }
+    return follow(job, "Шлюз установлен на станцию.") {
+        StationClient.start("station_gateway", address) { put("binary", path) }
+    } != null
+}
+
+/**
+ * Take over the station MoonTerminal set up: its address and host key from the terminal's
+ * `remote/hosts.toml` (or the address alone, the key read from the server), this phone's key
+ * added on the server by one command, then a login that proves both.
+ */
+@Composable
+private fun TerminalImport(job: StationJob, onAdopted: (Address) -> Unit) {
+    val context = platformContext()
+    val scope = rememberCoroutineScope()
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    var addressText by remember { mutableStateOf("") }
+    var fingerprint by remember { mutableStateOf("") }
+    var admin by remember { mutableStateOf("moon") }
+    var fromFile by remember { mutableStateOf(false) }
+    var public by remember { mutableStateOf<String?>(null) }
+    val pickHosts = rememberDocumentPicker { file ->
+        if (file != null) {
+            scope.launch {
+                val temp = Platform.cacheRoot(context) + "/terminal_hosts.toml"
+                val problem = Platform.importFile(context, file, temp)
+                if (problem != null) {
+                    job.error = problem
+                    return@launch
+                }
+                val text = runCatching { Platform.readText(temp) }.getOrDefault("")
+                val reply = Session.call(JSONObject().put("op", "station_terminal_hosts").put("text", text))
+                val hosts = reply.json.optJSONArray("hosts")
+                val first = hosts?.optJSONObject(0)
+                if (!reply.ok || first == null) {
+                    job.error = if (reply.ok) "В этом файле нет станции: MoonTerminal не настраивал её." else reply.message
+                    return@launch
+                }
+                val port = first.optInt("port", 22)
+                addressText = if (port == 22) first.optString("host") else "${first.optString("host")}:$port"
+                fingerprint = first.optString("fingerprint")
+                admin = first.optString("admin", "moon")
+                fromFile = true
+                job.error = null
+            }
+        }
+    }
+    SubTitle("Перенести из MoonTerminal")
+    Hint(
+        "Если станцию уже установил MoonTerminal, настраивать её заново не нужно. Выберите файл hosts.toml " +
+            "из папки MoonTerminal на компьютере (подпапка remote) — в нём только адрес станции и отпечаток " +
+            "её ключа, паролей и ключей там нет. Или впишите адрес станции.",
+    )
+    OutlinedButton(onClick = { pickHosts.launch(arrayOf("*/*")) }, enabled = !job.running) { Text("Выбрать hosts.toml…") }
+    OutlinedTextField(
+        value = addressText,
+        onValueChange = {
+            addressText = it
+            fromFile = false
+            fingerprint = ""
+        },
+        label = { Text("IP станции (или IP:порт)") },
+        singleLine = true,
+        enabled = !job.running,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    val address = StationClient.parseAddress(addressText) ?: return
+    if (fingerprint.isEmpty()) {
+        Button(
+            onClick = {
+                scope.launch {
+                    follow(job) { StationClient.start("station_probe", address) }
+                        ?.optString("fingerprint")?.takeIf { it.isNotEmpty() }?.let { fingerprint = it }
+                }
+            },
+            enabled = !job.running,
+        ) { Text("Проверить сервер") }
+        return
+    }
+    Text("Отпечаток ключа сервера:", style = MaterialTheme.typography.bodyMedium)
+    Text(fingerprint, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+    if (!fromFile) {
+        Hint("Сверьте его с отпечатком станции в MoonTerminal или в консоли провайдера.")
+    }
+    LaunchedEffect(Unit) { public = StationClient.publicKey(context) }
+    val key = public
+    if (key == null) {
+        Hint("Готовлю ключ телефона…")
+        return
+    }
+    val command = "echo '$key' | sudo tee -a /home/$admin/.ssh/authorized_keys"
+    Hint(
+        "Добавьте ключ этого телефона на сервер: выполните одну команду в консоли провайдера (вход root) " +
+            "или в SSH-терминале под администратором $admin. Пароли при этом не меняются.",
+    )
+    Text(command, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(command)) }) {
+            Text("Скопировать")
+        }
+        Button(
+            onClick = {
+                scope.launch {
+                    val done = follow(job, "Станция перенесена в приложение.") {
+                        StationClient.start("station_adopt", address) {
+                            put("fingerprint", fingerprint)
+                            put("admin", admin)
+                        }
+                    }
+                    if (done != null) onAdopted(address)
+                }
+            },
+            enabled = !job.running,
+        ) { Text("Проверить и перенести") }
     }
 }
 
@@ -311,7 +517,8 @@ private fun InstallWizard(snapshot: Snapshot, job: StationJob, onInstalled: (Add
 }
 
 @Composable
-private fun StationView(address: Address, snapshot: Snapshot, job: StationJob, onGone: () -> Unit) {
+private fun StationView(address: Address, snapshot: Snapshot, viaStation: Boolean, job: StationJob, onGone: () -> Unit) {
+    val context = platformContext()
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<JSONObject?>(null) }
     var token by remember { mutableStateOf("") }
@@ -367,9 +574,34 @@ private fun StationView(address: Address, snapshot: Snapshot, job: StationJob, o
         }
     }
 
+    // «Через станцию»: the gateway beside the station.
+    SubTitle("Подключение через станцию")
+    GatewayHint()
+    if (viaStation) {
+        Hint("Сейчас приложение подключено через станцию: ключей ядер на телефоне нет.")
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(
+            onClick = { scope.launch { installGateway(context, job, address) } },
+            enabled = !job.running,
+        ) { Text("Установить / обновить шлюз") }
+        if (!viaStation) {
+            TextButton(
+                onClick = {
+                    Session.setStationPreferred(context, true)
+                    Session.reconnect(context)
+                },
+                enabled = !job.running,
+            ) { Text("Подключаться через станцию") }
+        }
+    }
+    TextButton(onClick = { confirm = "gateway_off" }, enabled = !job.running) { Text("Удалить шлюз со станции…") }
+
     // Cores.
     SubTitle("Ядра")
-    if (!sending) {
+    if (viaStation) {
+        Hint("Отправить ядра на станцию можно при подключении напрямую: только тогда ключи есть на телефоне.")
+    } else if (!sending) {
         OutlinedButton(onClick = { sending = true }, enabled = !job.running) { Text("Отправить ядра на станцию…") }
     } else {
         var picked by remember(snapshot.cores) { mutableStateOf(snapshot.cores.filter { it.enabled }.map { it.id }.toSet()) }
@@ -473,7 +705,7 @@ private fun StationView(address: Address, snapshot: Snapshot, job: StationJob, o
         ) {
             confirm = null
             scope.launch {
-                app.moonmobile.core.Session.call(
+                Session.call(
                     JSONObject().put("op", "station_forget")
                         .put("server", JSONObject().put("host", address.host).put("port", address.port)),
                 )
@@ -482,12 +714,34 @@ private fun StationView(address: Address, snapshot: Snapshot, job: StationJob, o
         }
         "remove" -> Confirm(
             "Удалить станцию с сервера?",
-            "Бот и лента сделок на сервере остановятся, их данные будут удалены. Это нельзя отменить.",
+            "Бот и лента сделок на сервере остановятся, их данные будут удалены, шлюз MoonMobile — тоже. Это нельзя отменить.",
             onDismiss = { confirm = null },
         ) {
             confirm = null
             scope.launch {
-                if (follow(job, "Станция удалена с сервера.") { StationClient.start("station_remove", address) } != null) onGone()
+                // The gateway first: it lives on the station's keys.
+                follow(job) { StationClient.start("station_gateway", address) { put("remove", true) } }
+                if (follow(job, "Станция удалена с сервера.") { StationClient.start("station_remove", address) } != null) {
+                    Session.setStationPreferred(context, false)
+                    onGone()
+                    if (viaStation) Session.disconnect(context)
+                }
+            }
+        }
+        "gateway_off" -> Confirm(
+            "Удалить шлюз со станции?",
+            "Подключаться через станцию станет нельзя, пока шлюз не установлен снова. Сама станция и её бот продолжат работать.",
+            onDismiss = { confirm = null },
+        ) {
+            confirm = null
+            scope.launch {
+                if (follow(job, "Шлюз удалён со станции.") {
+                        StationClient.start("station_gateway", address) { put("remove", true) }
+                    } != null
+                ) {
+                    Session.setStationPreferred(context, false)
+                    if (viaStation) Session.reconnect(context)
+                }
             }
         }
         "bot_off" -> Confirm(

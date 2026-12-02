@@ -15,10 +15,14 @@ static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
 /// Load the configuration `request` names, ready to start sessions on.
 pub fn load(request: &OpenRequest) -> ApiResult<AppConfig> {
     init_process(&request.data_dir)?;
+    FILE_BACKED.store(matches!(request.source, Source::ServersEnc { .. }), std::sync::atomic::Ordering::Relaxed);
     let mut config = match &request.source {
         Source::ServersEnc { password } => from_servers_enc(password)?,
         Source::Keys { cores } => from_keys(cores)?,
         Source::Demo => demo()?,
+        Source::Station { .. } => {
+            return Err(ApiError::new("bad_request", "a station is opened by the gateway client"))
+        }
     };
     if let Some(percent) = request.chart_memory_percent {
         config.chart_memory_percent = percent.clamp(75, 800);
@@ -39,6 +43,14 @@ pub fn load(request: &OpenRequest) -> ApiResult<AppConfig> {
     Ok(config)
 }
 
+/// Whether the running session was opened from `servers.enc`: only then do cores the app adds or
+/// removes change that file.
+static FILE_BACKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn file_backed() -> bool {
+    FILE_BACKED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// What the phone asks of a core's feed, whatever the terminal's settings say.
 pub(crate) fn tune(server: &mut ServerConfig, market_data: MarketData, core_log: bool) {
     // The report replica: the cores' closed trades for the Report, the chart's trade marks and
@@ -56,7 +68,7 @@ pub(crate) fn tune(server: &mut ServerConfig, market_data: MarketData, core_log:
 }
 
 /// `#rrggbb` as a colour.
-fn parse_color(text: &str) -> Option<[u8; 3]> {
+pub(crate) fn parse_color(text: &str) -> Option<[u8; 3]> {
     let hex = text.trim().trim_start_matches('#');
     if hex.len() != 6 {
         return None;
@@ -67,7 +79,7 @@ fn parse_color(text: &str) -> Option<[u8; 3]> {
 
 /// Point `moon-core` at the data root and install its logger. Once per process; a later open
 /// must name the same directory.
-fn init_process(data_dir: &str) -> ApiResult<()> {
+pub(crate) fn init_process(data_dir: &str) -> ApiResult<()> {
     let dir = PathBuf::from(data_dir);
     if data_dir.trim().is_empty() || !dir.is_absolute() {
         return Err(ApiError::new("data_dir", "data_dir must be an absolute path"));
@@ -181,6 +193,8 @@ fn from_keys(cores: &[KeyCore]) -> ApiResult<AppConfig> {
         server.name = core.name.clone();
         server.key = Secret::new(core.key.trim());
         server.endpoint_override = core.endpoint_override.trim().to_string();
+        server.transport = moon_core::config::seeded_transport(core.transport, core.key.trim());
+        server.active = core.active;
         servers.push(server);
     }
     Ok(AppConfig::headless(servers))

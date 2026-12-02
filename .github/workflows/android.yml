@@ -83,6 +83,9 @@ jobs:
           n=$((last + 1))
           (( n < floor )) && n=$floor
           if (( n == 0 )); then name="${major}.0${stage}"; else name=$(printf '%s.%02d%s' "$major" "$n" "$stage"); fi
+          # A build from any other branch is a test build: named apart from the release it
+          # precedes, and never published (every publishing step below is main-only).
+          if [ "$GITHUB_REF" != refs/heads/main ]; then name="${name}-test"; fi
           echo "Version: v$name"
           echo "MM_VERSION_NAME=$name" >> "$GITHUB_ENV"
           echo "MM_VERSION_CODE=$(( ($(date -u +%s) - 1767225600) / 60 ))" >> "$GITHUB_ENV"
@@ -120,6 +123,20 @@ jobs:
             -o ../android/app/src/androidMain/jniLibs \
             build --release --locked --features android
           ls -la ../android/app/src/androidMain/jniLibs/arm64-v8a/
+
+      # «Через станцию»: the gateway the app puts on the station's server (rust/src/gateway), a
+      # static x86_64 Linux binary like MoonTerminal's station, carried in the APK's assets.
+      - name: Station gateway (x86_64-linux-musl)
+        working-directory: rust
+        env:
+          CFLAGS_x86_64_unknown_linux_musl: -march=x86-64 -mtune=generic
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends musl-tools
+          rustup target add x86_64-unknown-linux-musl
+          cargo build --release --locked --features gateway --bin moonmobile-gateway --target x86_64-unknown-linux-musl
+          install -D -m 0755 target/x86_64-unknown-linux-musl/release/moonmobile-gateway \
+            ../android/app/src/androidMain/assets/gateway/moonmobile-gateway-x86_64
+          ls -la ../android/app/src/androidMain/assets/gateway/
 
       # Android 15+ may run with 16 KB memory pages; a library aligned to 4 KB does not load there.
       - name: Check 16 KB alignment
@@ -193,10 +210,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # What is new, as the phone's update prompt shows it: the changelog's first block.
+          {
+            echo "Что нового:"
+            echo
+            awk 'NR == 1 { next } /^$/ { exit } { print }' android/app/src/androidMain/assets/changelog.txt
+            echo
+            echo "Коммит ${{ github.sha }}. Возможности приложения описаны в README."
+          } > release-notes.md
           gh release create "v${MM_VERSION_NAME}" out/*.apk "out/MoonMobile-v${MM_VERSION_NAME}.version.json" \
             --target "${{ github.sha }}" \
             --title "MoonMobile v${MM_VERSION_NAME}" \
-            --notes "Коммит ${{ github.sha }}. Возможности приложения описаны в README." \
+            --notes-file release-notes.md \
             --latest
 
       # The in-app update: the APK and then version.json (so a phone never sees a version whose

@@ -3,7 +3,11 @@
 //! One engine per process. [`open`] loads a configuration and starts it, [`snapshot`] reads the
 //! state it publishes, [`call`] sends it a command, [`close`] stops it. Every function takes and
 //! returns JSON text (shapes in [`api`]), so the same surface serves the Android app through JNI,
-//! the iOS app through C (`ffi`) and, later, a server gateway through a socket.
+//! the iOS app through C (`ffi`) and the station's gateway through a socket ([`gateway`]).
+//!
+//! Opened «через станцию» (`source: station`), there is no engine here: [`snapshot`], [`call`]
+//! and [`chart`] go to the gateway on the station's server, and only the station's own upkeep
+//! (SSH from the phone) runs here.
 
 mod accounts;
 mod alerts;
@@ -12,6 +16,7 @@ pub mod api;
 mod cards;
 mod chart;
 mod engine;
+pub mod gateway;
 mod export;
 #[cfg(feature = "ffi")]
 mod ffi;
@@ -30,7 +35,7 @@ compile_error!("build the Android library with `--features android`: without it 
 #[cfg(all(target_os = "ios", not(feature = "ffi")))]
 compile_error!("build the iOS library with `--features ffi`: without it the app finds no C entry points");
 
-use std::sync::RwLock;
+use std::sync::{Arc, RwLock};
 
 use serde_json::json;
 
@@ -40,6 +45,18 @@ use engine::Engine;
 /// The process's one engine. Readers (`snapshot`, `call`) share it; `open` and `close` replace it.
 static ENGINE: RwLock<Option<Engine>> = RwLock::new(None);
 
+/// The link to the station's gateway when the app was opened through the station.
+static REMOTE: RwLock<Option<Arc<gateway::client::Client>>> = RwLock::new(None);
+
+fn remote() -> Option<Arc<gateway::client::Client>> {
+    REMOTE.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The app's version this bridge was built for (`MM_VERSION_NAME` in CI), `dev` otherwise.
+pub fn build_version() -> &'static str {
+    option_env!("MM_VERSION_NAME").unwrap_or("dev")
+}
+
 /// The bridge's own version.
 pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
@@ -47,7 +64,7 @@ pub fn version() -> &'static str {
 
 /// Whether an engine is running.
 pub fn is_open() -> bool {
-    ENGINE.read().unwrap_or_else(|e| e.into_inner()).is_some()
+    ENGINE.read().unwrap_or_else(|e| e.into_inner()).is_some() || remote().is_some()
 }
 
 /// Load the configuration `request` names (an [`OpenRequest`]) and start the engine on it.
@@ -60,33 +77,79 @@ pub fn is_open() -> bool {
 ///     `already_open`, and the codes of `open::load`.
 pub fn open(request: &str) -> String {
     render((|| {
-        let request: OpenRequest = serde_json::from_str(request)
+        let value: serde_json::Value = serde_json::from_str(request)
             .map_err(|e| ApiError::new("bad_request", e.to_string()))?;
-        let mut slot = ENGINE.write().unwrap_or_else(|e| e.into_inner());
-        if slot.is_some() {
-            return Err(ApiError::new("already_open", "an engine is already running"));
+        let request: OpenRequest = serde_json::from_value(value.clone())
+            .map_err(|e| ApiError::new("bad_request", e.to_string()))?;
+        if let api::Source::Station { host, port, app_key } = &request.source {
+            return open_station(&request, &value, host, *port, app_key);
         }
-        let config = open::load(&request)?;
-        let cores = config.servers.len();
-        let mine = request
-            .mine
-            .iter()
-            .filter_map(|text| {
-                let (core, uid) = text.split_once(':')?;
-                Some((core.trim().parse().ok()?, uid.trim().parse().ok()?))
-            })
-            .collect();
-        *slot = Some(Engine::start(config, request.market_data, mine)?);
-        Ok(ok(json!({
-            "cores": cores,
-            "market_data": request.market_data.as_str(),
-        })))
+        open_with(request)
     })())
+}
+
+/// Start the engine on `request`.
+pub(crate) fn open_with(request: OpenRequest) -> api::ApiResult<serde_json::Value> {
+    let mut slot = ENGINE.write().unwrap_or_else(|e| e.into_inner());
+    if slot.is_some() || remote().is_some() {
+        return Err(ApiError::new("already_open", "an engine is already running"));
+    }
+    let config = open::load(&request)?;
+    let cores = config.servers.len();
+    let mine = request
+        .mine
+        .iter()
+        .filter_map(|text| {
+            let (core, uid) = text.split_once(':')?;
+            Some((core.trim().parse().ok()?, uid.trim().parse().ok()?))
+        })
+        .collect();
+    *slot = Some(Engine::start(config, request.market_data, mine)?);
+    Ok(ok(json!({
+        "cores": cores,
+        "market_data": request.market_data.as_str(),
+    })))
+}
+
+/// Attach to the gateway on the station: no engine here, the cores' keys stay on the server.
+fn open_station(
+    request: &OpenRequest,
+    value: &serde_json::Value,
+    host: &str,
+    port: u16,
+    app_key: &str,
+) -> api::ApiResult<serde_json::Value> {
+    if ENGINE.read().unwrap_or_else(|e| e.into_inner()).is_some() || remote().is_some() {
+        return Err(ApiError::new("already_open", "an engine is already running"));
+    }
+    open::init_process(&request.data_dir)?;
+    if !app_key.trim().is_empty() {
+        moon_remote::app_key::inject(Some(app_key))
+            .map_err(|e| ApiError::new("station_key", format!("{e:#}")))?;
+    }
+    let host = host.trim();
+    if host.is_empty() {
+        return Err(ApiError::new("bad_request", "no station address"));
+    }
+    let station = gateway::client::Station { host: host.to_owned(), port };
+    let open = json!({ "overrides": value.get("overrides").cloned().unwrap_or(json!([])) });
+    let client = gateway::client::Client::connect(station, open)?;
+    let hello = client.hello();
+    *REMOTE.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(client));
+    Ok(ok(json!({
+        "cores": hello["cores"],
+        "market_data": "scoped",
+        "via": "station",
+        "gateway": hello["gateway"],
+    })))
 }
 
 /// The latest state. A negative `since` always returns it; with `since` equal to the current
 /// revision the reply only says `"changed":false`.
 pub fn snapshot(since: i64) -> String {
+    if let Some(remote) = remote() {
+        return remote.snapshot(since);
+    }
     let slot = ENGINE.read().unwrap_or_else(|e| e.into_inner());
     match slot.as_ref() {
         Some(engine) => engine.snapshot(u64::try_from(since).ok()),
@@ -110,6 +173,17 @@ pub fn call(request: &str) -> String {
         Err(e) => return render(Err(ApiError::new("bad_request", e.to_string()))),
     };
     let slot = ENGINE.read().unwrap_or_else(|e| e.into_inner());
+    // The station's upkeep is SSH from this phone, whatever the cores are reached by.
+    if let Some(reply) = station_call(&call, slot.as_ref()) {
+        return reply;
+    }
+    if let Some(remote) = remote() {
+        let path = match &call {
+            Call::ReportFile { path, .. } => Some(path.as_str()),
+            _ => None,
+        };
+        return remote.call(request, path);
+    }
     let Some(engine) = slot.as_ref() else {
         return closed();
     };
@@ -127,14 +201,40 @@ pub fn call(request: &str) -> String {
         Call::MarkHistory { core, market, points } => render(Ok(engine.mark_history(core, &market, &points))),
         Call::AlertsConfig { settings, server_names } => render(Ok(engine.alerts_config(settings, server_names))),
         Call::Alerts => render(Ok(engine.alerts())),
-        Call::StationKey { key } => render(station::key(key.as_deref())),
+        Call::DayStats { from_ms, to_ms } => render(engine.day_stats(from_ms, to_ms)),
+        Call::ReportFile { from_ms, to_ms, cores, coin, strategy, emulator, format, path, tz } => {
+            let narrow = crate::reports::Narrow { coin, strategy, emulator };
+            render(engine.report_file(from_ms, to_ms, &cores, &narrow, format, &path, &tz))
+        }
+        other => render(engine.call(other)),
+    }
+}
+
+/// The station's own calls: run here, with the engine only for the keys it sends.
+fn station_call(call: &Call, engine: Option<&Engine>) -> Option<String> {
+    let keys = |cores: &[u64]| engine.map(|engine| engine.station_cores(cores)).unwrap_or_default();
+    Some(match call.clone() {
+        Call::StationKey { key, data_dir } => render(station::key(key.as_deref(), data_dir.as_deref())),
+        Call::StationDropCore { server, core } => {
+            render(station::drop_core(&server, keys(&[core]).into_iter().find(|c| c.id == core)))
+        }
+        Call::StationTerminalHosts { text } => render(station::terminal_hosts(&text)),
+        Call::StationAdopt { server, fingerprint, admin } => render(station::adopt(&server, fingerprint, admin)),
         Call::StationProbe { server } => render(station::probe(&server)),
         Call::StationCheck { server, login, fingerprint } => render(station::check(&server, login, fingerprint)),
         Call::StationInstall { server, login, fingerprint, cores } => {
-            render(station::install(&server, login, fingerprint, engine.station_cores(&cores)))
+            render(station::install(&server, login, fingerprint, keys(&cores)))
         }
         Call::StationStatus { server } => render(station::status(&server)),
-        Call::StationCores { server, cores } => render(station::push_cores(&server, engine.station_cores(&cores))),
+        Call::StationCores { server, cores } => {
+            if engine.is_none() {
+                return Some(render(Err(ApiError::new(
+                    "no_keys",
+                    "Ключи ядер есть только при подключении напрямую.",
+                ))));
+            }
+            render(station::push_cores(&server, keys(&cores)))
+        }
         Call::StationRemoveCores { server, uids } => render(station::remove_cores(&server, uids)),
         Call::StationUpdate { server } => render(station::update(&server)),
         Call::StationBot { server, token, off } => render(station::bot(&server, token, off)),
@@ -145,13 +245,9 @@ pub fn call(request: &str) -> String {
         Call::StationRemove { server } => render(station::remove(&server)),
         Call::StationForget { server } => render(station::forget(&server)),
         Call::StationJob => render(Ok(station::job())),
-        Call::DayStats { from_ms, to_ms } => render(engine.day_stats(from_ms, to_ms)),
-        Call::ReportFile { from_ms, to_ms, cores, coin, strategy, emulator, format, path, tz } => {
-            let narrow = crate::reports::Narrow { coin, strategy, emulator };
-            render(engine.report_file(from_ms, to_ms, &cores, &narrow, format, &path, &tz))
-        }
-        other => render(engine.call(other)),
-    }
+        Call::StationGateway { server, binary, remove } => render(station::gateway(&server, &binary, remove)),
+        _ => return None,
+    })
 }
 
 /// Draw one chart frame (a [`ChartRequest`]) into `pixels`: premultiplied RGBA, `width * height
@@ -163,10 +259,14 @@ pub fn call(request: &str) -> String {
 ///     "from_ms":..,"to_ms":..,"last":..,"ticks":N,"live":bool}`, or an error reply:
 ///     `bad_request`, `closed`, `not_found`, `no_market_data`.
 pub fn chart(request: &str, pixels: &mut [u8]) -> String {
+    let text = request;
     let request: ChartRequest = match serde_json::from_str(request) {
         Ok(request) => request,
         Err(e) => return render(Err(ApiError::new("bad_request", e.to_string()))),
     };
+    if let Some(remote) = remote() {
+        return remote.chart(text, pixels);
+    }
     let slot = ENGINE.read().unwrap_or_else(|e| e.into_inner());
     match slot.as_ref() {
         Some(engine) => render(engine.chart(&request, pixels)),
@@ -176,6 +276,8 @@ pub fn chart(request: &str, pixels: &mut [u8]) -> String {
 
 /// Stop the engine and every core connection. A no-op when none is running.
 pub fn close() {
+    let link = REMOTE.write().unwrap_or_else(|e| e.into_inner()).take();
+    drop(link);
     let engine = ENGINE.write().unwrap_or_else(|e| e.into_inner()).take();
     // Dropped outside the lock: stopping joins the owner thread, and a reader must not wait on it.
     drop(engine);

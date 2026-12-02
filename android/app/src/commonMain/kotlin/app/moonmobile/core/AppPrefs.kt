@@ -151,8 +151,17 @@ object AppPrefs {
     /** The app's own changes to cores: switched off or on, or another colour (`#rrggbb`). */
     data class CoreOverride(val active: Boolean? = null, val color: String? = null)
 
+    /** Where the overrides are kept: the station numbers its cores apart from the phone's file. */
+    private var overridesKey = "core_overrides"
+
+    /** Switch the overrides to the station's (or back to the phone's file) and show them. */
+    fun useStationOverrides(context: Context, station: Boolean) {
+        overridesKey = if (station) "core_overrides_station" else "core_overrides"
+        overridesFlow.value = coreOverrides(context)
+    }
+
     fun coreOverrides(context: Context): Map<Long, CoreOverride> {
-        val text = prefs(context).getString("core_overrides", null) ?: return emptyMap()
+        val text = prefs(context).getString(overridesKey, null) ?: return emptyMap()
         return try {
             val json = JSONObject(text)
             json.keys().asSequence().mapNotNull { key ->
@@ -177,7 +186,7 @@ object AppPrefs {
             o.color?.let { entry.put("color", it) }
             json.put(id.toString(), entry)
         }
-        prefs(context).edit().putString("core_overrides", json.toString()).apply()
+        prefs(context).edit().putString(overridesKey, json.toString()).apply()
         overridesFlow.value = overrides.filterValues { it.active != null || it.color != null }
     }
 

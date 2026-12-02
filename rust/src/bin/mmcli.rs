@@ -4,6 +4,8 @@
 //!   mmcli --data-dir DIR --demo
 //!   mmcli --data-dir DIR --password PASS          (DIR holds servers.enc)
 //!   mmcli --data-dir DIR --key NAME=KEY [--key NAME=KEY ...]
+//!   mmcli --data-dir DIR --station HOST[:PORT] --app-key FILE   (through the station's gateway;
+//!         DIR/remote/hosts.toml names the station's pin and administrator)
 //!
 //! Options: `--scoped` keeps market data for open charts only, `--full` exchange-wide;
 //! `--seconds N` runs for N seconds (default 20); `--call JSON` sends one command after
@@ -35,6 +37,7 @@ fn main() {
     let mut seconds = 20u64;
     let mut calls: Vec<String> = Vec::new();
     let mut raw = false;
+    let mut app_key: Option<String> = None;
     let mut i = 0;
     while i < args.len() {
         let value = |i: &mut usize| -> String {
@@ -89,6 +92,17 @@ fn main() {
             }
             "--seconds" => seconds = value(&mut i).parse().unwrap_or_else(|_| usage("--seconds N")),
             "--call" => calls.push(value(&mut i)),
+            "--station" => {
+                let addr = value(&mut i);
+                let (host, port) = addr.rsplit_once(':').unwrap_or((addr.as_str(), "22"));
+                let port: u16 = port.parse().unwrap_or_else(|_| usage("--station HOST[:PORT]"));
+                source = Some(json!({ "source": "station", "host": host, "port": port, "app_key": "" }));
+            }
+            "--app-key" => {
+                let path = value(&mut i);
+                let text = std::fs::read_to_string(&path).unwrap_or_else(|_| usage("--app-key wants a readable file"));
+                app_key = Some(text);
+            }
             "--json" => raw = true,
             other => usage(&format!("unknown argument {other}")),
         }
@@ -103,6 +117,9 @@ fn main() {
         .unwrap_or_else(|_| data_dir.clone().into())
         .to_string_lossy());
     request["market_data"] = json!(mode);
+    if let Some(key) = &app_key {
+        request["app_key"] = json!(key);
+    }
 
     let opened = moonmobile::open(&request.to_string());
     println!("open: {opened}");
