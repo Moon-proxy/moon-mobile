@@ -96,8 +96,19 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
     val openExchanges = remember { mutableStateMapOf<String, Boolean>() }
     val overrides by AppPrefs.overrides.collectAsState()
     val changeOverride: (Long, AppPrefs.CoreOverride) -> Unit = { id, value ->
+        val before = overrides[id]
         AppPrefs.setCoreOverrides(context, overrides + (id to value))
+        // At once, not at the next connect: the core connects or drops now, the colour shows now.
+        val on = value.active
+        if (on != null && on != before?.active) {
+            Session.send(JSONObject().put("op", "set_core_active").put("core", id).put("on", on))
+        }
+        val color = value.color
+        if (color != null && color != before?.color) {
+            Session.send(JSONObject().put("op", "set_core_color").put("core", id).put("color", color))
+        }
     }
+    var removingCore by remember { mutableStateOf<Core?>(null) }
     val scope = rememberCoroutineScope()
     var coresOpen by remember { mutableStateOf(AppPrefs.flag(context, "settings_cores_open", false)) }
     var addingCore by remember { mutableStateOf(false) }
@@ -294,19 +305,56 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                 if (!isOpen) continue
                 when (group) {
                     SettingsGroup.CORES -> {
-                        body {
-                            FileLine("servers.enc", "список ядер, зашифрован паролем", "Заменить") {
-                                pickServers.launch(arrayOf("*/*"))
+                        val station = StationClient.saved(context)
+                        if (appState.viaStation) {
+                            body {
+                                Note(
+                                    "Подключено через станцию ${station?.text.orEmpty()}: ключи ядер на сервере, " +
+                                        "на телефоне их нет. Ядра добавляются на станцию из MoonTerminal или с телефона " +
+                                        "при подключении напрямую.",
+                                )
+                            }
+                            if (appState.hasServersFile) {
+                                body {
+                                    OutlinedButton(onClick = {
+                                        Session.setStationPreferred(context, false)
+                                        Session.reconnect(context)
+                                        onBack()
+                                    }) { Text("Подключаться напрямую") }
+                                }
+                            }
+                        } else {
+                            body {
+                                FileLine("servers.enc", "список ядер, зашифрован паролем", "Заменить") {
+                                    pickServers.launch(arrayOf("*/*"))
+                                }
+                            }
+                            body {
+                                FileLine(
+                                    "settings.toml",
+                                    if (appState.hasSettingsFile) "загружен" else "не загружен (необязательно)",
+                                    if (appState.hasSettingsFile) "Заменить" else "Загрузить",
+                                ) { pickSettings.launch(arrayOf("*/*")) }
+                            }
+                            if (station != null && !appState.demo) {
+                                body {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            "Можно подключаться через станцию ${station.text}: ключи ядер будут только на сервере.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Palette.textDim,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        TextButton(onClick = {
+                                            Session.setStationPreferred(context, true)
+                                            Session.reconnect(context)
+                                            onBack()
+                                        }) { Text("Через станцию") }
+                                    }
+                                }
                             }
                         }
-                        body {
-                            FileLine(
-                                "settings.toml",
-                                if (appState.hasSettingsFile) "загружен" else "не загружен (необязательно)",
-                                if (appState.hasSettingsFile) "Заменить" else "Загрузить",
-                            ) { pickSettings.launch(arrayOf("*/*")) }
-                        }
-                        if (appState.savedPassword) {
+                        if (appState.savedPassword && !appState.viaStation) {
                             body {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
@@ -341,21 +389,30 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                                 body { Note("Список ядер появится, когда приложение подключится.") }
                             }
                             for (core in cores) {
-                                body(key = "core-${core.id}") { CoreRow(core, overrides[core.id]) { changeOverride(core.id, it) } }
+                                body(key = "core-${core.id}") {
+                                    CoreRow(
+                                        core,
+                                        overrides[core.id],
+                                        onRemove = if (appState.demo) null else ({ removingCore = core }),
+                                    ) { changeOverride(core.id, it) }
+                                }
                             }
                             body {
                                 Note(
-                                    "Переключатель — подключается ли приложение к ядру; вступает в силу при следующем " +
-                                        "подключении. Квадрат — цвет ядра, меняется сразу.",
+                                    "Переключатель — подключается ли приложение к ядру, срабатывает сразу; выключенное " +
+                                        "ядро остаётся в списке. Квадрат — цвет ядра. ✕ — удалить ядро" +
+                                        if (appState.viaStation) " со станции." else " из приложения.",
                                 )
                             }
                         }
-                        body {
-                            OutlinedButton(
-                                onClick = { addingCore = true },
-                                enabled = snapshot != null,
-                                modifier = Modifier.padding(top = 4.dp),
-                            ) { Text("Добавить подключение к ядру") }
+                        if (!appState.viaStation) {
+                            body {
+                                OutlinedButton(
+                                    onClick = { addingCore = true },
+                                    enabled = snapshot != null,
+                                    modifier = Modifier.padding(top = 4.dp),
+                                ) { Text("Добавить подключение к ядру") }
+                            }
                         }
                     }
                     SettingsGroup.WIDGET -> {
@@ -827,6 +884,12 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
     if (addingCore) {
         AddCoreDialog(snapshot) { addingCore = false }
     }
+    removingCore?.let { core ->
+        RemoveCoreDialog(core, appState.viaStation) { note ->
+            removingCore = null
+            if (note != null) connectionNote = note
+        }
+    }
     lockDialog?.let { mode -> LockPasswordDialog(mode) { lockDialog = null } }
     if (showUpdate) UpdateDialog { showUpdate = false }
     if (showChanges) ChangesDialog { showChanges = false }
@@ -1272,9 +1335,14 @@ private val coreColors = listOf(
     "#8f6ae5", "#d95fc0", "#c8c8c8", "#8a8f99",
 )
 
-/** One core: its colour, which a tap changes, and its switch. */
+/** One core: its colour, which a tap changes, its switch, and its removal. */
 @Composable
-private fun CoreRow(core: Core, override: AppPrefs.CoreOverride?, onChange: (AppPrefs.CoreOverride) -> Unit) {
+private fun CoreRow(
+    core: Core,
+    override: AppPrefs.CoreOverride?,
+    onRemove: (() -> Unit)?,
+    onChange: (AppPrefs.CoreOverride) -> Unit,
+) {
     var picking by remember { mutableStateOf(false) }
     val color = override?.color ?: core.color
     val on = override?.active ?: core.enabled
@@ -1314,6 +1382,9 @@ private fun CoreRow(core: Core, override: AppPrefs.CoreOverride?, onChange: (App
             onCheckedChange = { onChange((override ?: AppPrefs.CoreOverride()).copy(active = it)) },
             colors = SwitchDefaults.colors(checkedTrackColor = Palette.accent),
         )
+        if (onRemove != null) {
+            TextButton(onClick = onRemove) { Text("✕", color = Palette.red) }
+        }
     }
     if (picking) {
         MoonDialog(
@@ -1613,4 +1684,98 @@ private fun Choice(
         )
         Text(label, color = if (enabled) Palette.text else Palette.textDim)
     }
+}
+
+/**
+ * Remove one core. Connected directly: out of the phone's `servers.enc`, and off the station too
+ * when asked (found there by its key). Through the station: off the station, whose gateway then
+ * restarts without it. MoonTerminal's own files on the computer are not touched either way.
+ */
+@Composable
+private fun RemoveCoreDialog(core: Core, viaStation: Boolean, onDone: (String?) -> Unit) {
+    val context = platformContext()
+    val scope = rememberCoroutineScope()
+    val station = StationClient.saved(context)
+    var alsoStation by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    MoonDialog(
+        onDismissRequest = { if (!busy) onDone(null) },
+        title = { Text(if (viaStation) "Удалить ядро со станции?" else "Удалить ядро из приложения?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    if (viaStation) {
+                        "«${core.name}» будет удалено со станции вместе с его ключом: станция, её бот и " +
+                            "приложение перестанут к нему подключаться. Само ядро и MoonTerminal на компьютере не меняются."
+                    } else {
+                        "«${core.name}» будет удалено из списка ядер на телефоне вместе с его ключом. Само ядро " +
+                            "и MoonTerminal на компьютере не меняются. Вернуть — добавить ядро по ключу заново."
+                    },
+                )
+                if (!viaStation && station != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = alsoStation,
+                            onCheckedChange = { alsoStation = it },
+                            enabled = !busy,
+                            colors = CheckboxDefaults.colors(checkedColor = Palette.accent),
+                        )
+                        Text("Удалить и со станции ${station.text}", style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                if (busy) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Palette.accent)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Удаляю…", style = MaterialTheme.typography.labelMedium, color = Palette.textDim)
+                    }
+                }
+                error?.let { Text(it, color = Palette.red, style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !busy,
+                onClick = {
+                    busy = true
+                    error = null
+                    scope.launch {
+                        val problem = removeCore(context, core, viaStation, if (alsoStation) station else null)
+                        busy = false
+                        if (problem == null) onDone("Ядро «${core.name}» удалено.") else error = problem
+                    }
+                },
+            ) { Text("Удалить", color = Palette.red) }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = { onDone(null) }) { Text("Отмена") } },
+    )
+}
+
+/** Remove [core]; the error, or null once it is gone. */
+private suspend fun removeCore(
+    context: app.moonmobile.platform.PlatformContext,
+    core: Core,
+    viaStation: Boolean,
+    station: StationClient.Address?,
+): String? {
+    if (viaStation) {
+        val address = StationClient.saved(context) ?: return "Станция не настроена на этом телефоне."
+        StationClient.ensureKey(context)?.let { return it }
+        StationClient.runJob {
+            StationClient.start("station_remove_cores", address) {
+                put("uids", app.moonmobile.json.JSONArray().put(core.id))
+            }
+        }?.let { return it }
+    } else {
+        if (station != null) {
+            StationClient.ensureKey(context)?.let { return it }
+            StationClient.runJob { StationClient.start("station_drop_core", station) { put("core", core.id) } }
+                ?.let { return "Со станции не удалилось: $it" }
+        }
+        val reply = Session.call(JSONObject().put("op", "remove_core").put("core", core.id))
+        if (!reply.ok) return Session.describeError(reply)
+    }
+    AppPrefs.setCoreOverrides(context, AppPrefs.coreOverrides(context) - core.id)
+    return null
 }

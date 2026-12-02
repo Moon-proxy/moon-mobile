@@ -11,6 +11,10 @@ import app.moonmobile.platform.PlatformContext as Context
 object StationClient {
     private const val KEY = "station_app_key"
 
+    /** The phone's station key, if it has one: what «через станцию» logs in with. */
+    fun savedKey(context: Context): String? = SecureStore.get(context, KEY)
+
+
     /** A server as typed: `1.2.3.4` or `1.2.3.4:2222`. */
     data class Address(val host: String, val port: Int) {
         val text: String get() = if (port == 22) host else "$host:$port"
@@ -46,6 +50,8 @@ object StationClient {
         val kept = SecureStore.get(context, KEY)
         val request = JSONObject().put("op", "station_key")
         if (kept != null) request.put("key", kept)
+        // Binds the bridge's data root (the servers' pins) when no connection to the cores has.
+        request.put("data_dir", Session.dataRoot(context))
         val reply = Session.call(request)
         if (!reply.ok) return reply.message
         val made = reply.json.optString("key", "")
@@ -66,4 +72,25 @@ object StationClient {
 
     /** The running or last job: `kind`, `running`, `lines`, and `result` or `error` once it ended. */
     suspend fun job(): JSONObject = Session.call(JSONObject().put("op", "station_job")).json
+
+    /** Starts a job with [start] and waits for its end: its error, or null when it went through. */
+    suspend fun runJob(start: suspend () -> Reply): String? {
+        val started = start()
+        if (!started.ok) return started.message
+        while (true) {
+            kotlinx.coroutines.delay(500L)
+            val state = job()
+            if (!state.optBoolean("running", false)) {
+                return if (state.has("error")) state.optString("error") else null
+            }
+        }
+    }
+
+    /** The phone's public key line, for a server's `authorized_keys`; null on failure. */
+    suspend fun publicKey(context: Context): String? {
+        if (ensureKey(context) != null) return null
+        val kept = SecureStore.get(context, KEY) ?: return null
+        val reply = Session.call(JSONObject().put("op", "station_key").put("key", kept))
+        return reply.json.optString("public", "").ifEmpty { null }
+    }
 }

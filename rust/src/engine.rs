@@ -1332,6 +1332,17 @@ fn run(mut config: AppConfig, market_data: MarketData, jobs: Receiver<Job>, shar
         while let Ok(job) = jobs.try_recv() {
             let answer = match job.call {
                 Call::SetControl { core, on } => set_control(&session, &config, core, on),
+                Call::SetCoreActive { core, on } => {
+                    let done = set_core_active(&mut session, &mut config, core, on);
+                    *shared.station_cores.lock().unwrap_or_else(|e| e.into_inner()) = station_cores_of(&config);
+                    done
+                }
+                Call::SetCoreColor { core, color } => set_core_color(&mut config, core, &color),
+                Call::RemoveCore { core } => {
+                    let done = remove_core(&mut session, &mut config, &mut adding, core);
+                    *shared.station_cores.lock().unwrap_or_else(|e| e.into_inner()) = station_cores_of(&config);
+                    done
+                }
                 Call::AddCore { key, name } => {
                     let added = add_core(&mut session, &mut config, market_data, &mut adding, &key, &name);
                     *shared.station_cores.lock().unwrap_or_else(|e| e.into_inner()) = station_cores_of(&config);
@@ -1508,6 +1519,88 @@ fn tick_add(session: &mut SessionManager, config: &mut AppConfig, add: &mut Pend
         log::info!("core {} did not answer: {why}", add.id);
         add.state = AddState::Failed(why);
     }
+}
+
+/// Connect to a core or drop it now. The phone's own switch, over what the terminal's file says;
+/// the file is not changed.
+fn set_core_active(session: &mut SessionManager, config: &mut AppConfig, core: CoreId, on: bool) -> ApiResult<Value> {
+    let server = config
+        .servers
+        .iter_mut()
+        .find(|server| server.id == core)
+        .ok_or_else(|| ApiError::new("not_found", "no such core"))?;
+    if server.active == on {
+        return Ok(ok(json!({ "result": "already", "on": on })));
+    }
+    server.active = on;
+    session.reconcile(config, crate::reports::sink());
+    log::info!("core {core}: switched {} by the app", if on { "on" } else { "off" });
+    Ok(ok(json!({ "result": "done", "on": on })))
+}
+
+/// Give a core another colour; the next snapshot carries it.
+fn set_core_color(config: &mut AppConfig, core: CoreId, color: &str) -> ApiResult<Value> {
+    let rgb = crate::open::parse_color(color).ok_or_else(|| ApiError::new("bad_request", "colour is #rrggbb"))?;
+    let server = config
+        .servers
+        .iter_mut()
+        .find(|server| server.id == core)
+        .ok_or_else(|| ApiError::new("not_found", "no such core"))?;
+    server.color = rgb;
+    Ok(ok(json!({ "result": "done" })))
+}
+
+/// Take a core out of the app: out of `servers.enc` when the session was opened from it, then
+/// out of the session. Returns its uid, for the app to take it off the station too.
+fn remove_core(
+    session: &mut SessionManager,
+    config: &mut AppConfig,
+    adding: &mut Option<PendingAdd>,
+    core: CoreId,
+) -> ApiResult<Value> {
+    let pos = config
+        .servers
+        .iter()
+        .position(|server| server.id == core)
+        .ok_or_else(|| ApiError::new("not_found", "no such core"))?;
+    let server = &config.servers[pos];
+    if server.synthetic {
+        return Err(ApiError::new("bad_request", "the demo core cannot be removed"));
+    }
+    let uid = server.uid;
+    let name = server.name.clone();
+    let from_file = crate::open::file_backed() && moon_core::config::paths::servers_path().is_file();
+    let in_file = if from_file {
+        drop_saved(uid, server.key.expose().trim()).map_err(|e| ApiError::new("config", e))?
+    } else {
+        false
+    };
+    config.servers.remove(pos);
+    session.reconcile(config, crate::reports::sink());
+    if adding.as_ref().is_some_and(|add| add.id == core) {
+        *adding = None;
+    }
+    log::info!("core {core} ({name}) removed by the app; servers.enc changed: {in_file}");
+    Ok(ok(json!({ "core": core, "uid": uid, "name": name, "file": in_file })))
+}
+
+/// Take the core with `uid` (or, for a row without one, with `key`) out of `servers.enc`, read
+/// fresh from disk so the phone's own tuning of the other cores stays out of the file.
+fn drop_saved(uid: u64, key: &str) -> Result<bool, String> {
+    let mut disk = AppConfig::load(None, false).map_err(|e| format!("{e:#}"))?;
+    let before = disk.servers.len();
+    disk.servers.retain(|server| {
+        if uid != 0 {
+            server.uid != uid
+        } else {
+            server.key.expose().trim() != key
+        }
+    });
+    if disk.servers.len() == before {
+        return Ok(false);
+    }
+    disk.save().map_err(|e| format!("{e:#}"))?;
+    Ok(true)
 }
 
 /// Append the new core to `servers.enc` and the terminal's settings, read fresh from disk so the
@@ -2617,12 +2710,20 @@ fn handle(
         | Call::StationRemove { .. }
         | Call::StationForget { .. }
         | Call::StationJob
+        | Call::StationGateway { .. }
+        | Call::StationDropCore { .. }
+        | Call::StationTerminalHosts { .. }
+        | Call::StationAdopt { .. }
         | Call::DayStats { .. }
         | Call::ReportFile { .. } => {
             Err(ApiError::new("bad_request", "served off the owner"))
         }
         Call::FreeBalance { core, market } => free_balance(session, core, market.trim()),
-        Call::AddCore { .. } | Call::SetControl { .. } => {
+        Call::AddCore { .. }
+        | Call::SetControl { .. }
+        | Call::SetCoreActive { .. }
+        | Call::SetCoreColor { .. }
+        | Call::RemoveCore { .. } => {
             Err(ApiError::new("bad_request", "handled by the owner loop"))
         }
         Call::Strategy { core, id, on } => {

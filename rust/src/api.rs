@@ -18,6 +18,18 @@ pub enum Source {
     Keys { cores: Vec<KeyCore> },
     /// One synthetic core with no network: a deterministic demo of every screen.
     Demo,
+    /// The engine on the station's server (`moonmobile-gateway`), reached over the station's SSH
+    /// login: the cores' keys stay on the server. `app_key` is the phone's SSH key (OpenSSH).
+    Station {
+        host: String,
+        #[serde(default = "ssh_port")]
+        port: u16,
+        app_key: String,
+    },
+}
+
+fn ssh_port() -> u16 {
+    22
 }
 
 /// One core named by its key.
@@ -30,6 +42,16 @@ pub struct KeyCore {
     /// `host:port`, `:port` or a host; empty follows the key.
     #[serde(default)]
     pub endpoint_override: String,
+    /// A transport mode over the key's own (the station's `transport`).
+    #[serde(default)]
+    pub transport: Option<moon_core::config::TransportVersion>,
+    /// Connect to it; off keeps it listed without a connection.
+    #[serde(default = "yes")]
+    pub active: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// How much market data the session keeps.
@@ -235,7 +257,16 @@ pub enum Call {
     StationKey {
         #[serde(default)]
         key: Option<String>,
+        /// The data root, when no engine bound it yet.
+        #[serde(default)]
+        data_dir: Option<String>,
     },
+    /// Take one of the phone's cores off the station, found there by its key. A station job.
+    StationDropCore { server: crate::station::Server, core: u64 },
+    /// The stations in MoonTerminal's `remote/hosts.toml` (its text).
+    StationTerminalHosts { text: String },
+    /// Take over a station MoonTerminal set up, once this phone's key is on the server. A job.
+    StationAdopt { server: crate::station::Server, fingerprint: String, admin: String },
     StationProbe { server: crate::station::Server },
     StationCheck { server: crate::station::Server, login: crate::station::Login, fingerprint: String },
     StationInstall {
@@ -293,6 +324,23 @@ pub enum Call {
     FreeBalance { core: u64, market: String },
     /// Switch "Следить за ордерами этого бота" (the watcher's order control) on one core.
     SetControl { core: u64, on: bool },
+    /// Switch the app's connection to one core on or off now, not at the next open: the engine
+    /// connects or drops it at once. The app keeps the choice for later opens itself.
+    SetCoreActive { core: u64, on: bool },
+    /// Take a core out of the app: out of `servers.enc` when the session runs on one, and out of
+    /// the session. The terminal's own files on the computer are not touched.
+    RemoveCore { core: u64 },
+    /// Give a core another colour now (`#rrggbb`).
+    SetCoreColor { core: u64, color: String },
+    /// Put MoonMobile's gateway on the station, from the binary at `binary` (the app's own copy),
+    /// or take it off (`remove`). A station job.
+    StationGateway {
+        server: crate::station::Server,
+        #[serde(default)]
+        binary: String,
+        #[serde(default)]
+        remove: bool,
+    },
     /// Tick or untick one strategy. Does not start or stop the engine.
     Strategy { core: u64, id: Uid, on: bool },
     /// Rebuild the core's connection on a fresh client.

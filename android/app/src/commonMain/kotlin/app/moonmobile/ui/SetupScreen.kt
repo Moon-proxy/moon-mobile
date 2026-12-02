@@ -55,7 +55,8 @@ fun SetupScreen(state: AppState) {
     // notification stays out of the shade.
     val askNotifications = rememberNotificationPermission { }
     val ensureNotifications = { askNotifications.launch(null) }
-    val connectingByItself = state.hasServersFile && state.savedPassword && Session.autoConnect && state.error == null
+    val connectingByItself = (Session.stationPreferred(context) || (state.hasServersFile && state.savedPassword)) &&
+        Session.autoConnect && state.error == null
 
     // In the logo's style, like the lock screen.
     NeonScreen {
@@ -67,6 +68,9 @@ fun SetupScreen(state: AppState) {
             }
             !state.hasServersFile -> Welcome(state, ensureNotifications)
             else -> Login(state, ensureNotifications)
+        }
+        if (!busy && !connectingByItself) {
+            StationWay(state, ensureNotifications)
         }
         val error = state.error
         if (error != null && !busy) {
@@ -177,6 +181,25 @@ private fun Login(state: AppState, ensureNotifications: () -> Unit) {
             }
             TextButton(onClick = { pickServers.launch(arrayOf("*/*")) }) { Text("Выбрать другой servers.enc") }
         }
+    }
+}
+
+/**
+ * «Через станцию»: the cores' keys stay on the station's server and the phone shows and steers
+ * what the gateway there runs. Here without any connection: a station set up from this phone, or
+ * one taken over from MoonTerminal.
+ */
+@Composable
+private fun StationWay(state: AppState, ensureNotifications: () -> Unit) {
+    var open by rememberSaveable { mutableStateOf(state.stationCode != null) }
+    WayCard(
+        title = "Через станцию",
+        text = "Ключи ядер остаются на вашем сервере со станцией, на телефоне их нет. Телефон подключается " +
+            "к станции по SSH и показывает то же, что и при прямом подключении.",
+        open = open,
+        onOpen = { open = !open },
+    ) {
+        StationConnect(state, onConnect = ensureNotifications)
     }
 }
 
