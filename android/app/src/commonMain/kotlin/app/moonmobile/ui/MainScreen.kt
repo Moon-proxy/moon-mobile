@@ -1522,6 +1522,16 @@ private fun CoreStrategies(
     }
     val byFolder: Map<String, List<Strategy>> = remember(shown) { shown.groupBy { it.folder } }
     val showFolders = byFolder.size > 1 || byFolder.keys.any { it.isNotEmpty() }
+    // Folders folded away, per core, kept across launches.
+    val foldKey = "strategies_folded_${core.id}"
+    var folded by remember(core.id) {
+        mutableStateOf(AppPrefs.text(context, foldKey, "").split('\n').filter { it.isNotEmpty() }.toSet())
+    }
+    val toggleFold: (String) -> Unit = { folder ->
+        val name = folder.ifEmpty { "\u0000" }
+        folded = if (name in folded) folded - name else folded + name
+        AppPrefs.setText(context, foldKey, folded.joinToString("\n"))
+    }
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -1581,16 +1591,42 @@ private fun CoreStrategies(
                 }
             }
             byFolder.forEach { (folder, strategies) ->
+                val isFolded = showFolders && folder.ifEmpty { "\u0000" } in folded
                 if (showFolders) {
                     wide(key = "folder:$folder") {
-                        Text(
-                            folder.ifEmpty { "Без папки" },
-                            style = MaterialTheme.typography.titleSmall,
-                            color = Palette.accent,
-                            modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { toggleFold(folder) }
+                                .padding(top = 8.dp, bottom = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                folder.ifEmpty { "Без папки" },
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Palette.accent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                "${strategies.size}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Palette.textDim,
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                            )
+                            // ▾ open, ▸ folded: the whole row folds and unfolds the folder.
+                            Text(
+                                if (isFolded) "▸" else "▾",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Palette.accent,
+                                modifier = Modifier.padding(end = 8.dp),
+                            )
+                        }
                     }
                 }
+                if (isFolded) return@forEach
                 items(strategies, key = { "strategy:${it.id}" }) { strategy ->
                     StrategyRow(
                         strategy,
