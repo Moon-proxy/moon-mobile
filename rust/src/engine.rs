@@ -73,7 +73,9 @@ const SPARK_TRIES: u8 = 6;
 /// The candles a chart shows before its first trade: one minute each, as far back as the
 /// widest window reaches.
 const CANDLE_TF_MS: i64 = 60_000;
-const CANDLE_BACK_MS: i64 = MAX_SPAN_MS + 3_600_000;
+/// A day and an hour back: the widest view, and the day the 24-hour change is measured over when
+/// the core sends no five-minute candles of its own ([`candle_deltas`]).
+const CANDLE_BACK_MS: i64 = 25 * 3_600_000;
 /// How often a chart's candles are read again, and while it has none yet.
 const CANDLE_READ_EVERY: Duration = Duration::from_millis(1000);
 const CANDLE_READ_EMPTY: Duration = Duration::from_millis(300);
@@ -629,9 +631,17 @@ impl Engine {
                         VolumeSpan::Millis(60_000),
                         VolumeAt::Now,
                     );
+                    // The core's deltas stand on its five-minute candles, asked once per connect;
+                    // a core that does not answer leaves them at two exact zeros. Then they come
+                    // from the chart's own candles, measured the same way.
+                    let (delta_1h, delta_24h) =
+                        match ticker.filter(|t| t.delta_1h_pct != 0.0 || t.delta_24h_pct != 0.0) {
+                            Some(t) => (Some(t.delta_1h_pct), Some(t.delta_24h_pct)),
+                            None => candle_deltas(&data.candles, data.last_price, present),
+                        };
                     data.captions = Captions {
-                        delta_1h: ticker.map(|t| t.delta_1h_pct),
-                        delta_24h: ticker.map(|t| t.delta_24h_pct),
+                        delta_1h,
+                        delta_24h,
                         funding_pct: context.and_then(|c| c.funding_pct),
                         funding_at_ms: context.and_then(|c| c.funding_at_ms),
                         buy_1m: minute.map(|v| v.buy_quote),
@@ -2403,6 +2413,39 @@ fn request_sparks(
     filled
 }
 
+/// The 1-hour and 24-hour deltas from the chart's candles, as MoonBot reckons them: how far the
+/// price stands from the period's average price, in percent (each bar's open, high, low and close
+/// averaged; the day counts bars up to 25 hours old, as the core does). `None` for a period the
+/// candles do not reach back over.
+fn candle_deltas(candles: &[chart::Candle], last: Option<f32>, now_ms: i64) -> (Option<f64>, Option<f64>) {
+    let last = last
+        .filter(|p| p.is_finite() && *p > 0.0)
+        .or_else(|| candles.iter().rev().map(|c| c.close).find(|p| p.is_finite() && *p > 0.0));
+    let Some(last) = last.map(f64::from) else {
+        return (None, None);
+    };
+    let delta = |within_ms: i64, reach_ms: i64| -> Option<f64> {
+        let mut oldest = i64::MAX;
+        let (mut sum, mut n) = (0.0f64, 0u32);
+        for c in candles {
+            let age = now_ms - c.t_ms;
+            if age < 0 || age >= within_ms || !(c.low > 0.0 && c.high >= c.low) {
+                continue;
+            }
+            oldest = oldest.min(c.t_ms);
+            sum += f64::from(c.open + c.high + c.low + c.close) / 4.0;
+            n += 1;
+        }
+        // The bars must cover the period, not a few minutes of it.
+        if n == 0 || now_ms - oldest < reach_ms {
+            return None;
+        }
+        let avg = sum / f64::from(n);
+        (avg > 0.0).then(|| (last - avg) / avg * 100.0)
+    };
+    (delta(3_600_000, 50 * 60_000), delta(25 * 3_600_000, 23 * 3_600_000))
+}
+
 /// Execute one command. Runs on the owner thread.
 ///
 /// Every command that changes something on a core is sent ONLY to a core that is connected right
@@ -3270,5 +3313,31 @@ mod tests {
         assert!(is_api_limit("Rate limit exceeded for this IP"));
         assert!(!is_api_limit("rateLimits: REQUEST_WEIGHT 12/6000"));
         assert_eq!(api_limit_reason("Way too many requests; IP banned until 1700000000"), "IP заблокирован биржей за превышение лимитов");
+    }
+}
+
+#[cfg(test)]
+mod candle_delta_tests {
+    use super::*;
+
+    fn bar(t_ms: i64, price: f32) -> chart::Candle {
+        chart::Candle { t_ms, tf_ms: 60_000, open: price, high: price, low: price, close: price, volume: 0.0 }
+    }
+
+    #[test]
+    fn deltas_from_candles_need_the_whole_period() {
+        let now = 100 * 3_600_000;
+        // An hour at 100, then the price is 110 now.
+        let hour: Vec<_> = (1..=60).map(|m| bar(now - m * 60_000, 100.0)).collect();
+        let (d1, d24) = candle_deltas(&hour, Some(110.0), now);
+        assert!((d1.unwrap() - 10.0).abs() < 1e-6);
+        assert!(d24.is_none(), "an hour of bars says nothing of the day");
+        // A day of bars at 100: both deltas.
+        let day: Vec<_> = (1..=24 * 60).map(|m| bar(now - m * 60_000, 100.0)).collect();
+        let (d1, d24) = candle_deltas(&day, Some(95.0), now);
+        assert!((d1.unwrap() + 5.0).abs() < 1e-6 && (d24.unwrap() + 5.0).abs() < 1e-6);
+        // Ten minutes of bars: nothing.
+        let short: Vec<_> = (1..=10).map(|m| bar(now - m * 60_000, 100.0)).collect();
+        assert_eq!(candle_deltas(&short, Some(101.0), now), (None, None));
     }
 }
