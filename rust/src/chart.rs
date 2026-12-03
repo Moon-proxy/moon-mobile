@@ -1252,8 +1252,6 @@ fn order_lines(
 ) {
     let right = book.x + book.w;
     let (mut above_x, mut below_x) = (plot.x + 14.0 * s, plot.x + 14.0 * s);
-    // Where the labels of the lines inside the range went, so two close levels sit side by side.
-    let mut placed: Vec<(f32, f32)> = Vec::new();
     for line in lines {
         // Placed after the window's right edge: not there yet in this stretch of time.
         let start_x = line.start_ms.map(|t| x_of(t)).filter(|x| x.is_finite());
@@ -1338,22 +1336,12 @@ fn order_lines(
         } else {
             plot.x + plot.w - 6.0 * s
         };
-        // Takes keep their place at the right and lie over one another when close; other
-        // captions step left of whatever already sits at their height.
-        let edge = if line.role == LineRole::Exit {
-            start
-        } else {
-            placed
-                .iter()
-                .filter(|(at, _)| (at - y).abs() < 17.0 * s)
-                .map(|(_, left)| *left - 10.0 * s)
-                .fold(start, f32::min)
-        };
-        let x = edge - width;
+        // Every caption keeps its place at the right, by its line, and close ones lie over one
+        // another: stepped left they read as belonging to nothing.
+        let x = start - width;
         if x < plot.x + plot.w * 0.2 {
             continue;
         }
-        placed.push((y, x));
         // A line at the very top or bottom keeps its whole caption on screen.
         let ly = y.clamp(plot.y + 9.0 * s, plot.y + plot.h - 9.0 * s);
         fill(pix, x - 4.0 * s, ly - 8.0 * s, width + 8.0 * s, 16.0 * s, pal().line_label_bg, 217);
