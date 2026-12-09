@@ -112,8 +112,12 @@ pub fn json_text(body: &[u8]) -> std::io::Result<String> {
         return Ok(String::new());
     };
     let bytes = if flags & 1 != 0 {
-        let mut out = Vec::with_capacity(rest.len() * 4);
-        flate2::read::DeflateDecoder::new(rest).read_to_end(&mut out)?;
+        // Unpacked no further than a frame may be: a few packed bytes cannot ask for gigabytes.
+        let mut out = Vec::with_capacity((rest.len() * 4).min(MAX_FRAME));
+        flate2::read::DeflateDecoder::new(rest).take(MAX_FRAME as u64 + 1).read_to_end(&mut out)?;
+        if out.len() > MAX_FRAME {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "the reply unpacks too large"));
+        }
         out
     } else {
         rest.to_vec()
@@ -188,9 +192,11 @@ pub fn decode_pixels(data: &[u8], width: usize, height: usize, out: &mut [u8]) -
     if out.len() < width * height * 4 {
         return Err(bad("the buffer is smaller than the frame"));
     }
-    let mut rows = Vec::with_capacity(width * height * channels);
-    flate2::read::DeflateDecoder::new(rest).read_to_end(&mut rows)?;
-    if rows.len() != width * height * channels {
+    let want = width * height * channels;
+    let mut rows = Vec::with_capacity(want);
+    // One byte past the frame's size is enough to tell a frame that is too large.
+    flate2::read::DeflateDecoder::new(rest).take(want as u64 + 1).read_to_end(&mut rows)?;
+    if rows.len() != want {
         return Err(bad("the frame is not the size asked for"));
     }
     let stride = width * 4;
@@ -221,6 +227,19 @@ pub fn pixels_hash(pixels: &[u8]) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_packed_reply_unpacks_no_larger_than_a_frame() {
+        let mut body = vec![1u8];
+        let mut enc = flate2::write::DeflateEncoder::new(&mut body, flate2::Compression::best());
+        let zeros = vec![b' '; 1 << 20];
+        for _ in 0..(MAX_FRAME >> 20) + 2 {
+            enc.write_all(&zeros).unwrap();
+        }
+        enc.finish().unwrap();
+        assert!(body.len() < 1 << 20, "packs small: {}", body.len());
+        assert!(json_text(&body).is_err());
+    }
+
     use super::*;
 
     #[test]

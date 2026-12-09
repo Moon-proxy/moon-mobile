@@ -497,7 +497,7 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                             }
                         }
                         body(key = "chart-grid-static") {
-                            Choice("Статическая — линии стоят на месте, меняются цены и время у них", selected = chartPrefs.gridStatic) {
+                            Choice("Статическая — 10 клеток по высоте, клетка = масштаб / 10 (20% → 2%); линии стоят на месте", selected = chartPrefs.gridStatic) {
                                 ChartPrefs.setGridStatic(context, true)
                             }
                         }
@@ -1220,7 +1220,12 @@ private fun LockPasswordDialog(mode: String, onClose: () -> Unit) {
                         val ok = !needsCurrent || withContext(Dispatchers.Default) { AppLock.verify(context, current) }
                         if (!ok) {
                             busy = false
-                            error = "Неверный текущий пароль"
+                            val wait = AppLock.waitMs(context)
+                            error = if (wait > 0L) {
+                                "Слишком много неверных попыток. Подождите ${(wait + 999L) / 1000L} с."
+                            } else {
+                                "Неверный текущий пароль"
+                            }
                             return@launch
                         }
                         withContext(Dispatchers.Default) {

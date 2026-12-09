@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import app.moonmobile.core.AppLock
 import app.moonmobile.core.Session
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -64,6 +65,15 @@ fun LockScreen() {
     var checking by remember { mutableStateOf(false) }
     var forgot by remember { mutableStateOf(false) }
     val bio = AppLock.biometricsOn()
+    // Seconds until the next try after too many wrong passwords; counts down on screen.
+    var waitSec by remember { mutableStateOf(0L) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            waitSec = (AppLock.waitMs(context) + 999L) / 1000L
+            delay(1_000)
+        }
+    }
+    val tooMany = { sec: Long -> "Слишком много неверных попыток. Подождите ${waitText(sec)}." }
 
     LaunchedEffect(Unit) {
         if (canBio && bio) askBiometrics(context) { AppLock.unlock() }
@@ -103,9 +113,10 @@ fun LockScreen() {
                     .widthIn(max = 360.dp)
                     .fillMaxWidth(),
             )
-            error?.let { Text(it, color = Color(0xFFFF4A5A)) }
+            val shown = if (waitSec > 0L) tooMany(waitSec) else error
+            shown?.let { Text(it, color = Color(0xFFFF4A5A)) }
             Button(
-                enabled = password.isNotEmpty() && !checking,
+                enabled = password.isNotEmpty() && !checking && waitSec == 0L,
                 onClick = {
                     checking = true
                     scope.launch {
@@ -115,6 +126,7 @@ fun LockScreen() {
                             password = ""
                             AppLock.unlock()
                         } else {
+                            waitSec = (AppLock.waitMs(context) + 999L) / 1000L
                             error = "Неверный пароль"
                         }
                     }
@@ -220,16 +232,22 @@ fun LockScreen() {
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     )
-                    if (wrong) Text("Не тот пароль", color = Palette.red)
+                    if (waitSec > 0L) {
+                        Text(tooMany(waitSec), color = Palette.red)
+                    } else if (wrong) {
+                        Text("Не тот пароль", color = Palette.red)
+                    }
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    if (Session.checkSavedPassword(context, serversPassword)) {
+                TextButton(enabled = waitSec == 0L, onClick = {
+                    // Counted with the app's password: this takes the lock away just as well.
+                    if (AppLock.attempt(context) { Session.checkSavedPassword(context, serversPassword) }) {
                         forgot = false
                         AppLock.setPassword(context, null)
                     } else {
                         wrong = true
+                        waitSec = (AppLock.waitMs(context) + 999L) / 1000L
                     }
                 }) { Text("Снять блокировку") }
             },
@@ -237,3 +255,7 @@ fun LockScreen() {
         )
     }
 }
+
+/** «30 с», «2 мин 0 с»: how long the lock screen still waits. */
+private fun waitText(sec: Long): String =
+    if (sec < 60L) "$sec с" else "${sec / 60L} мин ${sec % 60L} с"

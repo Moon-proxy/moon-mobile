@@ -629,7 +629,8 @@ pub fn terminal_hosts(text: &str) -> ApiResult<Value> {
         .hosts
         .into_iter()
         .filter_map(|entry| {
-            let admin = entry.admin.filter(|a| !a.trim().is_empty())?;
+            // The name goes into a command the user runs on the server: a login name or nothing.
+            let admin = entry.admin.map(|a| a.trim().to_owned()).filter(|a| login_name(a))?;
             let (host, port) = if let Some(rest) = entry.addr.strip_prefix('[') {
                 // `[v6]:port`
                 let (host, port) = rest.split_once("]:")?;
@@ -646,6 +647,15 @@ pub fn terminal_hosts(text: &str) -> ApiResult<Value> {
     Ok(crate::api::ok(json!({ "hosts": hosts })))
 }
 
+/// A Linux login name: a small letter or `_`, then small letters, digits, `_` and `-`, at most
+/// 32 in all. Nothing a shell would read as more than a name.
+pub fn login_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    matches!(chars.next(), Some('a'..='z' | '_'))
+        && name.len() <= 32
+        && chars.all(|c| matches!(c, 'a'..='z' | '0'..='9' | '_' | '-'))
+}
+
 /// Take over a station another app set up (MoonTerminal): log in as its administrator with this
 /// phone's key — added on the server beforehand — against the host key that app confirmed, then
 /// keep both here, as if the phone had set the station up.
@@ -655,6 +665,9 @@ pub fn adopt(server: &Server, fingerprint: String, admin: String) -> ApiResult<V
     let admin = admin.trim().to_owned();
     if fingerprint.is_empty() || admin.is_empty() {
         return Err(ApiError::new("bad_request", "нет отпечатка ключа сервера или имени администратора"));
+    }
+    if !login_name(&admin) {
+        return Err(ApiError::new("bad_request", "имя администратора — латиница, цифры, «_» и «-»"));
     }
     start("adopt", move |say| {
         let key = moon_remote::app_key::load_or_create()?;
@@ -711,6 +724,8 @@ admin = "moon"
         let out = super::terminal_hosts(text).unwrap();
         let hosts = out["hosts"].as_array().unwrap();
         assert_eq!(hosts.len(), 2, "only stations: hosts with an administrator");
+        assert!(super::login_name("moon") && super::login_name("_svc-1"));
+        assert!(!super::login_name("") && !super::login_name("Moon") && !super::login_name("a;rm -rf /") && !super::login_name("a'b"));
         assert_eq!(hosts[0]["host"], "203.0.113.7");
         assert_eq!(hosts[0]["port"], 22);
         assert_eq!(hosts[0]["admin"], "moon");

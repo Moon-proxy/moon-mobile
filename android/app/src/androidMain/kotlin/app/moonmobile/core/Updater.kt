@@ -27,9 +27,10 @@ import app.moonmobile.json.JSONObject
  * `{"version":"1.11b","code":467000,"apk":"MoonMobile-v1.11b.apk","sha256":"…","size":…,
  * "notes":"…"}`. The app reads it at start, every time it comes back to the screen (at most once
  * in [FOREGROUND_GAP_MS]) and every hour while it runs; a newer build shows a button with its
- * number beside the settings. The APK is checked against its SHA-256 before Android's
- * own installer is asked to put it over this one, and Android itself refuses a file signed by
- * any other key.
+ * number beside the settings. The place is the repository's newest release on GitHub: its
+ * version.json and the APK named there. The APK comes only from that same place and must match
+ * the SHA-256 the manifest gives before Android's own installer is asked to put it over this
+ * one; Android itself refuses a file signed by any other key.
  */
 object Updater {
     /** A build newer than the one installed. */
@@ -67,6 +68,10 @@ object Updater {
     /** When the last check started, on the uptime clock; 0 before the first. */
     @Volatile
     private var checkedAt = 0L
+
+    /** An APK's name in version.json: the file beside it, as CI names it. */
+    private val APK_NAME = Regex("^MoonMobile-v[0-9A-Za-z.-]{1,32}\\.apk$")
+    private val SHA256 = Regex("^[0-9a-f]{64}$")
 
     /** Whether this build knows where to look: CI sets it once the server is set up. */
     val configured: Boolean get() = BuildConfig.UPDATE_URL.isNotEmpty()
@@ -112,12 +117,16 @@ object Updater {
             val code = json.optLong("code", 0L)
             val apk = json.optString("apk")
             if (code <= 0L || apk.isEmpty()) throw IllegalStateException("version.json без номера сборки")
+            // The file lies next to version.json: a plain name, no address elsewhere.
+            if (!APK_NAME.matches(apk)) throw IllegalStateException("version.json: странное имя файла")
+            val sha256 = json.optString("sha256").lowercase()
+            if (!SHA256.matches(sha256)) throw IllegalStateException("version.json без контрольной суммы")
             if (code > installedCode(context)) {
                 updateFlow.value = Update(
                     version = json.optString("version"),
                     code = code,
-                    url = if (apk.startsWith("https://")) apk else BuildConfig.UPDATE_URL + apk,
-                    sha256 = json.optString("sha256").lowercase(),
+                    url = BuildConfig.UPDATE_URL + apk,
+                    sha256 = sha256,
                     size = json.optLong("size", 0L),
                     notes = json.optString("notes"),
                 )
@@ -158,7 +167,8 @@ object Updater {
     suspend fun download(context: Context, update: Update): Result<File> = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
-        val target = File(dir, "MoonMobile-v${update.version}.apk")
+        // The version is the server's word: only letters, digits, dots and dashes of it make the name.
+        val target = File(dir, "MoonMobile-v${update.version.filter { it.isLetterOrDigit() || it == '.' || it == '-' }.take(32)}.apk")
         try {
             val connection = open(update.url)
             try {
@@ -181,7 +191,7 @@ object Updater {
                     }
                 }
                 val sum = digest.digest().joinToString("") { "%02x".format(it) }
-                if (update.sha256.isNotEmpty() && sum != update.sha256) {
+                if (sum != update.sha256) {
                     target.delete()
                     throw IllegalStateException("контрольная сумма не совпала — файл повреждён")
                 }

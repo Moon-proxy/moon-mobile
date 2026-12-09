@@ -4,6 +4,7 @@ import app.moonmobile.platform.Crypto
 import app.moonmobile.platform.PlatformContext as Context
 import app.moonmobile.platform.prefsOf
 import app.moonmobile.platform.sameSecret
+import app.moonmobile.text.nowMs
 import kotlin.concurrent.Volatile
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
@@ -19,7 +20,13 @@ import kotlinx.coroutines.flow.asStateFlow
 object AppLock {
     private const val FILE = "moonmobile_lock"
     private const val ITERATIONS = 60_000
-    const val MIN_PASSWORD = 4
+    /** For a new password; one set earlier with fewer characters still opens the app. */
+    const val MIN_PASSWORD = 6
+
+    /** Wrong passwords in a row that cost nothing; past them each try waits, the wait doubling. */
+    private const val FREE_TRIES = 5
+    private const val FIRST_WAIT_MS = 30_000L
+    private const val MAX_WAIT_MS = 30 * 60_000L
 
     data class Settings(
         val passwordSet: Boolean = false,
@@ -63,7 +70,8 @@ object AppLock {
     fun setPassword(context: Context, password: String?) {
         val p = prefs(context)
         if (password == null) {
-            p.edit().remove("hash").remove("salt").putBoolean("finger", false).putBoolean("face", false).apply()
+            p.edit().remove("hash").remove("salt").remove("fails").remove("wait_until")
+                .putBoolean("finger", false).putBoolean("face", false).apply()
             settingsFlow.value = settingsFlow.value.copy(passwordSet = false, finger = false, face = false)
             lockedFlow.value = false
             return
@@ -76,13 +84,43 @@ object AppLock {
         settingsFlow.value = settingsFlow.value.copy(passwordSet = true)
     }
 
-    /** Whether [password] is the app's password. Slow on purpose: call it off the UI thread. */
-    fun verify(context: Context, password: String): Boolean {
+    /**
+     * How long until the next password may be tried, in ms; 0 now. Counted on the wall clock and
+     * kept in the settings, so neither closing the app nor a restart clears it; never more than
+     * [MAX_WAIT_MS] ahead, so a clock set back cannot lock the owner out for long.
+     */
+    fun waitMs(context: Context): Long =
+        (prefs(context).getLong("wait_until", 0L) - nowMs()).coerceIn(0L, MAX_WAIT_MS)
+
+    /**
+     * Tries a password with [check] unless a wait is on, and counts the miss: the app's own
+     * password and the servers.enc one that takes it away share the count. False while waiting.
+     */
+    fun attempt(context: Context, check: () -> Boolean): Boolean {
+        if (waitMs(context) > 0L) return false
         val p = prefs(context)
-        val stored = p.getString("hash", null) ?: return false
+        if (check()) {
+            p.edit().remove("fails").remove("wait_until").apply()
+            return true
+        }
+        val fails = p.getInt("fails", 0) + 1
+        val edit = p.edit().putInt("fails", fails)
+        if (fails >= FREE_TRIES) {
+            val shift = (fails - FREE_TRIES).coerceAtMost(10)
+            val wait = (FIRST_WAIT_MS shl shift).coerceAtMost(MAX_WAIT_MS)
+            edit.putLong("wait_until", nowMs() + wait)
+        }
+        edit.apply()
+        return false
+    }
+
+    /** Whether [password] is the app's password. Slow on purpose: call it off the UI thread. */
+    fun verify(context: Context, password: String): Boolean = attempt(context) {
+        val p = prefs(context)
+        val stored = p.getString("hash", null) ?: return@attempt false
         val salt = Base64.Default.decode(p.getString("salt", "") ?: "")
         val computed = hash(password, salt)
-        return sameSecret(Base64.Default.decode(stored), computed)
+        sameSecret(Base64.Default.decode(stored), computed)
     }
 
     /** Fingerprint and face are allowed only with a password set. */

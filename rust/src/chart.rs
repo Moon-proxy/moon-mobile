@@ -269,6 +269,9 @@ pub enum Background {
     LightGray,
 }
 
+/// Rows of the static grid: each a tenth of the chart's scale.
+const STATIC_ROWS: usize = 10;
+
 /// The share of the way from the background to the label colour a grid line takes, per level.
 const GRID_SHARE: [f32; 4] = [0.06, 0.12, 0.20, 0.30];
 
@@ -636,8 +639,9 @@ pub fn render(data: &ChartData, view: &View, pixels: &mut [u8]) -> Option<Value>
     let plot_h = (hf - time_h).max(1.0);
     let mut levels: Vec<(f64, String)> = Vec::new();
     if priced && view.grid.fixed {
-        // Even rows of the plot, wherever the prices are: each line names the price at it.
-        let rows = (plot_h / (46.0 * s)).round().clamp(3.0, 10.0) as usize;
+        // Ten even rows of the plot, wherever the prices are, so a row is a tenth of the scale:
+        // at 20% each row is 2% of the price, at 10% 1%. Each line names the price at it.
+        let rows = STATIC_ROWS;
         let step = (hi - lo) / rows as f64;
         // Printed with as many decimals as the round step near it would want: no run of digits.
         let digits = nice_interval(hi - lo, rows as f64);
@@ -737,6 +741,7 @@ pub fn render(data: &ChartData, view: &View, pixels: &mut [u8]) -> Option<Value>
     let last_y = last
         .filter(|_| priced)
         .map(|last| y_of(f64::from(last)).clamp(7.0 * s, plot.h - 7.0 * s));
+    let mut labelled: Option<f32> = None;
     for (level, label) in &levels {
         let y = y_of(*level);
         if y < 7.0 * s || y > plot.h - 5.0 * s {
@@ -745,7 +750,12 @@ pub fn render(data: &ChartData, view: &View, pixels: &mut [u8]) -> Option<Value>
         if last_y.is_some_and(|at| (at - y).abs() < 13.0 * s) {
             continue;
         }
+        // On a short chart the ten static rows sit closer than a label is tall: every other.
+        if labelled.is_some_and(|at| (at - y).abs() < 13.0 * s) {
+            continue;
+        }
         text(&mut pix, 3.0 * s, y + 3.5 * s, label, axis_font, pal().label, 255);
+        labelled = Some(y);
     }
     if let (Some(y), Some(label)) = (last_y, &last_label) {
         fill(&mut pix, 0.0, y - 7.0 * s, axis_w - 2.0 * s, 14.0 * s, pal().last_bg, 255);
@@ -2564,6 +2574,14 @@ mod tests {
         THEME.with(|theme| theme.set(&DARK));
         // The dim level is the grid as it was.
         assert_eq!(grid_colour(0), [41, 41, 41]);
+    }
+
+    #[test]
+    fn a_static_row_is_a_tenth_of_the_scale() {
+        // At 20% (the window is 20% of its middle price) a row is 2% of it.
+        let (lo, hi) = (90.0_f64, 110.0_f64);
+        let step = (hi - lo) / STATIC_ROWS as f64;
+        assert!((step / ((lo + hi) / 2.0) * 100.0 - 2.0).abs() < 1e-9);
     }
 
     #[test]

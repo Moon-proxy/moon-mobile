@@ -294,6 +294,11 @@ private fun TerminalImport(job: StationJob, onAdopted: (Address) -> Unit) {
         Hint("Готовлю ключ телефона…")
         return
     }
+    // The administrator's name goes into a command for the server: a login name or no command.
+    if (!LOGIN_NAME.matches(admin)) {
+        Hint("Имя администратора «$admin» не похоже на имя пользователя Linux — проверьте его.")
+        return
+    }
     val command = "echo '$key' | sudo tee -a /home/$admin/.ssh/authorized_keys"
     Hint(
         "Добавьте ключ этого телефона на сервер: выполните одну команду в консоли провайдера (вход root) " +
@@ -841,3 +846,6 @@ private fun Confirm(title: String, text: String, onDismiss: () -> Unit, onYes: (
         dismissButton = { TextButton(onClick = onDismiss) { Text("Нет") } },
     )
 }
+
+/** A Linux login name, as the bridge checks it too (station::login_name). */
+private val LOGIN_NAME = Regex("^[a-z_][a-z0-9_-]{0,31}$")
