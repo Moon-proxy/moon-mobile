@@ -285,7 +285,7 @@ actual fun UpdateSettingsBody(onInstall: () -> Unit) {
         Text(
             when {
                 !Updater.configured ->
-                    "Обновление по воздуху выключено в этой сборке: сервер обновлений ещё не подключён."
+                    "Обновление по воздуху выключено в этой сборке: она подписана не ключом выпусков."
                 next != null -> "Доступна v${next.version}."
                 stage is Updater.Stage.Checking -> "Проверяю…"
                 stage is Updater.Stage.Failed -> (stage as Updater.Stage.Failed).text

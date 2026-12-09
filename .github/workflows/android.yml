@@ -24,9 +24,9 @@ jobs:
           persist-credentials: false
 
       # Everything private comes from one repository secret, MM_SECRETS: base64 of a JSON object
-      # with the release key (keystore, base64), its password, and the in-app update — the URL the
-      # app checks (baked into the build) and the server CI puts each build on (host, folder, port,
-      # SSH key, and the server's own SSH key to trust). None of it is in the code. Without the
+      # with the release key (keystore, base64) and its password; for a while yet also the old
+      # update server (host, folder, port, SSH key, the server's own key), see Publish update.
+      # None of it is in the code. Without the
       # secret a build gets the debug signature and no update; on main that stops the build: a
       # debug-signed APK would not install over the published ones.
       #
@@ -47,7 +47,7 @@ jobs:
           fi
           json=$(printf '%s' "$MM_SECRETS" | base64 -d)
           get() { printf '%s' "$json" | jq -r --arg k "$1" '.[$k] // ""'; }
-          for k in password update_url update_host update_dir; do
+          for k in password update_host update_dir; do
             v=$(get "$k"); [ -n "$v" ] && echo "::add-mask::$v"
           done
           echo "MM_SECRETS is there"
@@ -160,8 +160,8 @@ jobs:
             (umask 077 && get keystore | base64 -d > "$MM_KEYSTORE_FILE")
             MM_KEYSTORE_PASSWORD=$(get password)
             export MM_KEYSTORE_PASSWORD MM_KEY_PASSWORD="$MM_KEYSTORE_PASSWORD" MM_KEY_ALIAS=moonmobile
-            MM_UPDATE_URL=$(get update_url)
-            export MM_UPDATE_URL
+            # The in-app update reads the repository's newest release: its version.json and APK.
+            export MM_UPDATE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/"
             unset json
           fi
           bash ./gradlew --no-daemon assembleRelease
@@ -229,15 +229,18 @@ jobs:
             echo
             echo "Коммит ${{ github.sha }}. Возможности приложения описаны в README."
           } > release-notes.md
+          # version.json under its plain name too: the app reads it from the newest release.
           gh release create "v${MM_VERSION_NAME}" out/*.apk "out/MoonMobile-v${MM_VERSION_NAME}.version.json" \
+            out/version.json \
             --target "${{ github.sha }}" \
             --title "MoonMobile v${MM_VERSION_NAME}" \
             --notes-file release-notes.md \
             --latest
 
-      # The in-app update: the APK and then version.json (so a phone never sees a version whose
-      # file is not there yet) go to the owner's server over SSH with the key from MM_SECRETS.
-      # The three newest APKs stay; older ones are removed.
+      # The old update server, for phones on v1.45b and older: they look there, not at GitHub.
+      # The APK and then version.json (so a phone never sees a version whose file is not there
+      # yet) go to it over SSH with the key from MM_SECRETS; the three newest APKs stay. Once the
+      # phones have moved over, the update_* fields come out of MM_SECRETS and this step skips.
       - name: Publish update
         if: github.ref == 'refs/heads/main'
         env:

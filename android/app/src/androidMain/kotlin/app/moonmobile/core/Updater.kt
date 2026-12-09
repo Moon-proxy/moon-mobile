@@ -27,7 +27,8 @@ import app.moonmobile.json.JSONObject
  * `{"version":"1.11b","code":467000,"apk":"MoonMobile-v1.11b.apk","sha256":"…","size":…,
  * "notes":"…"}`. The app reads it at start, every time it comes back to the screen (at most once
  * in [FOREGROUND_GAP_MS]) and every hour while it runs; a newer build shows a button with its
- * number beside the settings. The APK comes only from the update server itself and must match
+ * number beside the settings. The place is the repository's newest release on GitHub: its
+ * version.json and the APK named there. The APK comes only from that same place and must match
  * the SHA-256 the manifest gives before Android's own installer is asked to put it over this
  * one; Android itself refuses a file signed by any other key.
  */
