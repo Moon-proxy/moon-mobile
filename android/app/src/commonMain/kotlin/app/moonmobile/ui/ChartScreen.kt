@@ -851,6 +851,7 @@ internal fun ChartScreen(
                             )
                         },
                         onControl = { controlled, on ->
+                            Session.noteControl(context, controlled.id, on)
                             send(JSONObject().put("op", "set_control").put("core", controlled.id).put("on", on))
                         },
                         onRun = { target, on ->
@@ -1496,6 +1497,13 @@ private fun ChartCanvas(
                 .put("left_inset", view.leftInset.toDouble())
                 .put("mark_line", layers.value.markLine)
                 .put("liquidations", layers.value.liquidations)
+                .put(
+                    "grid",
+                    JSONObject()
+                        .put("static", layers.value.gridStatic)
+                        .put("level", layers.value.gridLevel)
+                        .put("background", layers.value.background),
+                )
             val end = view.endMs
             if (end != null) request.put("end_ms", end)
             val scalePct = view.scalePct.takeIf { it > 0.0 } ?: view.heldScale
@@ -3512,47 +3520,63 @@ private fun ExchangeFilter(
     val active = chosen.isNotEmpty()
     Box {
         Toggle(if (active) "Биржи ${chosen.size}" else "Биржи", active) { open = true }
-        MoonMenu(expanded = open, onDismissRequest = { open = false }) {
+        ExchangeMenu(open, { open = false }, exchanges, chosen, onChange)
+    }
+}
+
+/**
+ * The exchanges to tick, with «Все биржи» on top: the coin picker's and the report's. [exchanges]
+ * are brand and title; none ticked, or every one, is all of them.
+ */
+@Composable
+internal fun ExchangeMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    exchanges: List<Pair<String, String>>,
+    chosen: Set<String>,
+    onChange: (Set<String>) -> Unit,
+) {
+    val active = chosen.isNotEmpty()
+    MoonMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        DropdownMenuItem(
+            text = { Text("Все биржи", fontWeight = if (!active) FontWeight.Bold else FontWeight.Normal) },
+            onClick = {
+                onChange(emptySet())
+                onDismiss()
+            },
+        )
+        if (exchanges.isEmpty()) {
+            DropdownMenuItem(text = { Text("Ядра не выбраны", color = Palette.textDim) }, onClick = onDismiss)
+        }
+        for ((brand, title) in exchanges) {
+            val on = brand in chosen
             DropdownMenuItem(
-                text = { Text("Все биржи", fontWeight = if (!active) FontWeight.Bold else FontWeight.Normal) },
+                leadingIcon = {
+                    Checkbox(
+                        checked = on,
+                        onCheckedChange = null,
+                        colors = CheckboxDefaults.colors(checkedColor = Palette.accent),
+                    )
+                },
+                text = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        brandLogo(brand)?.let { logo ->
+                            Image(
+                                painter = imagePainter(logo),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp).clip(RoundedCornerShape(3.dp)),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(title)
+                    }
+                },
                 onClick = {
-                    onChange(emptySet())
-                    open = false
+                    val next = if (on) chosen - brand else chosen + brand
+                    // Every exchange ticked is the same as none: show all.
+                    onChange(if (next.size == exchanges.size) emptySet() else next)
                 },
             )
-            if (exchanges.isEmpty()) {
-                DropdownMenuItem(text = { Text("Ядра не выбраны", color = Palette.textDim) }, onClick = { open = false })
-            }
-            for ((brand, title) in exchanges) {
-                val on = brand in chosen
-                DropdownMenuItem(
-                    leadingIcon = {
-                        Checkbox(
-                            checked = on,
-                            onCheckedChange = null,
-                            colors = CheckboxDefaults.colors(checkedColor = Palette.accent),
-                        )
-                    },
-                    text = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            brandLogo(brand)?.let { logo ->
-                                Image(
-                                    painter = imagePainter(logo),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp).clip(RoundedCornerShape(3.dp)),
-                                )
-                                Spacer(Modifier.width(6.dp))
-                            }
-                            Text(title)
-                        }
-                    },
-                    onClick = {
-                        val next = if (on) chosen - brand else chosen + brand
-                        // Every exchange ticked is the same as none: show all.
-                        onChange(if (next.size == exchanges.size) emptySet() else next)
-                    },
-                )
-            }
         }
     }
 }

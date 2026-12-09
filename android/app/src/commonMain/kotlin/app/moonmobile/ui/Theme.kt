@@ -55,6 +55,8 @@ fun MoonTheme(content: @Composable () -> Unit) {
         ThemeMode.SYSTEM -> systemDark
         ThemeMode.DARK -> true
         ThemeMode.LIGHT -> false
+        // Until the sensor answers, as the system is set.
+        ThemeMode.SENSOR -> rememberAmbientDark() ?: systemDark
     }
     Palette.light = !dark
     val scheme = if (dark) {

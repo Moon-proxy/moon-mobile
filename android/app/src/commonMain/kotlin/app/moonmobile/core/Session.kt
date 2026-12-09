@@ -351,6 +351,7 @@ object Session {
             request.put("overrides", overrides)
             request.put("core_log", AppPrefs.notify.value.apiLimits)
             loadMine(app)
+            loadControlOff(app)
             request.put("mine", JSONArray(mineFlow.value.toList()))
             val reply = try {
                 parseReply(Native.open(request.toString()))
@@ -414,7 +415,10 @@ object Session {
                         mutableState.update {
                             if (it.phase == Phase.ONLINE) it.copy(snapshot = snapshot) else it
                         }
-                        appContext?.let { context -> rememberMine(context, snapshot) }
+                        appContext?.let { context ->
+                            rememberMine(context, snapshot)
+                            settleControlOff(context, snapshot)
+                        }
                     }
                 } catch (e: Throwable) {
                     // A malformed snapshot is skipped; the next poll asks again.
@@ -459,6 +463,37 @@ object Session {
         mineFlow.value = next
         prefsOf(context, PREFS).edit()
             .putString(PREF_MINE, next.joinToString("\n")).apply()
+    }
+
+    /**
+     * Cores whose watcher («Control») was switched off from this phone. The leave warning names
+     * only these: a watcher switched off in MoonTerminal or the bot itself is that side's choice.
+     * A core leaves the set once its watcher is seen on again, wherever it was switched on.
+     */
+    private val controlOffFlow = MutableStateFlow<Set<Long>>(emptySet())
+    val controlOff: StateFlow<Set<Long>> = controlOffFlow.asStateFlow()
+    private const val PREF_CONTROL_OFF = "control_off_here"
+
+    private fun loadControlOff(context: Context) {
+        val text = prefsOf(context, PREFS).getString(PREF_CONTROL_OFF, null).orEmpty()
+        controlOffFlow.value = text.split(',').mapNotNull { it.trim().toLongOrNull() }.toSet()
+    }
+
+    private fun saveControlOff(context: Context, next: Set<Long>) {
+        if (next == controlOffFlow.value) return
+        controlOffFlow.value = next
+        prefsOf(context, PREFS).edit().putString(PREF_CONTROL_OFF, next.joinToString(",")).apply()
+    }
+
+    /** The «Control» button was pressed here: switched [on] or off for [core]. */
+    fun noteControl(context: Context, core: Long, on: Boolean) {
+        saveControlOff(context, if (on) controlOffFlow.value - core else controlOffFlow.value + core)
+    }
+
+    private fun settleControlOff(context: Context, snapshot: Snapshot) {
+        if (controlOffFlow.value.isEmpty()) return
+        val back = snapshot.cores.filter { it.control == "on" || it.control == "none" }.map { it.id }.toSet()
+        if (controlOffFlow.value.any { it in back }) saveControlOff(context, controlOffFlow.value - back)
     }
 
     /** Whether an order or position was placed from this phone. */

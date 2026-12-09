@@ -9,6 +9,16 @@ import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
+import android.os.SystemClock
+import android.hardware.SensorManager
+import android.hardware.SensorEventListener
+import android.hardware.SensorEvent
+import android.hardware.Sensor
 import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -334,3 +344,67 @@ actual fun askBiometrics(context: PlatformContext, onOk: () -> Unit) {
 actual fun closeScreen(context: PlatformContext) {
     context.findActivity()?.finish()
 }
+
+/** Below this many lux a light room counts as dark, above [AMBIENT_LIGHT] a dark one as light. */
+private const val AMBIENT_DARK = 15f
+private const val AMBIENT_LIGHT = 60f
+
+/** The first reading decides against the middle of the two. */
+private const val AMBIENT_MIDDLE = 35f
+
+/** How long a change of light must last before the theme follows it. */
+private const val AMBIENT_HOLD_MS = 4_000L
+
+@Composable
+actual fun rememberAmbientDark(): Boolean? {
+    val context = LocalContext.current
+    var lux by remember { mutableStateOf<Float?>(null) }
+    var dark by remember { mutableStateOf<Boolean?>(null) }
+    DisposableEffect(context) {
+        val manager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        val sensor = manager?.getDefaultSensor(Sensor.TYPE_LIGHT)
+        if (manager == null || sensor == null) {
+            onDispose {}
+        } else {
+            val listener = object : SensorEventListener {
+                override fun onSensorChanged(event: SensorEvent) {
+                    event.values.firstOrNull()?.let { lux = it }
+                }
+
+                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+            }
+            manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_NORMAL)
+            onDispose { manager.unregisterListener(listener) }
+        }
+    }
+    // The sensor reports only when the light changes: the hold is timed here, not by its events.
+    LaunchedEffect(Unit) {
+        var since = 0L
+        while (true) {
+            val now = lux
+            val current = dark
+            if (now != null) {
+                if (current == null) {
+                    dark = now < AMBIENT_MIDDLE
+                } else {
+                    val turn = if (current) now > AMBIENT_LIGHT else now < AMBIENT_DARK
+                    val clock = SystemClock.elapsedRealtime()
+                    when {
+                        !turn -> since = 0L
+                        since == 0L -> since = clock
+                        clock - since >= AMBIENT_HOLD_MS -> {
+                            dark = !current
+                            since = 0L
+                        }
+                    }
+                }
+            }
+            delay(500)
+        }
+    }
+    return dark
+}
+
+actual val ambientNote: String =
+    "Тёмная в темноте, светлая при ярком свете: решает датчик освещённости телефона. Меняется, " +
+        "когда новый свет держится несколько секунд. Пока датчик не ответил — как в системе."

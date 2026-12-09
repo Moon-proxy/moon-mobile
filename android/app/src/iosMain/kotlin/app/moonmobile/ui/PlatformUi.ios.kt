@@ -8,6 +8,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.Color
@@ -266,3 +270,48 @@ actual fun askBiometrics(context: PlatformContext, onOk: () -> Unit) {
 }
 
 actual fun closeScreen(context: PlatformContext) {}
+
+/** Screen brightness below this reads as a dark room, above [BRIGHT_LIGHT] as a light one. */
+private const val BRIGHT_DARK = 0.25
+private const val BRIGHT_LIGHT = 0.40
+private const val BRIGHT_MIDDLE = 0.32
+
+/** How long a change must last before the theme follows it. */
+private const val BRIGHT_HOLD_MS = 4_000L
+
+/**
+ * iOS gives apps no light sensor: the screen's brightness stands in for it, which follows the
+ * room while the phone's auto-brightness is on.
+ */
+@Composable
+actual fun rememberAmbientDark(): Boolean? {
+    var dark by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(Unit) {
+        var since = 0L
+        while (true) {
+            val level = UIScreen.mainScreen.brightness.toDouble()
+            val current = dark
+            if (current == null) {
+                dark = level < BRIGHT_MIDDLE
+            } else {
+                val turn = if (current) level > BRIGHT_LIGHT else level < BRIGHT_DARK
+                val clock = app.moonmobile.text.nowMs()
+                when {
+                    !turn -> since = 0L
+                    since == 0L -> since = clock
+                    clock - since >= BRIGHT_HOLD_MS -> {
+                        dark = !current
+                        since = 0L
+                    }
+                }
+            }
+            delay(1_000)
+        }
+    }
+    return dark
+}
+
+actual val ambientNote: String =
+    "Тёмная в темноте, светлая при ярком свете. iPhone не даёт приложениям датчик освещённости, " +
+        "поэтому тема следует за яркостью экрана: включите «Автояркость» (Настройки → Универсальный " +
+        "доступ → Дисплей и размер текста)."

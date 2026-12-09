@@ -191,8 +191,9 @@ jobs:
         if: github.ref == 'refs/heads/main'
         run: |
           apk="out/MoonMobile-v${MM_VERSION_NAME}.apk"
-          # What is new: the changelog's first block, without its version line.
-          notes=$(awk 'NR == 1 { next } /^$/ { exit } { print }' android/app/src/androidMain/assets/changelog.txt | head -c 3000)
+          # What is new: the changelog's first block, without its version line, each line's mark
+          # (+ new, ~ changed, ! fixed, # security) as the coloured circle the app also reads.
+          notes=$(bash scripts/changelog-notes.sh | head -c 3000)
           jq -n \
             --arg version "$MM_VERSION_NAME" \
             --argjson code "$MM_VERSION_CODE" \
@@ -214,7 +215,9 @@ jobs:
           {
             echo "Что нового:"
             echo
-            awk 'NR == 1 { next } /^$/ { exit } { print }' android/app/src/androidMain/assets/changelog.txt
+            bash scripts/changelog-notes.sh
+            echo
+            echo "🟢 новое · 🔵 изменено · 🟠 исправлено · 🟣 безопасность"
             echo
             echo "Коммит ${{ github.sha }}. Возможности приложения описаны в README."
           } > release-notes.md

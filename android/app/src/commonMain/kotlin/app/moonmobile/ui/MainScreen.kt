@@ -41,6 +41,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -157,7 +159,13 @@ fun MainScreen(state: AppState) {
     }
 
     val mineKeys by Session.mine.collectAsState()
-    val warnings = remember(snapshot, mineKeys) { exitWarnings(snapshot) }
+    val controlOff by Session.controlOff.collectAsState()
+    val warnOnExit by AppPrefs.exitWarnings.collectAsState()
+    val warnings = remember(snapshot, mineKeys, controlOff, warnOnExit) {
+        if (warnOnExit) exitWarnings(snapshot, controlOff) else emptyList()
+    }
+    // «Больше не предупреждать» in the leave warning, saved when the user answers it.
+    var stopWarning by remember { mutableStateOf(false) }
     // Back from a core's orders returns to the cores.
     BackHandler(enabled = tab == 1 && ordersCore >= 0) {
         tab = 0
@@ -348,6 +356,10 @@ fun MainScreen(state: AppState) {
 
     exitAsk?.let { mode ->
         if (exitStep == 1) {
+            val settle = {
+                if (stopWarning) AppPrefs.setExitWarnings(context, false)
+                stopWarning = false
+            }
             MoonDialog(
                 onDismissRequest = { exitAsk = null },
                 title = { Text("Выключить терминал?") },
@@ -359,15 +371,49 @@ fun MainScreen(state: AppState) {
                             style = MaterialTheme.typography.bodySmall,
                             color = Palette.textDim,
                         )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .padding(top = 4.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { stopWarning = !stopWarning }
+                                .padding(vertical = 2.dp),
+                        ) {
+                            Checkbox(
+                                checked = stopWarning,
+                                onCheckedChange = null,
+                                modifier = Modifier.size(20.dp),
+                                colors = CheckboxDefaults.colors(checkedColor = Palette.accent),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "Больше не предупреждать",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Palette.text,
+                            )
+                        }
+                        if (stopWarning) {
+                            Text(
+                                "Вернуть: Настройки → Уведомления → «Предупреждать при выходе».",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Palette.textDim,
+                            )
+                        }
                     }
                 },
                 confirmButton = {
                     TextButton(onClick = {
+                        settle()
                         exitAsk = null
                         Session.closeApp(context)
                     }) { Text("Да") }
                 },
-                dismissButton = { TextButton(onClick = { exitStep = 2 }) { Text("Нет") } },
+                dismissButton = {
+                    TextButton(onClick = {
+                        settle()
+                        exitStep = 2
+                    }) { Text("Нет") }
+                },
             )
         } else {
             MoonDialog(
@@ -414,8 +460,12 @@ fun MainScreen(state: AppState) {
     }
 }
 
-/** What the phone leaves behind on leaving: its own orders and positions, a watcher switched off. */
-private fun exitWarnings(snapshot: Snapshot?): List<String> {
+/**
+ * What the phone leaves behind on leaving: its own orders and positions, a watcher it switched
+ * off ([controlOff]). A watcher switched off elsewhere — MoonTerminal, the bot — is not ours to
+ * warn about.
+ */
+private fun exitWarnings(snapshot: Snapshot?, controlOff: Set<Long>): List<String> {
     if (snapshot == null) return emptyList()
     val mine = snapshot.orders.filter { Session.isMine(it) }
     val names = snapshot.cores.associate { it.id to it.name }
@@ -424,7 +474,7 @@ private fun exitWarnings(snapshot: Snapshot?): List<String> {
         val positions = mine.filter { it.filled }
         if (orders.isNotEmpty()) add("У вас остались ордера: ${orders.size}")
         if (positions.isNotEmpty()) add("У вас остались позиции: ${positions.size}")
-        val off = snapshot.cores.filter { it.control == "off" }
+        val off = snapshot.cores.filter { it.control == "off" && it.id in controlOff }
         if (off.isNotEmpty()) {
             add("У вас выключен контроль слежуном: ${off.joinToString(", ") { names[it.id] ?: it.name }}")
         }

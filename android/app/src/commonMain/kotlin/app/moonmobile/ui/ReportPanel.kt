@@ -233,6 +233,28 @@ internal fun ReportPanel(
     }
     // Every core, or the open chart's core alone.
     var chartCoreOnly by remember { mutableStateOf(AppPrefs.flag(context, "report_chart_core", false)) }
+    // The exchanges ticked in «Биржи»: none is every exchange.
+    val exchanges = remember(cores) {
+        cores.map { it.brand.ifBlank { it.exchange.lowercase() } to exchangeTitle(it) }
+            .filter { it.first.isNotBlank() }
+            .distinctBy { it.first }
+            .sortedBy { it.second }
+    }
+    var brands by remember {
+        mutableStateOf(
+            AppPrefs.text(context, "report_exchanges", "").split(",").filter { it.isNotBlank() }.toSet(),
+        )
+    }
+    var choosingExchange by remember { mutableStateOf(false) }
+    // Ticked exchanges no core has any more count for nothing; with none left, every exchange.
+    val shownBrands = brands.intersect(exchanges.map { it.first }.toSet())
+    val exchangeCores = remember(cores, shownBrands) {
+        if (shownBrands.isEmpty()) {
+            emptyList()
+        } else {
+            cores.filter { it.brand.ifBlank { it.exchange.lowercase() } in shownBrands }.map { it.id }
+        }
+    }
     var rows by remember { mutableStateOf<List<ReportRow>>(emptyList()) }
     var totals by remember { mutableStateOf<ReportTotals?>(null) }
     var hasMore by remember { mutableStateOf(false) }
@@ -268,7 +290,11 @@ internal fun ReportPanel(
             .put("strategy", strategy)
             .put("emulator", emulator)
         val chartCore = current?.first
-        if (chartCoreOnly && chartCore != null) request.put("cores", JSONArray().put(chartCore))
+        if (chartCoreOnly && chartCore != null) {
+            request.put("cores", JSONArray().put(chartCore))
+        } else if (exchangeCores.isNotEmpty()) {
+            request.put("cores", JSONArray().apply { exchangeCores.forEach { put(it) } })
+        }
         return request
     }
 
@@ -288,7 +314,7 @@ internal fun ReportPanel(
         return true
     }
 
-    LaunchedEffect(period, chartCoreOnly, reload, coin, strategy, emulator) {
+    LaunchedEffect(period, chartCoreOnly, reload, coin, strategy, emulator, exchangeCores) {
         loading = true
         read(0)
         loading = false
@@ -363,6 +389,25 @@ internal fun ReportPanel(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CoinField(coinInput) { coinInput = it }
+                // The chart's core alone already names one exchange.
+                if (!(chartCoreOnly && current != null) && exchanges.size > 1) {
+                    Box {
+                        Chip(
+                            when (shownBrands.size) {
+                                0 -> "Биржи: все ▾"
+                                1 -> "Биржа: ${exchanges.first { it.first in shownBrands }.second} ▾"
+                                else -> "Биржи: ${shownBrands.size} ▾"
+                            },
+                            selected = shownBrands.isNotEmpty(),
+                        ) { choosingExchange = true }
+                        ExchangeMenu(choosingExchange, { choosingExchange = false }, exchanges, shownBrands) { chosen ->
+                            brands = chosen
+                            // A strategy of another exchange's core would leave the list empty.
+                            strategy = ""
+                            AppPrefs.setText(context, "report_exchanges", chosen.joinToString(","))
+                        }
+                    }
+                }
                 Box {
                     Chip(
                         if (strategy.isEmpty()) "Стратегия: все ▾" else "Стратегия: ${strategyTitle(strategy, byId, many = true)} ▾",

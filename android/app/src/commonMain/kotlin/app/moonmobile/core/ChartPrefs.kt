@@ -46,7 +46,23 @@ data class ChartLayers(
     val session: String = SESSION_DAY,
     /** Join and Split on the chart: a held take's sells into one, or in two. */
     val joinSplit: Boolean = true,
+    /**
+     * The grid stays put on the screen, the prices and times at its lines changing as the chart
+     * moves; off, its lines lie on round prices and times and move with the chart.
+     */
+    val gridStatic: Boolean = false,
+    /** How bright the grid is: [GRID_LEVELS], 0 the dimmest. */
+    val gridLevel: Int = 1,
+    /** The chart's background: [BACKGROUND_THEME] or one of the greys, whatever the theme. */
+    val background: String = BACKGROUND_THEME,
 )
+
+/** The grid's brightness steps, dimmest first. */
+val GRID_LEVELS = listOf("Тусклая", "Обычная", "Яркая", "Контрастная")
+
+const val BACKGROUND_THEME = "theme"
+const val BACKGROUND_DARK_GRAY = "dark_gray"
+const val BACKGROUND_LIGHT_GRAY = "light_gray"
 
 const val SESSION_DAY = "day"
 const val SESSION_MONTH = "month"
@@ -71,6 +87,11 @@ object ChartPrefs {
                 session = prefs.getString("session", SESSION_DAY)
                     ?.takeIf { it in listOf(SESSION_DAY, SESSION_MONTH, SESSION_NEVER) } ?: SESSION_DAY,
                 joinSplit = prefs.getBoolean("join_split", true),
+                gridStatic = prefs.getBoolean("grid_static", false),
+                gridLevel = prefs.getInt("grid_level", 1).coerceIn(0, GRID_LEVELS.size - 1),
+                background = prefs.getString("background", BACKGROUND_THEME)
+                    ?.takeIf { it in listOf(BACKGROUND_THEME, BACKGROUND_DARK_GRAY, BACKGROUND_LIGHT_GRAY) }
+                    ?: BACKGROUND_THEME,
             )
             layersRead = true
         }
@@ -88,6 +109,14 @@ object ChartPrefs {
 
     fun setJoinSplit(context: Context, on: Boolean) = setLayers(context, layers(context).value.copy(joinSplit = on))
 
+    fun setGridStatic(context: Context, on: Boolean) = setLayers(context, layers(context).value.copy(gridStatic = on))
+
+    fun setGridLevel(context: Context, level: Int) =
+        setLayers(context, layers(context).value.copy(gridLevel = level.coerceIn(0, GRID_LEVELS.size - 1)))
+
+    fun setBackground(context: Context, background: String) =
+        setLayers(context, layers(context).value.copy(background = background))
+
     private fun setLayers(context: Context, layers: ChartLayers) {
         prefsOf(context, FILE).edit()
             .putBoolean("mark_line", layers.markLine)
@@ -95,6 +124,9 @@ object ChartPrefs {
             .putBoolean("compact_detects", layers.compactDetects)
             .putString("session", layers.session)
             .putBoolean("join_split", layers.joinSplit)
+            .putBoolean("grid_static", layers.gridStatic)
+            .putInt("grid_level", layers.gridLevel)
+            .putString("background", layers.background)
             .apply()
         layersFlow.value = layers
     }
