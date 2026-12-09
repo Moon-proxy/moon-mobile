@@ -497,7 +497,7 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                             }
                         }
                         body(key = "chart-grid-static") {
-                            Choice("Статическая — линии стоят на месте, меняются цены и время у них", selected = chartPrefs.gridStatic) {
+                            Choice("Статическая — 10 клеток по высоте, клетка = масштаб / 10 (20% → 2%); линии стоят на месте", selected = chartPrefs.gridStatic) {
                                 ChartPrefs.setGridStatic(context, true)
                             }
                         }
