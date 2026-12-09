@@ -290,6 +290,8 @@ mod tests {
             kind_ordinal: 6,
             folder_path: "ETH".to_string(),
             checked: true,
+            last_edit_ms: 0,
+            active: None,
             is_short: false,
             // SellPrice and MaxOrders equal their defaults, so the core did not send them.
             fields: vec![

@@ -1,12 +1,12 @@
 diff --git a/crates/moon-core/src/feed/live/market_role.rs b/crates/moon-core/src/feed/live/market_role.rs
-index ec2000f..b9f5842 100644
+index 8b5a93c..b410dcd 100644
 --- a/crates/moon-core/src/feed/live/market_role.rs
 +++ b/crates/moon-core/src/feed/live/market_role.rs
-@@ -114,7 +114,14 @@ impl MarketRoleState {
+@@ -130,7 +130,14 @@ impl MarketRoleState {
              .expect("needs_apply requires a desired market plan");
          let applied = self.applied.as_ref();
  
--        if applied.is_none_or(|current| current.provider != desired.provider) {
+-        if applied.is_none_or(|current| {
 +        if crate::feed::scoped_trades() {
 +            // The served markets ARE the subscription here, so a changed list is a changed role.
 +            if applied.is_none_or(|current| {
@@ -14,11 +14,11 @@ index ec2000f..b9f5842 100644
 +            }) {
 +                apply_scoped_trades(client, server_id, desired.provider, &desired.markets);
 +            }
-+        } else if applied.is_none_or(|current| current.provider != desired.provider) {
-             apply_market_role(client, server_id, desired.provider);
-         }
- 
-@@ -229,5 +236,28 @@ fn apply_market_role(client: &MoonClient, server_id: u64, provider: bool) {
++        } else if applied.is_none_or(|current| {
+             current.provider != desired.provider || current.retain != desired.retain
+         }) {
+             apply_market_role(
+@@ -271,5 +278,28 @@ fn apply_market_role(
      }
  }
  
@@ -48,10 +48,10 @@ index ec2000f..b9f5842 100644
  #[cfg(test)]
  mod tests;
 diff --git a/crates/moon-core/src/feed/mod.rs b/crates/moon-core/src/feed/mod.rs
-index 50174a6..e60f126 100644
+index e97f882..7a4f057 100644
 --- a/crates/moon-core/src/feed/mod.rs
 +++ b/crates/moon-core/src/feed/mod.rs
-@@ -124,6 +124,24 @@ impl FeedWakeRx {
+@@ -128,6 +128,24 @@ impl FeedWakeRx {
      }
  }
  

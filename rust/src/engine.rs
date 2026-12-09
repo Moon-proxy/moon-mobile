@@ -1305,10 +1305,11 @@ fn run(mut config: AppConfig, market_data: MarketData, jobs: Receiver<Job>, shar
             session.map_cores_to_themselves();
         }
 
-        // A core whose update or exchange identity asks for a fresh client, plus the manual
-        // Reconnect presses. One respawn per core per pass.
-        let mut respawns = session.take_update_respawn_requests();
-        respawns.extend(session.take_identity_respawn_requests(Instant::now()));
+        // A core whose exchange identity went stale (a market switch, or a restart MoonProto
+        // could not confirm) asks for a fresh client, plus the manual Reconnect presses. A plain
+        // restart keeps its client and with it the charts' trade history. One respawn per core
+        // per pass.
+        let mut respawns = session.take_identity_respawn_requests(Instant::now());
         respawns.append(&mut reconnects);
         respawns.sort_unstable();
         respawns.dedup();

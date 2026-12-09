@@ -99,6 +99,7 @@ fn scope(cores: &[u64], names: &HashMap<(u64, u64), String>) -> Scope {
     Scope {
         cores: cores.to_vec(),
         live_names: names.clone(),
+        markets: Default::default(),
     }
 }
 

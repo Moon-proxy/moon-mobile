@@ -1,8 +1,8 @@
 diff --git a/crates/moon-core/src/market/mod.rs b/crates/moon-core/src/market/mod.rs
-index 97ad3a8..1a9e0bc 100644
+index 4857339..e6785c1 100644
 --- a/crates/moon-core/src/market/mod.rs
 +++ b/crates/moon-core/src/market/mod.rs
-@@ -26,6 +26,8 @@ use crate::session::CoreId;
+@@ -29,6 +29,8 @@ use crate::session::CoreId;
  
  pub use candles::{CandleViewCfg, ChartCandle};
  pub use screener::{ScreenerRow, SharedScreenerRow};
@@ -12,10 +12,10 @@ index 97ad3a8..1a9e0bc 100644
      ArbQuote, ArbVenue, CORE_ARCHIVE_RETENTION_MS, CandleReadParams, CatalogLookup,
      ChartHistoryBuffers, ChartHistoryCursor, ChartHistoryRead, CoinTag, DetectSnapshot,
 diff --git a/crates/moon-core/src/market/source/read.rs b/crates/moon-core/src/market/source/read.rs
-index b65b9e2..5428ad2 100644
+index 408c4b1..a7fa051 100644
 --- a/crates/moon-core/src/market/source/read.rs
 +++ b/crates/moon-core/src/market/source/read.rs
-@@ -636,6 +636,32 @@ impl MarketDataSource {
+@@ -703,6 +703,32 @@ impl MarketDataSource {
          inner.clients.get(&core).and_then(SharedMoonClient::get)
      }
  
@@ -45,6 +45,6 @@ index b65b9e2..5428ad2 100644
 +            .collect()
 +    }
 +
-     /// Return MoonProto's `chart_price_step` for a market: the CHART's aggregation step, not the
-     /// exchange's tick. moonproto derives it from the ask as `max(eps, ask / 5000)` (Delphi
-     /// `AddNewAksPrice`), so it is off the market's price grid — COOL at ~0.0019 reads
+     /// Connection proof accepted by the owning feed after its lifecycle validation.
+     pub(crate) fn core_automation_origin(
+         &self,
