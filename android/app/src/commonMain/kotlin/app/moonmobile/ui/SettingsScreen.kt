@@ -7,6 +7,10 @@ import app.moonmobile.core.ChartPrefs
 import app.moonmobile.core.SESSION_DAY
 import app.moonmobile.core.SESSION_MONTH
 import app.moonmobile.core.SESSION_NEVER
+import app.moonmobile.core.GRID_LEVELS
+import app.moonmobile.core.BACKGROUND_THEME
+import app.moonmobile.core.BACKGROUND_DARK_GRAY
+import app.moonmobile.core.BACKGROUND_LIGHT_GRAY
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.layout.height
@@ -14,6 +18,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -199,6 +204,7 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
     }
 
     val chartPrefs by ChartPrefs.layers(context).collectAsState()
+    val exitWarnings by AppPrefs.exitWarnings.collectAsState()
     val pendingUpdate = pendingUpdateVersion()
     // One group open at a time, remembered between visits; a tap on the open one folds it.
     var open by remember {
@@ -230,7 +236,8 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                 "марк-прайс" to chartPrefs.markLine,
                 "ликвидации" to chartPrefs.liquidations,
             ).joinToString(" · ") { (name, on) -> "$name ${if (on) "вкл" else "выкл"}" } +
-                " · детекты " + (if (chartPrefs.compactDetects) "компактные" else "полные")
+                " · детекты " + (if (chartPrefs.compactDetects) "компактные" else "полные") +
+                " · сетка " + (if (chartPrefs.gridStatic) "статическая" else "динамическая")
             ),
         SettingsGroup.NOTIFY to if (!allowed) {
             "Android не разрешил уведомления"
@@ -483,6 +490,43 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                                 ChartPrefs.setJoinSplit(context, it)
                             }
                         }
+                        body(key = "chart-grid") { SubHeading("Сетка") }
+                        body(key = "chart-grid-dynamic") {
+                            Choice("Динамическая — линии на круглых ценах и времени, едут вместе с графиком", selected = !chartPrefs.gridStatic) {
+                                ChartPrefs.setGridStatic(context, false)
+                            }
+                        }
+                        body(key = "chart-grid-static") {
+                            Choice("Статическая — линии стоят на месте, меняются цены и время у них", selected = chartPrefs.gridStatic) {
+                                ChartPrefs.setGridStatic(context, true)
+                            }
+                        }
+                        body(key = "chart-grid-level") {
+                            Column(modifier = Modifier.padding(top = 6.dp)) {
+                                Text("Яркость сетки", style = MaterialTheme.typography.bodyMedium, color = Palette.text)
+                                Spacer(Modifier.height(6.dp))
+                                Steps(GRID_LEVELS, chartPrefs.gridLevel) { ChartPrefs.setGridLevel(context, it) }
+                            }
+                        }
+                        body(key = "chart-background") {
+                            Text(
+                                "Фон графика",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Palette.text,
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                        }
+                        for ((value, title) in listOf(
+                            BACKGROUND_THEME to "Как в теме оформления",
+                            BACKGROUND_DARK_GRAY to "Тёмно-серый — при любой теме",
+                            BACKGROUND_LIGHT_GRAY to "Светло-серый — при любой теме",
+                        )) {
+                            body(key = "chart-background-$value") {
+                                Choice(title, selected = chartPrefs.background == value) {
+                                    ChartPrefs.setBackground(context, value)
+                                }
+                            }
+                        }
                         body {
                             Check(
                                 "Поток сделок для графиков",
@@ -643,6 +687,16 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                                     "опускается до 5%.",
                             ) { change(notify.copy(apiLimits = it)) }
                         }
+                        body { HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp), color = Palette.outline) }
+                        body {
+                            Check(
+                                "Предупреждать при выходе",
+                                exitWarnings,
+                                hint = "Окно перед закрытием приложения, если остались ордера или позиции, " +
+                                    "выставленные с телефона, или слежун выключен с телефона. Выключенный в " +
+                                    "MoonTerminal или в самом боте слежун не в счёт.",
+                            ) { AppPrefs.setExitWarnings(context, it) }
+                        }
                     }
                     SettingsGroup.SOUNDS -> {
                         body {
@@ -723,6 +777,9 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                             body {
                                 Choice(mode.title, selected = theme == mode) { AppPrefs.setTheme(context, mode) }
                             }
+                        }
+                        if (theme == ThemeMode.SENSOR) {
+                            body { Note(ambientNote) }
                         }
                         body { SubHeading("Масштаб интерфейса") }
                         body { ScaleRow(uiScale, autoScale) { AppPrefs.setUiScale(context, it) } }
@@ -1045,18 +1102,17 @@ private fun ChangesDialog(onClose: () -> Unit) {
                 modifier = Modifier.heightIn(max = 460.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                if (releases.isNotEmpty()) item { ChangeLegend() }
                 items(releases.size) { at ->
                     val release = releases[at]
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             release.version + if (release.version == installed) " — установлена" else "",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = if (release.version == installed) Palette.accent else Palette.text,
                         )
-                        for (line in release.lines) {
-                            Text(line, style = MaterialTheme.typography.bodySmall, color = Palette.text)
-                        }
+                        for (line in release.lines) ChangeLine(line)
                     }
                 }
                 if (releases.isEmpty()) item { Text("Список изменений не найден.") }
@@ -1655,6 +1711,35 @@ private fun Check(
             )
             if (hint != null) {
                 Text(hint, style = MaterialTheme.typography.labelSmall, color = Palette.textDim)
+            }
+        }
+    }
+}
+
+/** A row of steps to pick one of, as the grid's brightness: the picked one lit. */
+@Composable
+private fun Steps(titles: List<String>, selected: Int, onPick: (Int) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        titles.forEachIndexed { index, title ->
+            val on = index == selected
+            val shape = RoundedCornerShape(6.dp)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(32.dp)
+                    .clip(shape)
+                    .background(if (on) Palette.accent.copy(alpha = 0.22f) else Palette.surfaceHigh)
+                    .border(1.dp, if (on) Palette.accent else Palette.outline, shape)
+                    .clickable { onPick(index) },
+            ) {
+                Text(
+                    title,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    color = if (on) Palette.accent else Palette.text,
+                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                )
             }
         }
     }

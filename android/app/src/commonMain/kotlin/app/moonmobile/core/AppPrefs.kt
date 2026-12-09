@@ -12,6 +12,8 @@ enum class ThemeMode(val key: String, val title: String) {
     SYSTEM("system", "Как в системе"),
     DARK("dark", "Тёмная"),
     LIGHT("light", "Светлая"),
+    /** Dark in a dark room, light in bright light: the phone's light sensor decides. */
+    SENSOR("sensor", "По датчику освещённости"),
 }
 
 /** Which push notifications the app sends. */
@@ -57,6 +59,10 @@ object AppPrefs {
     private val uiScaleFlow = MutableStateFlow<Float?>(null)
     val uiScale: StateFlow<Float?> = uiScaleFlow.asStateFlow()
 
+    /** The leave warning about orders, positions and a watcher left off; «Больше не предупреждать» clears it. */
+    private val exitWarningsFlow = MutableStateFlow(true)
+    val exitWarnings: StateFlow<Boolean> = exitWarningsFlow.asStateFlow()
+
     private var loaded = false
 
     fun load(context: Context, again: Boolean = false) {
@@ -66,6 +72,7 @@ object AppPrefs {
         themeFlow.value = ThemeMode.entries.firstOrNull { it.key == prefs.getString("theme", null) }
             ?: ThemeMode.SYSTEM
         uiScaleFlow.value = prefs.getFloat("ui_scale", 0f).takeIf { it > 0f }
+        exitWarningsFlow.value = prefs.getBoolean("exit_warnings", true)
         overridesFlow.value = coreOverrides(context)
         serverNamesFlow.value = readServerNames(context)
         notifyFlow.value = NotifySettings(
@@ -86,6 +93,11 @@ object AppPrefs {
     fun setTheme(context: Context, mode: ThemeMode) {
         prefs(context).edit().putString("theme", mode.key).apply()
         themeFlow.value = mode
+    }
+
+    fun setExitWarnings(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean("exit_warnings", on).apply()
+        exitWarningsFlow.value = on
     }
 
     /** Null goes back to the scale picked by the screen. */

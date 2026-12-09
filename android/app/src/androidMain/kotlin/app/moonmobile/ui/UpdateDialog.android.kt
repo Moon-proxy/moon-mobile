@@ -76,13 +76,14 @@ actual fun UpdateDialog(onClose: () -> Unit) {
                     val size = if (next.size > 0) " · ${fmt("%.1f", next.size / 1_048_576.0)} МБ" else ""
                     Text("Сейчас: v${app.moonmobile.core.Session.appVersion(context)}$size", color = Palette.textDim)
                     if (next.notes.isNotBlank()) {
-                        Text(
-                            next.notes,
-                            style = MaterialTheme.typography.bodySmall,
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier
                                 .heightIn(max = 220.dp)
                                 .verticalScroll(rememberScrollState()),
-                        )
+                        ) {
+                            for (line in next.notes.lines().filter { it.isNotBlank() }) ChangeLine(line)
+                        }
                     }
                     Text(
                         "Android спросит подтверждение установки. Данные и настройки приложения " +

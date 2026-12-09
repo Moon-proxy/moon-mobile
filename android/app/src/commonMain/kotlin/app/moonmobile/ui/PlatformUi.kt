@@ -27,6 +27,17 @@ expect fun imagePainter(name: String): Painter
 @Composable
 expect fun SystemBarsEffect(dark: Boolean)
 
+/**
+ * Whether the room is dark, by the phone's light sensor, for the theme «По датчику освещённости»;
+ * null while there is no reading. A change of light counts once it has lasted a few seconds, so
+ * a passing shadow does not flip the theme.
+ */
+@Composable
+expect fun rememberAmbientDark(): Boolean?
+
+/** What the light-sensor theme follows on this platform, for its note in the settings. */
+expect val ambientNote: String
+
 /** Landscape and no system bars while the chart is shown. */
 @Composable
 expect fun LandscapeWhileShown()

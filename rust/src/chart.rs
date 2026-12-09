@@ -87,11 +87,11 @@ pub enum LineRole {
 
 impl OrderLine {
     fn in_theme(&self) -> [u8; 3] {
-        if std::ptr::eq(pal(), &LIGHT) { self.light } else { self.color }
+        if pal().light { self.light } else { self.color }
     }
 
     fn label_in_theme(&self) -> [u8; 3] {
-        if std::ptr::eq(pal(), &LIGHT) { self.label_light } else { self.label_color }
+        if pal().light { self.label_light } else { self.label_color }
     }
 
     /// Put the line at `price` while it is dragged, its caption reckoned for the new price as
@@ -235,6 +235,51 @@ pub struct View {
     /// Pixels at the plot's left edge the app covers with its own buttons: the volume scale and
     /// the top-left captions keep clear of them.
     pub left_inset: f32,
+    /// How the grid lies and reads, and the chart's background (Settings → График).
+    pub grid: GridLook,
+}
+
+/// The grid and the background behind it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(default)]
+pub struct GridLook {
+    /// Lines that stay where they are on the screen, the prices and times at them changing as
+    /// the chart moves; off, lines on round prices and times that move with the chart.
+    #[serde(rename = "static")]
+    pub fixed: bool,
+    /// How bright the lines are against the background: 0 dim (as before), 1 normal, 2 bright,
+    /// 3 contrast.
+    pub level: u8,
+    pub background: Background,
+}
+
+impl Default for GridLook {
+    fn default() -> Self {
+        Self { fixed: false, level: 1, background: Background::Theme }
+    }
+}
+
+/// The chart's background: the theme's, or a grey of its own whatever the theme.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Background {
+    #[default]
+    Theme,
+    DarkGray,
+    LightGray,
+}
+
+/// The share of the way from the background to the label colour a grid line takes, per level.
+const GRID_SHARE: [f32; 4] = [0.06, 0.12, 0.20, 0.30];
+
+/// A grid line's colour at `level` on the current palette.
+fn grid_colour(level: u8) -> [u8; 3] {
+    let share = GRID_SHARE[usize::from(level.min(3))];
+    let (bg, label) = (pal().bg, pal().label);
+    std::array::from_fn(|i| {
+        let (a, b) = (f32::from(bg[i]), f32::from(label[i]));
+        (a + (b - a) * share).round().clamp(0.0, 255.0) as u8
+    })
 }
 
 /// How the price range is chosen.
@@ -419,8 +464,9 @@ pub fn volume_interval_ms(span_ms: i64) -> i64 {
 /// The colours of one chart theme: the terminal's dark defaults and its light set
 /// (`moon_core::config::ChartTheme`, `orders.toml`).
 pub struct Palette {
+    /// Dark text on a pale background: the light theme and the light grey.
+    pub light: bool,
     pub bg: [u8; 3],
-    pub grid: [u8; 3],
     pub label: [u8; 3],
     pub tick_buy: [u8; 3],
     pub tick_sell: [u8; 3],
@@ -456,7 +502,7 @@ const MARK_YELLOW: [u8; 3] = [255, 204, 0];
 
 /// The mark price line, orange as Moonbot draws it; a deeper orange on the light theme.
 fn mark_orange() -> [u8; 3] {
-    if std::ptr::eq(pal(), &LIGHT) {
+    if pal().light {
         [230, 120, 0]
     } else {
         [255, 160, 0]
@@ -468,8 +514,8 @@ const BRIGHT_RED: [u8; 3] = [255, 59, 48];
 const BRIGHT_GREEN: [u8; 3] = [40, 205, 65];
 
 pub const DARK: Palette = Palette {
+    light: false,
     bg: [30, 30, 30],
-    grid: [40, 40, 40],
     label: [211, 211, 211],
     tick_buy: [47, 168, 92],
     tick_sell: [255, 142, 90],
@@ -496,8 +542,8 @@ pub const DARK: Palette = Palette {
 };
 
 pub const LIGHT: Palette = Palette {
+    light: true,
     bg: [255, 255, 255],
-    grid: [236, 239, 242],
     label: [0, 0, 0],
     tick_buy: [47, 168, 92],
     tick_sell: [230, 110, 50],
@@ -521,6 +567,28 @@ pub const LIGHT: Palette = Palette {
     marks_line: [60, 60, 60],
     ask_text: [190, 40, 30],
     bid_text: [0, 120, 60],
+};
+
+/// The dark theme on a grey background.
+pub const DARK_GRAY: Palette = Palette {
+    bg: [52, 55, 60],
+    book_bg_ask: [64, 52, 52],
+    book_bg_bid: [50, 62, 54],
+    readout_bg: [68, 71, 77],
+    last_bg: [82, 86, 92],
+    line_label_bg: [44, 46, 51],
+    ..DARK
+};
+
+/// The light theme on a grey background.
+pub const LIGHT_GRAY: Palette = Palette {
+    bg: [216, 219, 223],
+    book_bg_ask: [228, 212, 210],
+    book_bg_bid: [210, 226, 214],
+    readout_bg: [200, 204, 209],
+    last_bg: [188, 193, 199],
+    line_label_bg: [232, 234, 237],
+    ..LIGHT
 };
 
 thread_local! {
@@ -547,7 +615,15 @@ pub fn render(data: &ChartData, view: &View, pixels: &mut [u8]) -> Option<Value>
     let (w, h) = (view.width, view.height);
     let mut pix = PixmapMut::from_bytes(pixels, w, h)?;
     let s = view.scale.clamp(0.5, 6.0);
-    THEME.with(|theme| theme.set(if view.light { &LIGHT } else { &DARK }));
+    THEME.with(|theme| {
+        theme.set(match view.grid.background {
+            Background::Theme if view.light => &LIGHT,
+            Background::Theme => &DARK,
+            Background::DarkGray => &DARK_GRAY,
+            Background::LightGray => &LIGHT_GRAY,
+        })
+    });
+    let grid = grid_colour(view.grid.level);
     let (wf, hf) = (w as f32, h as f32);
     pix.fill(rgb(pal().bg));
 
@@ -559,7 +635,17 @@ pub fn render(data: &ChartData, view: &View, pixels: &mut [u8]) -> Option<Value>
     let time_h = 17.0 * s;
     let plot_h = (hf - time_h).max(1.0);
     let mut levels: Vec<(f64, String)> = Vec::new();
-    if priced {
+    if priced && view.grid.fixed {
+        // Even rows of the plot, wherever the prices are: each line names the price at it.
+        let rows = (plot_h / (46.0 * s)).round().clamp(3.0, 10.0) as usize;
+        let step = (hi - lo) / rows as f64;
+        // Printed with as many decimals as the round step near it would want: no run of digits.
+        let digits = nice_interval(hi - lo, rows as f64);
+        for row in 1..rows {
+            let level = hi - step * row as f64;
+            levels.push((level, price_text(level, tick, Some(digits))));
+        }
+    } else if priced {
         let lines = (plot_h / (46.0 * s)).clamp(3.0, 10.0);
         let step = nice_interval(hi - lo, f64::from(lines));
         let mut level = (lo / step).ceil() * step;
@@ -601,17 +687,30 @@ pub fn render(data: &ChartData, view: &View, pixels: &mut [u8]) -> Option<Value>
 
     // Grid: price lines across the axis column and the plot, time lines down the plot.
     for (level, _) in &levels {
-        fill(&mut pix, 0.0, y_of(*level), book.x, 1.0, pal().grid, 255);
+        fill(&mut pix, 0.0, y_of(*level).round(), book.x, 1.0, grid, 255);
     }
-    let time_step = nice_time_step(span_ms / f64::from((plot.w / (92.0 * s)).max(1.0)));
     let offset_ms = i64::from(view.tz_offset_min) * 60_000;
     let mut time_marks: Vec<(f32, String)> = Vec::new();
-    let mut t = ((view.from_ms + offset_ms).div_euclid(time_step) + 1) * time_step - offset_ms;
-    while t < view.to_ms && time_marks.len() < 60 {
-        let x = x_of(t);
-        fill(&mut pix, x, plot.y, 1.0, plot.h, pal().grid, 255);
-        time_marks.push((x, clock(t + offset_ms, time_step < 60_000)));
-        t += time_step;
+    if view.grid.fixed {
+        // Even columns, each naming the time at it.
+        let columns = (plot.w / (92.0 * s)).round().max(2.0) as usize;
+        let cell_ms = span_ms / columns as f64;
+        for column in 1..columns {
+            let x = (plot.x + plot.w * column as f32 / columns as f32).round();
+            fill(&mut pix, x, plot.y, 1.0, plot.h, grid, 255);
+            let t = view.from_ms + (cell_ms * column as f64).round() as i64;
+            // The time at the line, to the second while a column spans minutes rather than hours.
+            time_marks.push((x, clock(t + offset_ms, cell_ms < 300_000.0)));
+        }
+    } else {
+        let time_step = nice_time_step(span_ms / f64::from((plot.w / (92.0 * s)).max(1.0)));
+        let mut t = ((view.from_ms + offset_ms).div_euclid(time_step) + 1) * time_step - offset_ms;
+        while t < view.to_ms && time_marks.len() < 60 {
+            let x = x_of(t);
+            fill(&mut pix, x, plot.y, 1.0, plot.h, grid, 255);
+            time_marks.push((x, clock(t + offset_ms, time_step < 60_000)));
+            t += time_step;
+        }
     }
 
     // History stands in where there are no trades yet.
@@ -716,6 +815,7 @@ pub fn render(data: &ChartData, view: &View, pixels: &mut [u8]) -> Option<Value>
         text(&mut pix, x + 0.6 * s, plot.h + 12.5 * s, label, font, colour, 255);
     }
 
+    let mut order_captions: Vec<OrderCaption> = Vec::new();
     let depth = if priced {
         Depth::new(&data.book)
     } else {
@@ -724,9 +824,8 @@ pub fn render(data: &ChartData, view: &View, pixels: &mut [u8]) -> Option<Value>
     if priced {
         order_book(&mut pix, &book, &depth, lo, hi, &y_of, s);
         // Order lines run over the book too, so a level and an order on it read together. Their
-        // captions keep clear of the caption block in the plot's top right corner.
-        let corner = caption_corner(&plot, data, view, s);
-        order_lines(&mut pix, &plot, &book, band_top, corner, &data.lines, lo, hi, &y_of, &x_of, tick, s);
+        // captions go on last, over the caption block too: each stays at the right by its line.
+        order_captions = order_lines(&mut pix, &plot, &book, band_top, &data.lines, lo, hi, &y_of, &x_of, tick, s);
         if view.book_marks {
             book_marks(&mut pix, &book, &depth, lo, hi, last, &y_of, s);
         }
@@ -741,6 +840,9 @@ pub fn render(data: &ChartData, view: &View, pixels: &mut [u8]) -> Option<Value>
         }
     }
     captions(&mut pix, &plot, data, view, s);
+    for caption in &order_captions {
+        caption.draw(&mut pix, s);
+    }
     if let (true, Some(cursor)) = (priced, view.cursor) {
         crosshair(&mut pix, &plot, &book, band_top, cursor, data, &depth, view, last, s);
     }
@@ -1055,7 +1157,7 @@ fn liquidation_marks(
     }
     if let Some(path) = dots.finish() {
         let mut paint = Paint::default();
-        let [r, g, b] = if std::ptr::eq(pal(), &LIGHT) { [200, 150, 0] } else { MARK_YELLOW };
+        let [r, g, b] = if pal().light { [200, 150, 0] } else { MARK_YELLOW };
         paint.set_color_rgba8(r, g, b, 255);
         paint.anti_alias = true;
         pix.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
@@ -1232,16 +1334,36 @@ fn volume_band(
     text(pix, stem_x + 10.0 * s, half_y + 4.0 * s, &half, 11.0 * s, white, 255);
 }
 
-/// Own orders across the plot and the book, captioned at the plot's right edge. A level outside
-/// the visible prices is named at the edge it lies beyond, so an order is never simply missing
-/// from its chart.
+/// An order line's caption at the plot's right edge, drawn after everything else on the plot.
+struct OrderCaption {
+    x: f32,
+    y: f32,
+    width: f32,
+    label: String,
+    color: [u8; 3],
+}
+
+impl OrderCaption {
+    fn draw(&self, pix: &mut PixmapMut, s: f32) {
+        let (x, y) = (self.x, self.y);
+        fill(pix, x - 4.0 * s, y - 8.0 * s, self.width + 8.0 * s, 16.0 * s, pal().line_label_bg, 230);
+        text(pix, x, y + 4.0 * s, &self.label, 11.0 * s, self.color, 255);
+        if pal().light {
+            // Thin dark strokes read pale on white: drawn twice, a hair apart, they read bold.
+            text(pix, x + 0.6 * s, y + 4.0 * s, &self.label, 11.0 * s, self.color, 255);
+        }
+    }
+}
+
+/// Own orders across the plot and the book. A level outside the visible prices is named at the
+/// edge it lies beyond, so an order is never simply missing from its chart. Returns the captions
+/// of the lines on the plot, to be drawn over the rest at the plot's right edge.
 #[allow(clippy::too_many_arguments)]
 fn order_lines(
     pix: &mut PixmapMut,
     plot: &Zone,
     book: &Zone,
     band_top: f32,
-    (corner_left, corner_bottom): (f32, f32),
     lines: &[OrderLine],
     lo: f64,
     hi: f64,
@@ -1249,7 +1371,8 @@ fn order_lines(
     x_of: &dyn Fn(i64) -> f32,
     tick: Option<f64>,
     s: f32,
-) {
+) -> Vec<OrderCaption> {
+    let mut captions = Vec::new();
     let right = book.x + book.w;
     let (mut above_x, mut below_x) = (plot.x + 14.0 * s, plot.x + 14.0 * s);
     for line in lines {
@@ -1331,26 +1454,18 @@ fn order_lines(
             continue;
         }
         let width = text_width(&line.label, 11.0 * s);
-        let start = if y < corner_bottom + 8.0 * s {
-            corner_left - 10.0 * s
-        } else {
-            plot.x + plot.w - 6.0 * s
-        };
-        // Every caption keeps its place at the right, by its line, and close ones lie over one
-        // another: stepped left they read as belonging to nothing.
-        let x = start - width;
+        // Every caption keeps its place at the right, by its line, wherever the line goes: over
+        // the caption block at the top and over one another. Moved aside they would wander off
+        // their line and read as belonging to nothing.
+        let x = plot.x + plot.w - 6.0 * s - width;
         if x < plot.x + plot.w * 0.2 {
             continue;
         }
         // A line at the very top or bottom keeps its whole caption on screen.
         let ly = y.clamp(plot.y + 9.0 * s, plot.y + plot.h - 9.0 * s);
-        fill(pix, x - 4.0 * s, ly - 8.0 * s, width + 8.0 * s, 16.0 * s, pal().line_label_bg, 217);
-        text(pix, x, ly + 4.0 * s, &line.label, 11.0 * s, line.label_in_theme(), 255);
-        if std::ptr::eq(pal(), &LIGHT) {
-            // Thin dark strokes read pale on white: drawn twice, a hair apart, they read bold.
-            text(pix, x + 0.6 * s, ly + 4.0 * s, &line.label, 11.0 * s, line.label_in_theme(), 255);
-        }
+        captions.push(OrderCaption { x, y: ly, width, label: line.label.clone(), color: line.label_in_theme() });
     }
+    captions
 }
 
 /// The book as two cumulative profiles: per side, the levels from the spread outwards with the
@@ -1643,8 +1758,6 @@ struct CornerLayout {
     delta_right: f32,
     /// The left edge of the deltas, or of the block when there are none.
     left: f32,
-    /// Rows the block takes, counted in caption rows.
-    rows: f32,
 }
 
 const DELTA_SAMPLE: &str = "Δ24ч: +00.00%";
@@ -1660,35 +1773,16 @@ fn corner_layout(plot: &Zone, data: &ChartData, view: &View, s: f32) -> CornerLa
         badge.push_str(percent);
     }
     let mut block_left = right - text_width(&badge, font);
-    let mut rows: f32 = 1.3;
     if c.buy_1m.is_some() {
         let volumes = right - 26.0 * s - 6.0 * s - text_width(VOLUME_SAMPLE, font);
         block_left = block_left.min(volumes - text_width("1м ", font));
-        rows = 3.4;
     }
     let delta_right = block_left - 24.0 * s;
     let mut left = block_left;
     if c.delta_1h.is_some() || c.delta_24h.is_some() {
         left = delta_right - text_width(DELTA_SAMPLE, font);
-        rows = rows.max(2.3);
     }
-    CornerLayout { delta_right, left, rows }
-}
-
-/// Where the caption block in the plot's top right corner begins on the left and ends below,
-/// as [`captions`] and the crosshair lay it out.
-fn caption_corner(plot: &Zone, data: &ChartData, view: &View, s: f32) -> (f32, f32) {
-    let font = 11.5 * s;
-    let row = 15.0 * s;
-    let right = plot.x + plot.w - 8.0 * s;
-    let layout = corner_layout(plot, data, view, s);
-    let mut left = layout.left;
-    let mut rows = layout.rows;
-    if view.cursor.is_some_and(|(x, _)| x >= plot.x && x < plot.x + plot.w) {
-        left = left.min(right - text_width("Курсор 15м 0с", font));
-        rows = CURSOR_ROW + 2.7;
-    }
-    (left, row * rows)
+    CornerLayout { delta_right, left }
 }
 
 /// The caption row the crosshair's readout starts on.
@@ -2397,6 +2491,7 @@ mod tests {
             take_flash_pct: None,
             light: false,
             left_inset: 0.0,
+            grid: GridLook::default(),
         };
         let mut pixels = vec![0u8; 320 * 160 * 4];
         let meta = render(&ChartData::default(), &view, &mut pixels).unwrap();
@@ -2444,6 +2539,7 @@ mod tests {
             take_flash_pct: None,
             light: true,
             left_inset: 60.0,
+            grid: GridLook::default(),
         };
         let mut pixels = vec![0u8; 800 * 400 * 4];
         let meta = render(&data, &view, &mut pixels).unwrap();
@@ -2453,6 +2549,21 @@ mod tests {
         assert_eq!(lines[0]["role"], "entry");
         let y = lines[0]["y"].as_f64().unwrap();
         assert!(y > 200.0 && y < 400.0, "{y}");
+    }
+
+    #[test]
+    fn grid_levels_stand_out_more_and_more() {
+        for palette in [&DARK, &LIGHT, &DARK_GRAY, &LIGHT_GRAY] {
+            THEME.with(|theme| theme.set(palette));
+            let gap = |level| {
+                let c = grid_colour(level);
+                (0..3).map(|i| (i32::from(c[i]) - i32::from(palette.bg[i])).abs()).sum::<i32>()
+            };
+            assert!(gap(0) > 0 && gap(0) < gap(1) && gap(1) < gap(2) && gap(2) < gap(3));
+        }
+        THEME.with(|theme| theme.set(&DARK));
+        // The dim level is the grid as it was.
+        assert_eq!(grid_colour(0), [41, 41, 41]);
     }
 
     #[test]

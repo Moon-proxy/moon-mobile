@@ -791,6 +791,7 @@ impl Engine {
             take_flash_pct: request.take_flash_pct.filter(|p| p.is_finite() && *p > 0.0),
             light: request.light,
             left_inset: request.left_inset.clamp(0.0, width as f32 / 2.0),
+            grid: request.grid,
         };
         let mut meta = chart::render(&data, &view, pixels)
             .ok_or_else(|| ApiError::new("internal", "the frame was not drawn"))?;

@@ -462,6 +462,9 @@ pub struct ChartRequest {
     /// Draw the market's liquidations.
     #[serde(default = "default_true")]
     pub liquidations: bool,
+    /// The grid's lie and brightness and the background (Settings → График).
+    #[serde(default)]
+    pub grid: crate::chart::GridLook,
 }
 
 /// An own line being dragged.
