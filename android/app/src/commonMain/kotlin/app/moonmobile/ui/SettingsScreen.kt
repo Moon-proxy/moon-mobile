@@ -1220,7 +1220,12 @@ private fun LockPasswordDialog(mode: String, onClose: () -> Unit) {
                         val ok = !needsCurrent || withContext(Dispatchers.Default) { AppLock.verify(context, current) }
                         if (!ok) {
                             busy = false
-                            error = "Неверный текущий пароль"
+                            val wait = AppLock.waitMs(context)
+                            error = if (wait > 0L) {
+                                "Слишком много неверных попыток. Подождите ${(wait + 999L) / 1000L} с."
+                            } else {
+                                "Неверный текущий пароль"
+                            }
                             return@launch
                         }
                         withContext(Dispatchers.Default) {

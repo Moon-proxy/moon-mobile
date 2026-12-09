@@ -4,12 +4,20 @@
 set -euo pipefail
 
 TAG="v0.70.2"
+# The commit the tag named when it was taken. A tag can be moved to other code upstream; the
+# fetch then refuses it rather than build that code into a signed release.
+COMMIT="b4abae84f25bd3998f9d41df156059cd62103826"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DEST="$ROOT/third_party/MoonTerminal"
 
 rm -rf "$DEST"
 mkdir -p "$ROOT/third_party"
 git clone --quiet --depth 1 --branch "$TAG" https://github.com/Moonbot-Tech/MoonTerminal.git "$DEST"
+got=$(git -C "$DEST" rev-parse HEAD)
+if [ "$got" != "$COMMIT" ]; then
+  echo "MoonTerminal $TAG is commit $got now, not $COMMIT as pinned: refusing it." >&2
+  exit 1
+fi
 for patch in "$ROOT"/patches/*.patch; do
   echo "applying $(basename "$patch")"
   git -C "$DEST" apply --whitespace=nowarn "$patch"

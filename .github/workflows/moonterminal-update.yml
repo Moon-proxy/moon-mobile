@@ -1,10 +1,14 @@
 name: MoonTerminal update
 
 # Once a day: is there a MoonTerminal release newer than the tag scripts/fetch-moon-core.sh pins?
-# If so, the bridge is moved to it on a branch of its own — the tag, our patches on top, the
-# MoonProto commit that release builds with — then checked and tested, and a pull request says
-# how it went. Nothing is released from here: the branch goes to main the usual way, after a
-# check on live cores.
+# If so, the bridge is moved to it on a branch of its own — the tag and the commit it names, our
+# patches on top, the MoonProto commit that release builds with — then checked and tested, and a
+# pull request says how it went. Nothing is released from here: the branch goes to main the usual
+# way, after a check on live cores.
+#
+# Two jobs. `check` builds and tests code that is not ours (the new MoonTerminal and the crates it
+# pulls) and so holds no right to write: its token reads only. `branch` writes the branch on a
+# fresh machine and runs none of that code: it only commits the two files `check` changed.
 on:
   schedule:
     - cron: "23 7 * * *"
@@ -15,16 +19,23 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
-  update:
+  check:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      pinned: ${{ steps.tag.outputs.pinned }}
+      latest: ${{ steps.tag.outputs.latest }}
+      branch: ${{ steps.tag.outputs.branch }}
+      fetch: ${{ steps.move.outputs.fetch }}
+      build: ${{ steps.build.outputs.build }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          # The job's token stays out of .git/config, where the code built below could read it.
+          persist-credentials: false
           ref: main
 
       - name: Newer release?
@@ -53,8 +64,15 @@ jobs:
       - name: Move to it
         if: steps.tag.outputs.latest != ''
         id: move
+        env:
+          LATEST: ${{ steps.tag.outputs.latest }}
         run: |
-          sed -i "s/^TAG=\".*\"$/TAG=\"${{ steps.tag.outputs.latest }}\"/" scripts/fetch-moon-core.sh
+          # The tag and the commit it names today: the fetch refuses the tag if it moves later.
+          commit=$(git ls-remote https://github.com/Moonbot-Tech/MoonTerminal.git \
+            "refs/tags/$LATEST" "refs/tags/$LATEST^{}" | sort -k2 | tail -1 | cut -f1)
+          echo "$LATEST is $commit"
+          sed -i -e "s/^TAG=\".*\"$/TAG=\"$LATEST\"/" -e "s/^COMMIT=\".*\"$/COMMIT=\"$commit\"/" \
+            scripts/fetch-moon-core.sh
           # Our patches on the new tag, and rust/Cargo.lock on the MoonProto commit it builds with.
           if SYNC_LOCK=1 bash scripts/fetch-moon-core.sh > fetch.log 2>&1; then
             echo "fetch=ok" >> "$GITHUB_OUTPUT"
@@ -76,28 +94,65 @@ jobs:
           fi
           tail -40 ../check.log ../test.log 2>/dev/null || true
 
-      - name: Branch and pull request
+      - name: What changed
         if: steps.tag.outputs.latest != ''
+        run: |
+          mkdir -p handoff
+          cp scripts/fetch-moon-core.sh rust/Cargo.lock handoff/
+          touch check.log test.log
+          cp fetch.log check.log test.log handoff/
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: steps.tag.outputs.latest != ''
+        with:
+          name: moonterminal-update
+          path: handoff/
+          retention-days: 7
+
+  branch:
+    needs: check
+    if: needs.check.outputs.latest != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          ref: main
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: moonterminal-update
+          path: handoff
+
+      - name: Branch and pull request
         env:
           GH_TOKEN: ${{ github.token }}
-          PINNED: ${{ steps.tag.outputs.pinned }}
-          LATEST: ${{ steps.tag.outputs.latest }}
-          BRANCH: ${{ steps.tag.outputs.branch }}
-          FETCH: ${{ steps.move.outputs.fetch }}
-          BUILD: ${{ steps.build.outputs.build }}
+          PINNED: ${{ needs.check.outputs.pinned }}
+          LATEST: ${{ needs.check.outputs.latest }}
+          BRANCH: ${{ needs.check.outputs.branch }}
+          FETCH: ${{ needs.check.outputs.fetch }}
+          BUILD: ${{ needs.check.outputs.build }}
         run: |
+          case "$BRANCH" in kmp-moonterminal-v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "::error::odd branch $BRANCH"; exit 1;; esac
+          cp handoff/fetch-moon-core.sh scripts/fetch-moon-core.sh
+          cp handoff/Cargo.lock rust/Cargo.lock
           git config user.name "github-actions[bot]"
           git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
           git switch -c "$BRANCH"
           git add scripts/fetch-moon-core.sh rust/Cargo.lock
           git commit -m "MoonTerminal $LATEST (was $PINNED)"
-          git push origin "$BRANCH"
+          # The token only here, never kept in .git/config.
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$BRANCH"
           if [ "$FETCH" != ok ]; then
             state="❌ наши патчи не легли на $LATEST — нужен разбор"
-            detail=$(tail -30 fetch.log)
+            detail=$(tail -30 handoff/fetch.log)
           elif [ "$BUILD" != ok ]; then
             state="❌ мост не собирается или тесты падают — нужны правки"
-            detail=$( (grep -E '^(error|warning)|-->|FAILED|panicked' check.log test.log 2>/dev/null || true) | head -60)
+            detail=$( (grep -E '^(error|warning)|-->|FAILED|panicked' handoff/check.log handoff/test.log 2>/dev/null || true) | head -60)
           else
             state="✅ патчи легли, мост собирается, тесты прошли"
             detail=""

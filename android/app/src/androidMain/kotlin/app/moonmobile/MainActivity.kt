@@ -73,6 +73,15 @@ class MainActivity : FragmentActivity() {
         super.onDestroy()
     }
 
+    override fun onPause() {
+        // With a password set the app's picture in the recent apps is left blank: balances and
+        // positions would show there with the app locked. Screenshots still work.
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            setRecentsScreenshotEnabled(!AppLock.settings.value.passwordSet)
+        }
+        super.onPause()
+    }
+
     override fun onStop() {
         super.onStop()
         AppLock.onAway()
