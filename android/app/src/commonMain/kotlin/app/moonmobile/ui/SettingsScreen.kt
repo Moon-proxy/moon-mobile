@@ -257,7 +257,7 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
             else -> listOfNotNull(
                 "пароль",
                 "отпечаток".takeIf { lock.finger },
-                "лицо".takeIf { lock.face },
+                "лицо".takeIf { lock.face && AppLock.available(context, strong = true) },
             ).joinToString(" + ") + " · блок через " + when (lock.afterSec) {
                 10 -> "10 с"
                 60 -> "1 мин"
@@ -809,14 +809,14 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                             ) { AppLock.setBiometrics(context, it, lock.face) }
                         }
                         body {
-                            val can = AppLock.available(context, strong = false)
+                            val can = AppLock.available(context, strong = true)
                             Check(
                                 "Вход по лицу",
-                                lock.face,
+                                lock.face && can,
                                 hint = when {
                                     !lock.passwordSet -> "Сначала задайте пароль на вход: без него лицо не включить."
-                                    !can -> "На телефоне нет распознавания лица: добавьте его в настройках Android."
-                                    else -> "Android сам предложит отпечаток или лицо из включённых."
+                                    !can -> "На телефоне нет надёжного распознавания: лицо через обычную камеру можно обмануть фотографией, поэтому оно не подходит."
+                                    else -> "Только надёжное распознавание (3D-датчик). Если лицо на телефоне — через обычную камеру, Android его не предложит, останется отпечаток."
                                 },
                                 enabled = lock.passwordSet && can,
                             ) { AppLock.setBiometrics(context, lock.finger, it) }

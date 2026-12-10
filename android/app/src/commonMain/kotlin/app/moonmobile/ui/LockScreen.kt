@@ -64,7 +64,7 @@ fun LockScreen() {
     var error by remember { mutableStateOf<String?>(null) }
     var checking by remember { mutableStateOf(false) }
     var forgot by remember { mutableStateOf(false) }
-    val bio = AppLock.biometricsOn()
+    val bio = AppLock.biometricsOn() && AppLock.available(context, strong = true)
     // Seconds until the next try after too many wrong passwords; counts down on screen.
     var waitSec by remember { mutableStateOf(0L) }
     LaunchedEffect(Unit) {
