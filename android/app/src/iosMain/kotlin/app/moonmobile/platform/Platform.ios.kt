@@ -4,6 +4,7 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import platform.Foundation.NSApplicationSupportDirectory
 import platform.Foundation.NSBundle
 import platform.Foundation.NSCachesDirectory
 import platform.Foundation.NSDocumentDirectory
@@ -12,6 +13,8 @@ import platform.Foundation.NSFileSize
 import platform.Foundation.NSNumber
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
 import platform.Foundation.NSString
+import platform.Foundation.NSURL
+import platform.Foundation.NSURLIsExcludedFromBackupKey
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.NSUserDefaults
 import platform.Foundation.NSUserDomainMask
@@ -84,7 +87,30 @@ actual object Platform {
 
     actual fun app(context: PlatformContext): PlatformContext = context
 
-    actual fun dataRoot(context: PlatformContext): String = folder(NSDocumentDirectory)
+    /**
+     * The app's own files — servers.enc, reports, the journal, settings: Application Support,
+     * which the Files app and a computer do not show, and which stays out of the phone's
+     * backups. Documents, which Files does show, keeps only what the user saves there himself
+     * (sharedRoot). Files of a version that kept everything in Documents move over once.
+     */
+    actual fun dataRoot(context: PlatformContext): String = privateRoot
+
+    private val privateRoot: String by lazy {
+        val root = folder(NSApplicationSupportDirectory)
+        mkdirs(root)
+        val documents = folder(NSDocumentDirectory)
+        val files = NSFileManager.defaultManager
+        for (name in MOVED_TO_PRIVATE) {
+            val from = "$documents/$name"
+            val to = "$root/$name"
+            if (files.fileExistsAtPath(from) && !files.fileExistsAtPath(to)) files.moveItemAtPath(from, to, null)
+        }
+        NSURL.fileURLWithPath(root).setResourceValue(NSNumber.numberWithBool(true), NSURLIsExcludedFromBackupKey, null)
+        root
+    }
+
+    /** Documents: shown in Files → On My iPhone → MoonMobile, for what the user exports. */
+    fun sharedRoot(): String = folder(NSDocumentDirectory)
 
     actual fun cacheRoot(context: PlatformContext): String = folder(NSCachesDirectory)
 
@@ -138,3 +164,6 @@ actual object Platform {
 
     actual fun playDetectSound(context: PlatformContext, name: String) = Ios.host.playSound(name)
 }
+
+/** What earlier versions kept in Documents and now lives in Application Support. */
+private val MOVED_TO_PRIVATE = listOf("moon", "crash.txt", "crash-objc.txt", "crash-signal.txt")

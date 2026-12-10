@@ -76,7 +76,7 @@ fun LockScreen() {
     val tooMany = { sec: Long -> "Слишком много неверных попыток. Подождите ${waitText(sec)}." }
 
     LaunchedEffect(Unit) {
-        if (canBio && bio) askBiometrics(context) { AppLock.unlock() }
+        if (canBio && bio) askBiometrics(context) { AppLock.unlockByBiometrics(context) }
     }
 
     val form: @Composable (Modifier) -> Unit = { modifier ->
@@ -143,7 +143,7 @@ fun LockScreen() {
             ) { Text("Войти", fontWeight = FontWeight.SemiBold) }
             if (bio && canBio) {
                 OutlinedButton(
-                    onClick = { askBiometrics(context) { AppLock.unlock() } },
+                    onClick = { askBiometrics(context) { AppLock.unlockByBiometrics(context) } },
                     border = BorderStroke(1.dp, Brush.horizontalGradient(listOf(Color(0xFFFF2D4A), Color(0xFFFFE23D), NEON_GREEN))),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
                     modifier = Modifier

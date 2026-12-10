@@ -8,7 +8,10 @@ import app.moonmobile.text.DateFormat
 import app.moonmobile.text.nowMs
 import kotlin.native.setUnhandledExceptionHook
 
-/** Where an exception of the shared code that nobody caught is written down: Documents/crash.txt. */
+/**
+ * Where an exception of the shared code that nobody caught is written down: crash.txt in
+ * Application Support, beside the app's other files (Crash.swift reads it there).
+ */
 fun crashLogPath(): String = Platform.dataRoot(IosContext) + "/crash.txt"
 
 private var installed = false

@@ -114,6 +114,15 @@ object AppLock {
         return false
     }
 
+    /**
+     * The owner's finger or face opened the app: the wrong passwords before it were not his, or
+     * no longer matter, so their count and any wait are cleared.
+     */
+    fun unlockByBiometrics(context: Context) {
+        prefs(context).edit().remove("fails").remove("wait_until").apply()
+        unlock()
+    }
+
     /** Whether [password] is the app's password. Slow on purpose: call it off the UI thread. */
     fun verify(context: Context, password: String): Boolean = attempt(context) {
         val p = prefs(context)
