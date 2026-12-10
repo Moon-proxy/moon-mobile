@@ -3,15 +3,18 @@ import SwiftUI
 import UIKit
 
 /// Why the app closed last time, for the next launch to show. The shared Kotlin code writes its
-/// uncaught exceptions to Documents/crash.txt (CrashLog.kt); this side records Objective-C
-/// exceptions and fatal signals (a Swift trap, a bad memory access, an abort) next to it.
+/// uncaught exceptions to crash.txt in Application Support (CrashLog.kt); this side records
+/// Objective-C exceptions and fatal signals (a Swift trap, a bad memory access, an abort) next to
+/// it. Application Support, not Documents: the Files app does not show it.
 enum Crash {
-    private static let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    private static let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
     private static let files = ["crash.txt", "crash-objc.txt", "crash-signal.txt"].map { folder.appendingPathComponent($0) }
     fileprivate static let objcFile = files[1]
     fileprivate static let signalFile = files[2]
 
     static func install() {
+        // A signal handler cannot make the folder: it must be there before anything goes wrong.
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         NSSetUncaughtExceptionHandler { exception in
             let text = "Objective-C: \(exception.name.rawValue): \(exception.reason ?? "")\n\n"
                 + exception.callStackSymbols.joined(separator: "\n")

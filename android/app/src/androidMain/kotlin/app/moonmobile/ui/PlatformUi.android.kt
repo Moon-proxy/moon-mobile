@@ -315,12 +315,10 @@ actual fun canAskBiometrics(): Boolean = LocalContext.current.findActivity() is 
 actual fun askBiometrics(context: PlatformContext, onOk: () -> Unit) {
     val activity = context.findActivity() as? FragmentActivity ?: return
     val settings = AppLock.settings.value
-    val authenticators = when {
-        settings.face -> BiometricManager.Authenticators.BIOMETRIC_WEAK
-        settings.finger -> BiometricManager.Authenticators.BIOMETRIC_STRONG
-        else -> 0
-    }
-    if (authenticators == 0) return
+    // Only Class 3 biometrics: a face seen by the plain front camera (Class 2) can be fooled by a
+    // photo, so Android is not allowed to offer it.
+    if (!settings.finger && !settings.face) return
+    val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG
     val prompt = BiometricPrompt(
         activity,
         ContextCompat.getMainExecutor(activity),

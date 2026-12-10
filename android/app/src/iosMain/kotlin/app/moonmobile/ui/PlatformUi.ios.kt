@@ -141,7 +141,8 @@ actual fun rememberSaveAs(mime: String, onPicked: (SaveTarget?) -> Unit): Launch
 }
 
 private fun exportFolder(): String {
-    val folder = Platform.dataRoot(IosContext) + "/Экспорт"
+    // Exports go where the user can see them: Documents, shown in Files.
+    val folder = Platform.sharedRoot() + "/Экспорт"
     Platform.mkdirs(folder)
     return folder
 }
