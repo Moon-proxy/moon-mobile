@@ -105,7 +105,7 @@ actual object Platform {
             val to = "$root/$name"
             if (files.fileExistsAtPath(from) && !files.fileExistsAtPath(to)) files.moveItemAtPath(from, to, null)
         }
-        NSURL.fileURLWithPath(root).setResourceValue(NSNumber.numberWithBool(true), NSURLIsExcludedFromBackupKey, null)
+        NSURL.fileURLWithPath(root).setResourceValue(NSNumber(bool = true), NSURLIsExcludedFromBackupKey, null)
         root
     }
 
