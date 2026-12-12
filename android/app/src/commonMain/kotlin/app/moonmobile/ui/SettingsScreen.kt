@@ -223,14 +223,26 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
     }
     // What each folded group says about itself, and which ones want a look.
     val allCores = snapshot?.cores.orEmpty()
+    // How the app reaches its cores, said first on the cards that are seen without opening
+    // anything: the two ways look the same everywhere else.
+    val road = when {
+        appState.demo -> "демо"
+        appState.viaStation -> "через станцию"
+        else -> "напрямую"
+    }
     val summaries = mapOf(
         SettingsGroup.CORES to when {
-            allCores.isEmpty() -> "ядра ещё не подключены"
-            else -> "${allCores.size} ${plural(allCores.size, "ядро", "ядра", "ядер")} · на связи " +
+            allCores.isEmpty() -> "$road · ядра ещё не подключены"
+            else -> "$road · ${allCores.size} ${plural(allCores.size, "ядро", "ядра", "ядер")} · на связи " +
                 allCores.count { it.status == "ready" }
         },
         SettingsGroup.WIDGET to "сутки с ${clockText(WidgetFeed.dayEndMinutes(context))}",
-        SettingsGroup.STATION to (StationClient.saved(context)?.let { "на сервере ${it.text}" } ?: "не установлена"),
+        SettingsGroup.STATION to (
+            StationClient.saved(context)?.let {
+                "на сервере ${it.text} · " +
+                    if (appState.viaStation) "приложение подключено через неё" else "приложение подключено напрямую"
+            } ?: "не установлена"
+        ),
         SettingsGroup.CHART to (
             listOf(
                 "марк-прайс" to chartPrefs.markLine,
@@ -316,6 +328,15 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                 when (group) {
                     SettingsGroup.CORES -> {
                         val station = StationClient.saved(context)
+                        body {
+                            RoadMark(
+                                when {
+                                    appState.demo -> "Сейчас: демо-режим, без ядер"
+                                    appState.viaStation -> "Сейчас: через станцию ${station?.text.orEmpty()}".trim()
+                                    else -> "Сейчас: напрямую к ядрам"
+                                },
+                            )
+                        }
                         if (appState.viaStation) {
                             body {
                                 Note(
@@ -1681,6 +1702,18 @@ private fun SubHeading(text: String) {
         style = MaterialTheme.typography.labelLarge,
         color = Palette.textDim,
         modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
+    )
+}
+
+/** How the app is connected now, said so it is seen at once: a dot and the words, in the accent. */
+@Composable
+private fun RoadMark(text: String) {
+    Text(
+        "● $text",
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = Palette.accent,
+        modifier = Modifier.padding(bottom = 4.dp),
     )
 }
 

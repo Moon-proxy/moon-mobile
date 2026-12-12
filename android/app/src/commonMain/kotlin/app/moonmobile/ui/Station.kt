@@ -552,6 +552,8 @@ private fun StationView(address: Address, snapshot: Snapshot, viaStation: Boolea
     GatewayHint()
     if (viaStation) {
         Hint("Сейчас приложение подключено через станцию: ключей ядер на телефоне нет.")
+    } else {
+        Hint("Сейчас приложение подключено напрямую к ядрам, не через станцию.")
     }
     Action("Установить / обновить шлюз", enabled = !job.running) {
         scope.launch { installGateway(context, job, address) }
