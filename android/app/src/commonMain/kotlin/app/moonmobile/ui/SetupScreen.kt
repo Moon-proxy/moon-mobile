@@ -165,7 +165,9 @@ private fun Login(state: AppState, ensureNotifications: () -> Unit) {
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Подключиться") }
-                TextButton(onClick = { Session.forgetPassword(context) }) { Text("Ввести пароль заново") }
+                TextButton(onClick = { Session.forgetPassword(context) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Ввести пароль заново")
+                }
             } else {
                 PasswordField("Пароль servers.enc", password) { password = it }
                 KeepRow(keep) { keep = it }
@@ -179,7 +181,10 @@ private fun Login(state: AppState, ensureNotifications: () -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Подключиться") }
             }
-            TextButton(onClick = { pickServers.launch(arrayOf("*/*")) }) { Text("Выбрать другой servers.enc") }
+            // As wide as the card, like the station's actions below: the labels line up centred.
+            TextButton(onClick = { pickServers.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Выбрать другой servers.enc")
+            }
         }
     }
 }
@@ -220,7 +225,7 @@ private fun WayCard(title: String, text: String, open: Boolean, onOpen: () -> Un
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
-                Text(if (open) "▾" else "▸", color = Neon.dim)
+                FoldArrow(open, color = Neon.text)
             }
             Text(text, style = MaterialTheme.typography.bodySmall, color = Neon.dim)
             if (open) {

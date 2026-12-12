@@ -1050,10 +1050,12 @@ private fun GroupHeader(
                     .background(Palette.red),
             )
         }
+        // The card's own arrow: a size up and in the accent colour, like every arrow that folds.
         Text(
             "›",
-            fontSize = 24.sp,
-            color = Palette.textDim,
+            fontSize = 30.sp,
+            lineHeight = 30.sp,
+            color = Palette.accent,
             modifier = Modifier
                 .padding(start = 10.dp)
                 .rotate(turn),
@@ -1280,7 +1282,7 @@ private fun FoldHeading(text: String, count: Int, open: Boolean, onToggle: () ->
             Text("$count", style = MaterialTheme.typography.labelLarge, color = Palette.textDim)
             Spacer(Modifier.width(6.dp))
         }
-        Text(if (open) "▾" else "▸", style = MaterialTheme.typography.titleMedium, color = Palette.textDim)
+        FoldArrow(open)
     }
 }
 
@@ -1559,7 +1561,7 @@ private fun ExchangeGroupRow(
             .padding(start = 10.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(if (open) "▾" else "▸", color = Palette.textDim, modifier = Modifier.width(16.dp))
+        FoldArrow(open, modifier = Modifier.width(24.dp))
         brandLogo(brand)?.let { logo ->
             Image(
                 painter = imagePainter(logo),

@@ -1,6 +1,9 @@
 package app.moonmobile.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import app.moonmobile.core.AppPrefs
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -63,6 +66,16 @@ fun StrategyEditor(core: Core, strategyId: String, onBack: () -> Unit) {
     var confirming by remember(strategyId) { mutableStateOf(false) }
     var sending by remember(strategyId) { mutableStateOf(false) }
     var notice by remember(strategyId) { mutableStateOf<String?>(null) }
+    val context = platformContext()
+    // Sections folded away, by their titles: a section folded in one strategy is folded in every
+    // one, and stays so across launches — the same sections are the ones nobody opens.
+    var folded by remember {
+        mutableStateOf(AppPrefs.text(context, SECTIONS_FOLDED, "").split('\n').filter { it.isNotEmpty() }.toSet())
+    }
+    val toggleFold: (String) -> Unit = { title ->
+        folded = if (title in folded) folded - title else folded + title
+        AppPrefs.setText(context, SECTIONS_FOLDED, folded.joinToString("\n"))
+    }
 
     BackHandler(onBack = onBack)
 
@@ -141,16 +154,38 @@ fun StrategyEditor(core: Core, strategyId: String, onBack: () -> Unit) {
                 .fillMaxWidth(),
         ) {
             current?.sections?.forEach { section ->
+                val isFolded = section.title.isNotEmpty() && section.title in folded
                 if (section.title.isNotEmpty()) {
                     item {
-                        Text(
-                            section.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = Palette.accent,
-                            modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
-                        )
+                        // The row of a folder in the strategies list: the title, how many fields
+                        // it holds, the arrow; the whole row folds and unfolds the section.
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { toggleFold(section.title) }
+                                .padding(top = 10.dp, bottom = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                section.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Palette.accent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                "${section.fields.size}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Palette.textDim,
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                            )
+                            FoldArrow(open = !isFolded, modifier = Modifier.padding(end = 8.dp))
+                        }
                     }
                 }
+                if (isFolded) return@forEach
                 items(section.fields) { field ->
                     FieldRow(
                         field = field,
@@ -248,6 +283,9 @@ fun StrategyEditor(core: Core, strategyId: String, onBack: () -> Unit) {
         )
     }
 }
+
+/** The preference that keeps the titles of the folded sections, one per line. */
+private const val SECTIONS_FOLDED = "strategy_sections_folded"
 
 @Composable
 private fun FieldRow(

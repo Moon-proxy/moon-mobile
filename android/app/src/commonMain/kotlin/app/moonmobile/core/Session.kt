@@ -641,9 +641,10 @@ object Session {
         "timeout" -> "Нет ответа от движка"
         "closed" -> "Соединение закрыто"
         "already_open" -> "Уже подключено"
-        "no_gateway" -> "На станции не установлен шлюз MoonMobile — установите его кнопкой ниже"
-        "gateway_down" -> "Шлюз MoonMobile на станции не запущен — переустановите его кнопкой ниже"
-        "gateway_old" -> "Шлюз на станции другой версии — обновите его кнопкой ниже"
+        // The button by its name: the message is drawn under the card, the button sits above it.
+        "no_gateway" -> "На станции не установлен шлюз MoonMobile. Нажмите «Установить шлюз на станцию»."
+        "gateway_down" -> "Шлюз MoonMobile на станции не запущен. Нажмите «Обновить шлюз на станции»: он установится заново."
+        "gateway_old" -> "Шлюз на станции другой версии. Нажмите «Обновить шлюз на станции»."
         "station_lost", "station_refused", "station_host_key", "station_setup", "no_cores", "gateway_failed",
         "no_keys", "not_on_station" -> reply.message.ifEmpty { reply.code }
         else -> if (reply.message.isNotEmpty()) "Ошибка: ${reply.message}" else "Ошибка: ${reply.code}"

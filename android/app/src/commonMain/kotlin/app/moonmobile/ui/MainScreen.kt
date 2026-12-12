@@ -785,7 +785,7 @@ private fun GroupHeader(
                     color = Palette.textDim,
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(if (open) "▾" else "▸", style = MaterialTheme.typography.titleMedium, color = Palette.textDim)
+                FoldArrow(open)
             }
             if (byServer) {
                 Text(serverLoad(cores, pings), style = MaterialTheme.typography.labelMedium, color = Palette.textDim)
@@ -1667,12 +1667,7 @@ private fun CoreStrategies(
                                 modifier = Modifier.padding(horizontal = 8.dp),
                             )
                             // ▾ open, ▸ folded: the whole row folds and unfolds the folder.
-                            Text(
-                                if (isFolded) "▸" else "▾",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = Palette.accent,
-                                modifier = Modifier.padding(end = 8.dp),
-                            )
+                            FoldArrow(open = !isFolded, modifier = Modifier.padding(end = 8.dp))
                         }
                     }
                 }
