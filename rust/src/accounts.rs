@@ -221,6 +221,23 @@ fn account_of(session: &SessionManager, core: CoreId) -> Option<(Brand, String)>
     Some((brand, id))
 }
 
+/// The futures wallet a core's funding is paid into, as a number equal for the cores that share
+/// it: the exchange, the account, the market and its book, and the account's currency. `None`
+/// for a spot core, which is paid no funding, and for a core that stated no account.
+pub fn funding_wallet(session: &SessionManager, core: CoreId) -> Option<u64> {
+    let venue = session.core_venues().get(&core).and_then(|v| v.resolved())?;
+    if venue.kind == MarketKind::Spot {
+        return None;
+    }
+    let (brand, id) = account_of(session, core)?;
+    Some(stable_hash(&format!(
+        "{brand:?}|{id}|{:?}|{:?}|{}",
+        venue.kind,
+        session.core_market(core),
+        session.core_base(core).unwrap_or_default().trim().to_uppercase(),
+    )))
+}
+
 /// FNV-1a, 64 bits: a hash that stays the same across builds, for keys kept on the phone.
 fn stable_hash(text: &str) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;

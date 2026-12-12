@@ -126,6 +126,9 @@ struct Shared {
     /// What kind of market each core trades (`spot`, `futures`, `quarterly`), as its exchange
     /// says; replaced with every snapshot.
     core_kinds: Mutex<Arc<HashMap<CoreId, &'static str>>>,
+    /// Each futures core's wallet, equal for cores that trade one (`accounts::funding_wallet`):
+    /// the report counts a funding payment such cores all filed once.
+    funding_wallets: Mutex<Arc<HashMap<u64, u64>>>,
     /// Each core's ping and its exchange's, for the chart's corner; replaced with every snapshot.
     /// Each core's ping, its exchange's latency, and the latency its exchange counts as slow.
     pings: Mutex<Arc<HashMap<CoreId, (Option<u32>, Option<u32>, u32)>>>,
@@ -279,6 +282,7 @@ impl Engine {
             kept: Mutex::new(Vec::new()),
             lines: Mutex::new(Arc::new(HashMap::new())),
             core_kinds: Mutex::new(Arc::new(HashMap::new())),
+            funding_wallets: Mutex::new(Arc::new(HashMap::new())),
             pings: Mutex::new(Arc::new(HashMap::new())),
             pings_at: Mutex::new(None),
             detect_notes: Mutex::new(Arc::new(HashMap::new())),
@@ -361,15 +365,20 @@ impl Engine {
         tz: &str,
     ) -> ApiResult<Value> {
         let mut trades = Vec::new();
+        // Where the next page starts is the report's to say: it leaves rows out of a page
+        // (funding another core of the wallet filed too), so the rows read do not count it.
+        let mut offset = 0usize;
         while trades.len() < crate::export::MAX_ROWS {
-            let page = self.report(from_ms, to_ms, cores, trades.len(), crate::export::PAGE, narrow)?;
+            let page = self.report(from_ms, to_ms, cores, offset, crate::export::PAGE, narrow)?;
             let rows = crate::export::trades(&page);
             let more = page.get("has_more").and_then(Value::as_bool).unwrap_or(false);
+            let next = page.get("next_offset").and_then(Value::as_u64).map_or(offset + rows.len(), |n| n as usize);
             let empty = rows.is_empty();
             trades.extend(rows);
-            if empty || !more {
+            if empty || !more || next <= offset {
                 break;
             }
+            offset = next;
         }
         if trades.is_empty() {
             return Ok(ok(json!({ "rows": 0 })));
@@ -1016,7 +1025,8 @@ impl Engine {
         let spawned = std::thread::Builder::new().name("mm-chart-session".into()).spawn({
             let slot = slot.clone();
             move || {
-                let value = crate::reports::session_profit(slot.0 .0, &coins, slot.1, now_ms + 60_000);
+                let wallets = Arc::clone(&shared.funding_wallets.lock().unwrap_or_else(|e| e.into_inner()));
+                let value = crate::reports::session_profit(slot.0 .0, &coins, &wallets, slot.1, now_ms + 60_000);
                 {
                     let mut held = shared.sessions.lock().unwrap_or_else(|e| e.into_inner());
                     if held.len() > 16 && !held.contains_key(&slot) {
@@ -1086,7 +1096,8 @@ impl Engine {
             cores.iter().copied().filter(|c| self.shared.cores.contains(c)).collect()
         };
         cores.sort_unstable();
-        let mut page = crate::reports::report(&cores, &names, from_ms, to_ms, offset, limit, narrow)
+        let wallets = Arc::clone(&self.shared.funding_wallets.lock().unwrap_or_else(|e| e.into_inner()));
+        let mut page = crate::reports::report(&cores, &names, &wallets, from_ms, to_ms, offset, limit, narrow)
             .map_err(|e| ApiError::new("report", e))?;
         // Each row's market as the chart names it, so a tap opens it.
         if let (Some(source), Some(rows)) = (self.shared.market.get(), page.get_mut("rows").and_then(Value::as_array_mut)) {
@@ -2044,6 +2055,18 @@ fn publish(
         })
         .collect();
     *shared.core_kinds.lock().unwrap_or_else(|e| e.into_inner()) = Arc::new(kinds);
+    let wallets: HashMap<u64, u64> = shared
+        .cores
+        .iter()
+        .filter(|core| !shared.synthetic.contains(core))
+        .filter_map(|core| Some((*core, crate::accounts::funding_wallet(session, *core)?)))
+        .collect();
+    {
+        let mut held = shared.funding_wallets.lock().unwrap_or_else(|e| e.into_inner());
+        if **held != wallets {
+            *held = Arc::new(wallets);
+        }
+    }
     {
         let mut at = shared.pings_at.lock().unwrap_or_else(|e| e.into_inner());
         if at.is_none_or(|at| at.elapsed() >= PING_EVERY) {
