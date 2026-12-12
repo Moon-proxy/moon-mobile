@@ -1049,6 +1049,16 @@ private fun CoreCard(
                     if (hidden) "Баланс $MASKED" else "Баланс ${formatAmount(balance.total)} ${balance.currency}",
                     style = MaterialTheme.typography.bodyMedium,
                 )
+                // A spot core's own figure counts its account currency alone: the coins it
+                // holds, free or standing in a sell order, are told beside it.
+                val inCoins = balance.inCoins
+                if (inCoins != null) {
+                    val unpriced = if (balance.coinsUnpriced > 0) " · без цены: ${balance.coinsUnpriced}" else ""
+                    Text(
+                        if (hidden) "В монетах $MASKED" else "В монетах ${formatAmount(inCoins)} USDT$unpriced",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             }
             val health = healthLine(core, ping)
             if (health.isNotEmpty()) {

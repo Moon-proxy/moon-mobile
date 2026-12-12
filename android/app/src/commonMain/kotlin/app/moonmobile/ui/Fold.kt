@@ -14,8 +14,7 @@ import androidx.compose.ui.unit.dp
  * One size and one colour wherever something folds or leads further — a core group, a core in
  * the strategies, a folder of strategies, a section of a strategy, an exchange in the accounts —
  * so the thing to press looks the same everywhere. Drawn, not a letter: the triangle of a font
- * comes out a third the size of its line and differs from phone to phone, and it was easy to
- * miss. This one is as long as a line of text is tall, in the accent colour.
+ * differs from phone to phone. This one is the same everywhere, in the accent colour.
  */
 @Composable
 internal fun FoldArrow(open: Boolean, modifier: Modifier = Modifier, color: Color = Palette.accent) {
@@ -37,5 +36,5 @@ internal fun FoldArrow(open: Boolean, modifier: Modifier = Modifier, color: Colo
     }
 }
 
-/** The square the arrow is drawn in; the arrow itself is about 20 by 14 dp. */
-private val FOLD_ARROW_BOX = 28.dp
+/** The square the arrow is drawn in; the arrow itself is about 12 by 8 dp. */
+private val FOLD_ARROW_BOX = 17.dp

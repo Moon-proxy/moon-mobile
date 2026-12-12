@@ -20,6 +20,14 @@ data class Balance(
     val available: Double = 0.0,
     /** Each coin's free balance, on a coin-margined (quarterly) account. */
     val coins: Map<String, Double> = emptyMap(),
+    /**
+     * What a spot core's coins are worth beside [total], in USDT: [total] is the core's own figure
+     * and counts its account currency alone, so a coin bought and waiting to be sold is not in it.
+     * Null when the core holds no coins.
+     */
+    val inCoins: Double? = null,
+    /** How many of those coins have no price and so are not in [inCoins]. */
+    val coinsUnpriced: Int = 0,
 )
 
 /** How a core's machine and connections are doing, as the core reports it. */
@@ -435,6 +443,8 @@ private fun parseCore(o: JSONObject, linkMs: Int): Core {
                     (0 until list.length()).mapNotNull { i -> list.optJSONObject(i) }
                         .associate { c -> c.optString("coin") to c.optDouble("free", 0.0) }
                 }.orEmpty(),
+                inCoins = it.optJSONObject("in_coins")?.optDouble("usdt", 0.0),
+                coinsUnpriced = it.optJSONObject("in_coins")?.optInt("unpriced", 0) ?: 0,
             )
         },
         health = Health(

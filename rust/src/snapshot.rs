@@ -169,6 +169,10 @@ pub struct BalanceDto {
     /// Each coin's own free balance, on a coin-margined (quarterly) account only.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub coins: Vec<CoinBalance>,
+    /// What a spot core's coins are worth beside that: `total` counts the account's own currency
+    /// alone, so a coin bought and waiting in a sell order is not in it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub in_coins: Option<crate::accounts::CoinsWorth>,
 }
 
 #[derive(Serialize)]
@@ -325,6 +329,7 @@ pub fn build(
                 } else {
                     Vec::new()
                 },
+                in_coins: (kind == "spot").then(|| crate::accounts::coins_worth(&d.assets, &d.orders)).flatten(),
             })
         });
         let control = match data {
