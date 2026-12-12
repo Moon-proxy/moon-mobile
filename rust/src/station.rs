@@ -425,6 +425,14 @@ fn progress_text(progress: &Progress) -> Option<String> {
         Step::InstallProbe => "Читаем ключ сервера.",
         Step::AddressVerify => "Проверяем вход с подтверждённым отпечатком.",
         Step::StationRemove => "Останавливаем станцию и удаляем ключи и бота.",
+        // The server's own Linux updates (MoonTerminal v0.70.3): the app starts none of them, a
+        // station set up by a terminal may still report one.
+        Step::LinuxStarted => "Обновление Linux запущено.",
+        Step::LinuxDone => "Обновления Linux установлены.",
+        Step::LinuxRebooting => "Сервер перезагружается после обновления; станция вернётся через несколько минут.",
+        Step::LinuxLost => "Сервер перестал отвечать — скорее всего, перезагружается после обновления.",
+        Step::LinuxStillRunning => "Обновление ещё идёт; состояние обновится при следующем чтении станции.",
+        Step::LinuxAutoSet => "Ночная установка сохранена на сервере.",
         Step::FirewallWillClose => {
             return Some(format!("Межсетевой экран закроет эти порты, которые сейчас используются: {detail}."));
         }
@@ -462,6 +470,13 @@ fn error_text(e: &anyhow::Error) -> String {
             StationError::HostKeyUnconfirmed => "Ключ сервера не подтверждён; на сервер ничего не отправлено.".into(),
             StationError::NoAptGet => "Система этого сервера не поддерживается: нужен Debian или Ubuntu. Ничего не изменено.".into(),
             StationError::SshdNoInclude => "Настройки SSH на этом сервере устроены необычно, поэтому установка не может безопасно их изменить. Ничего не изменено.".into(),
+            StationError::LinuxStale => "Сведения о пакетах сервера устарели: прочитайте состояние станции заново и повторите.".into(),
+            StationError::LinuxBusy => "Сервер сейчас занят: идёт обновление или проверка пакетов. Попробуйте через несколько минут.".into(),
+            StationError::LinuxNothing => "Устанавливать нечего.".into(),
+            StationError::LinuxNotOwner => "Пакеты этого сервера обновляет ядро MoonBot, а не станция.".into(),
+            StationError::LinuxFailed => "Обновление Linux не удалось.".into(),
+            StationError::InstallUnfinished => "Установка станции на этом сервере не закончена. Установите станцию заново: установка поставит службу и отправит ядра.".into(),
+            StationError::StationRemoved => "Станция была удалена с этого сервера, здесь или в MoonTerminal. Ключи ядер сюда не возвращаются, сервер не тронут. Поставить станцию снова можно только новой установкой.".into(),
         };
     }
     if let Some(error) = e.downcast_ref::<OpenError>() {

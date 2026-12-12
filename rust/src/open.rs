@@ -112,7 +112,7 @@ pub(crate) fn init_process(data_dir: &str) -> ApiResult<()> {
     if let Some(error) = diag_error {
         log::warn!("{error}");
     }
-    log::info!("moonmobile {} on moon-core v0.70.2", env!("CARGO_PKG_VERSION"));
+    log::info!("moonmobile {} on moon-core v0.70.4", env!("CARGO_PKG_VERSION"));
     Ok(())
 }
 

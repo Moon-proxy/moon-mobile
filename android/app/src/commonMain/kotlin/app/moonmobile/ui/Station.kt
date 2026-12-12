@@ -29,10 +29,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.moonmobile.core.AppState
 import app.moonmobile.core.Reply
@@ -154,34 +156,30 @@ internal fun StationConnect(state: AppState, onConnect: () -> Unit) {
             }
         } else {
             Hint("Станция ${address.text}")
-            Button(
-                onClick = {
-                    onConnect()
-                    Session.autoConnect = true
-                    Session.connectStation(context)
-                },
-                enabled = !job.running,
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Подключиться через станцию") }
+            Action("Подключиться через станцию", Act.Main, enabled = !job.running) {
+                onConnect()
+                Session.autoConnect = true
+                Session.connectStation(context)
+            }
             val code = state.stationCode
             if (code == "no_gateway" || code == "gateway_down" || code == "gateway_old") {
-                OutlinedButton(
-                    onClick = {
-                        scope.launch {
-                            if (installGateway(context, job, address)) {
-                                onConnect()
-                                Session.autoConnect = true
-                                Session.connectStation(context)
-                            }
-                        }
-                    },
+                Action(
+                    if (code == "no_gateway") "Установить шлюз на станцию" else "Обновить шлюз на станции",
                     enabled = !job.running,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(if (code == "no_gateway") "Установить шлюз на станцию" else "Обновить шлюз на станции") }
+                ) {
+                    scope.launch {
+                        if (installGateway(context, job, address)) {
+                            onConnect()
+                            Session.autoConnect = true
+                            Session.connectStation(context)
+                        }
+                    }
+                }
                 GatewayHint()
             }
-            TextButton(onClick = { StationClient.save(context, null); saved = null }, enabled = !job.running) {
-                Text("Забыть эту станцию")
+            Action("Забыть эту станцию", Act.Quiet, enabled = !job.running) {
+                StationClient.save(context, null)
+                saved = null
             }
         }
         keyError?.let { Problem(it) }
@@ -257,12 +255,7 @@ private fun TerminalImport(job: StationJob, onAdopted: (Address) -> Unit) {
             "из папки MoonTerminal на компьютере (подпапка remote) — в нём только адрес станции и отпечаток " +
             "её ключа, паролей и ключей там нет. Или впишите адрес станции.",
     )
-    // No trailing dots here: next to a file name they read as a name cut short.
-    OutlinedButton(
-        onClick = { pickHosts.launch(arrayOf("*/*")) },
-        enabled = !job.running,
-        modifier = Modifier.fillMaxWidth(),
-    ) { Text("Выбрать файл hosts.toml") }
+    Action("Выбрать файл hosts.toml", enabled = !job.running) { pickHosts.launch(arrayOf("*/*")) }
     OutlinedTextField(
         value = addressText,
         onValueChange = {
@@ -277,15 +270,12 @@ private fun TerminalImport(job: StationJob, onAdopted: (Address) -> Unit) {
     )
     val address = StationClient.parseAddress(addressText) ?: return
     if (fingerprint.isEmpty()) {
-        Button(
-            onClick = {
-                scope.launch {
-                    follow(job) { StationClient.start("station_probe", address) }
-                        ?.optString("fingerprint")?.takeIf { it.isNotEmpty() }?.let { fingerprint = it }
-                }
-            },
-            enabled = !job.running,
-        ) { Text("Проверить сервер") }
+        Action("Проверить сервер", Act.Main, enabled = !job.running) {
+            scope.launch {
+                follow(job) { StationClient.start("station_probe", address) }
+                    ?.optString("fingerprint")?.takeIf { it.isNotEmpty() }?.let { fingerprint = it }
+            }
+        }
         return
     }
     Text("Отпечаток ключа сервера:", style = MaterialTheme.typography.bodyMedium)
@@ -310,27 +300,18 @@ private fun TerminalImport(job: StationJob, onAdopted: (Address) -> Unit) {
             "или в SSH-терминале под администратором $admin. Пароли при этом не меняются.",
     )
     Text(command, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-    // One under the other, each as wide as the card: side by side the longer label broke in two
-    // lines at a large font and the pair looked lopsided.
-    OutlinedButton(
-        onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(command)) },
-        modifier = Modifier.fillMaxWidth(),
-    ) { Text("Скопировать команду", textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
-    Button(
-        onClick = {
-            scope.launch {
-                val done = follow(job, "Станция перенесена в приложение.") {
-                    StationClient.start("station_adopt", address) {
-                        put("fingerprint", fingerprint)
-                        put("admin", admin)
-                    }
+    Action("Скопировать команду") { clipboard.setText(androidx.compose.ui.text.AnnotatedString(command)) }
+    Action("Проверить и перенести", Act.Main, enabled = !job.running) {
+        scope.launch {
+            val done = follow(job, "Станция перенесена в приложение.") {
+                StationClient.start("station_adopt", address) {
+                    put("fingerprint", fingerprint)
+                    put("admin", admin)
                 }
-                if (done != null) onAdopted(address)
             }
-        },
-        enabled = !job.running,
-        modifier = Modifier.fillMaxWidth(),
-    ) { Text("Проверить и перенести", textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
+            if (done != null) onAdopted(address)
+        }
+    }
 }
 
 @Composable
@@ -413,17 +394,8 @@ private fun InstallWizard(snapshot: Snapshot, job: StationJob, onInstalled: (Add
         reset()
     }
     if (byKey) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(onClick = { pickKey.launch(arrayOf("*/*")) }, enabled = !job.running) {
-                Text("Файл ключа…")
-            }
-            Spacer(Modifier.width(8.dp))
-            Text(
-                keyName.ifEmpty { "не выбран" },
-                style = MaterialTheme.typography.labelMedium,
-                color = Palette.textDim,
-            )
-        }
+        Action("Выбрать файл ключа", enabled = !job.running) { pickKey.launch(arrayOf("*/*")) }
+        Hint(if (keyName.isEmpty()) "Файл ключа не выбран." else "Файл ключа: $keyName")
         Secret("Пароль ключа (если ключ зашифрован)", passphrase, !job.running) { passphrase = it }
     }
     Secret(
@@ -445,16 +417,13 @@ private fun InstallWizard(snapshot: Snapshot, job: StationJob, onInstalled: (Add
         (if (byKey) keyText.isNotBlank() else password.isNotEmpty())
     val seen = probed
     if (seen == null) {
-        Button(
-            onClick = {
-                val target = address ?: return@Button
-                scope.launch {
-                    val result = follow(job) { StationClient.start("station_probe", target) }
-                    result?.optString("fingerprint")?.takeIf { it.isNotEmpty() }?.let { probed = target to it }
-                }
-            },
-            enabled = ready && !job.running,
-        ) { Text("Проверить сервер") }
+        Action("Проверить сервер", Act.Main, enabled = ready && !job.running) {
+            val target = address ?: return@Action
+            scope.launch {
+                val result = follow(job) { StationClient.start("station_probe", target) }
+                result?.optString("fingerprint")?.takeIf { it.isNotEmpty() }?.let { probed = target to it }
+            }
+        }
         return
     }
 
@@ -462,23 +431,18 @@ private fun InstallWizard(snapshot: Snapshot, job: StationJob, onInstalled: (Add
     Text(seen.second, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
     if (!confirmed) {
         Hint("Если можете, сверьте его с консолью провайдера. Подтвердите — и приложение войдёт на сервер и проверит его, ничего не меняя.")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                onClick = {
-                    confirmed = true
-                    scope.launch {
-                        check = follow(job) {
-                            StationClient.start("station_check", seen.first) {
-                                put("login", login())
-                                put("fingerprint", seen.second)
-                            }
-                        }
+        Action("Отпечаток верный", Act.Main, enabled = !job.running) {
+            confirmed = true
+            scope.launch {
+                check = follow(job) {
+                    StationClient.start("station_check", seen.first) {
+                        put("login", login())
+                        put("fingerprint", seen.second)
                     }
-                },
-                enabled = !job.running,
-            ) { Text("Отпечаток верный") }
-            TextButton(onClick = reset, enabled = !job.running) { Text("Отмена") }
+                }
+            }
         }
+        Action("Отмена", Act.Quiet, enabled = !job.running, onClick = reset)
         return
     }
 
@@ -506,26 +470,23 @@ private fun InstallWizard(snapshot: Snapshot, job: StationJob, onInstalled: (Add
         }
     }
     Tick("Понимаю: сервер будет закрыт так, как написано выше", understood, enabled = !job.running) { understood = it }
-    Button(
-        onClick = {
-            scope.launch {
-                val result = follow(job, done = "Станция установлена.") {
-                    StationClient.start("station_install", seen.first) {
-                        put("login", login())
-                        put("fingerprint", seen.second)
-                        put("cores", JSONArray().also { list -> snapshot.cores.filter { it.id in picked }.forEach { list.put(it.id) } })
-                    }
-                }
-                if (result != null) {
-                    password = ""
-                    passphrase = ""
-                    keyText = ""
-                    onInstalled(seen.first)
+    Action("Установить станцию", Act.Main, enabled = understood && picked.isNotEmpty() && !job.running) {
+        scope.launch {
+            val result = follow(job, done = "Станция установлена.") {
+                StationClient.start("station_install", seen.first) {
+                    put("login", login())
+                    put("fingerprint", seen.second)
+                    put("cores", JSONArray().also { list -> snapshot.cores.filter { it.id in picked }.forEach { list.put(it.id) } })
                 }
             }
-        },
-        enabled = understood && picked.isNotEmpty() && !job.running,
-    ) { Text("Установить станцию") }
+            if (result != null) {
+                password = ""
+                passphrase = ""
+                keyText = ""
+                onInstalled(seen.first)
+            }
+        }
+    }
 }
 
 @Composable
@@ -592,29 +553,23 @@ private fun StationView(address: Address, snapshot: Snapshot, viaStation: Boolea
     if (viaStation) {
         Hint("Сейчас приложение подключено через станцию: ключей ядер на телефоне нет.")
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(
-            onClick = { scope.launch { installGateway(context, job, address) } },
-            enabled = !job.running,
-        ) { Text("Установить / обновить шлюз") }
-        if (!viaStation) {
-            TextButton(
-                onClick = {
-                    Session.setStationPreferred(context, true)
-                    Session.reconnect(context)
-                },
-                enabled = !job.running,
-            ) { Text("Подключаться через станцию") }
+    Action("Установить / обновить шлюз", enabled = !job.running) {
+        scope.launch { installGateway(context, job, address) }
+    }
+    if (!viaStation) {
+        Action("Подключаться через станцию", enabled = !job.running) {
+            Session.setStationPreferred(context, true)
+            Session.reconnect(context)
         }
     }
-    TextButton(onClick = { confirm = "gateway_off" }, enabled = !job.running) { Text("Удалить шлюз со станции…") }
+    Action("Удалить шлюз со станции", Act.Quiet, enabled = !job.running) { confirm = "gateway_off" }
 
     // Cores.
     SubTitle("Ядра")
     if (viaStation) {
         Hint("Отправить ядра на станцию можно при подключении напрямую: только тогда ключи есть на телефоне.")
     } else if (!sending) {
-        OutlinedButton(onClick = { sending = true }, enabled = !job.running) { Text("Отправить ядра на станцию…") }
+        Action("Отправить ядра на станцию", enabled = !job.running) { sending = true }
     } else {
         var picked by remember(snapshot.cores) { mutableStateOf(snapshot.cores.filter { it.enabled }.map { it.id }.toSet()) }
         for (core in snapshot.cores) {
@@ -622,18 +577,13 @@ private fun StationView(address: Address, snapshot: Snapshot, viaStation: Boolea
                 picked = if (on) picked + core.id else picked - core.id
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                onClick = {
-                    sending = false
-                    step("station_cores", "Ядра отправлены на станцию.") {
-                        put("cores", JSONArray().also { list -> snapshot.cores.filter { it.id in picked }.forEach { list.put(it.id) } })
-                    }
-                },
-                enabled = picked.isNotEmpty() && !job.running,
-            ) { Text("Отправить") }
-            TextButton(onClick = { sending = false }) { Text("Отмена") }
+        Action("Отправить выбранные ядра", Act.Main, enabled = picked.isNotEmpty() && !job.running) {
+            sending = false
+            step("station_cores", "Ядра отправлены на станцию.") {
+                put("cores", JSONArray().also { list -> snapshot.cores.filter { it.id in picked }.forEach { list.put(it.id) } })
+            }
         }
+        Action("Отмена", Act.Quiet) { sending = false }
     }
 
     // The Telegram bot.
@@ -654,18 +604,13 @@ private fun StationView(address: Address, snapshot: Snapshot, viaStation: Boolea
         }
     }
     Secret("Токен бота (от @BotFather)", token, !job.running) { token = it }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(
-            onClick = {
-                val given = token.trim()
-                token = ""
-                step("station_bot", "Токен передан на станцию.") { put("token", given) }
-            },
-            enabled = token.isNotBlank() && !job.running,
-        ) { Text("Передать токен") }
-        TextButton(onClick = { confirm = "bot_off" }, enabled = !job.running && read?.optBoolean("has_token", false) == true) {
-            Text("Снять бота со станции")
-        }
+    Action("Передать токен", Act.Main, enabled = token.isNotBlank() && !job.running) {
+        val given = token.trim()
+        token = ""
+        step("station_bot", "Токен передан на станцию.") { put("token", given) }
+    }
+    Action("Снять бота со станции", Act.Quiet, enabled = !job.running && read?.optBoolean("has_token", false) == true) {
+        confirm = "bot_off"
     }
 
     // The trade tape and updates.
@@ -677,15 +622,12 @@ private fun StationView(address: Address, snapshot: Snapshot, viaStation: Boolea
     }
     val marginS = margin.toIntOrNull()
     val longM = longMin.toIntOrNull()
-    OutlinedButton(
-        onClick = {
-            step("station_tape", "Окно ленты отправлено.") {
-                put("margin_s", marginS ?: 0)
-                put("long_position_min", longM ?: 0)
-            }
-        },
-        enabled = marginS != null && longM != null && !job.running,
-    ) { Text("Сохранить окно ленты") }
+    Action("Сохранить окно ленты", enabled = marginS != null && longM != null && !job.running) {
+        step("station_tape", "Окно ленты отправлено.") {
+            put("margin_s", marginS ?: 0)
+            put("long_position_min", longM ?: 0)
+        }
+    }
     if (read != null && read.has("auto_update") && !read.isNull("auto_update")) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Автообновление службы", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
@@ -699,15 +641,9 @@ private fun StationView(address: Address, snapshot: Snapshot, viaStation: Boolea
 
     // Upkeep.
     SubTitle("Обслуживание")
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { step("station_update", "Запрос обновления выполнен.") {} }, enabled = !job.running) {
-            Text("Обновить службу")
-        }
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = { confirm = "forget" }, enabled = !job.running) { Text("Забыть станцию…") }
-        TextButton(onClick = { confirm = "remove" }, enabled = !job.running) { Text("Удалить с сервера…", color = Palette.red) }
-    }
+    Action("Обновить службу", enabled = !job.running) { step("station_update", "Запрос обновления выполнен.") {} }
+    Action("Забыть станцию", Act.Quiet, enabled = !job.running) { confirm = "forget" }
+    Action("Удалить станцию с сервера", Act.Danger, enabled = !job.running) { confirm = "remove" }
 
     when (confirm) {
         "forget" -> Confirm(
@@ -781,6 +717,34 @@ private fun JobLog(job: StationJob) {
     }
     job.error?.let { Problem(it) }
     job.done?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Palette.green) }
+}
+
+/** How much an action of the station card weighs; one look per weight across the whole card. */
+private enum class Act { Main, Plain, Quiet, Danger }
+
+/**
+ * One action of the station card: as wide as the card, its label centred.
+ *
+ * Every action takes a line of its own. Side by side, the longer label of a pair broke into
+ * several lines at a large font and each pair broke its own way; a line each fits every label
+ * here on one line and keeps the card even. No trailing dots on a label that opens a question:
+ * they read as a label cut short.
+ */
+@Composable
+private fun Action(label: String, kind: Act = Act.Plain, enabled: Boolean = true, onClick: () -> Unit) {
+    val wide = Modifier.fillMaxWidth()
+    when (kind) {
+        Act.Main -> Button(onClick = onClick, modifier = wide, enabled = enabled) {
+            Text(label, textAlign = TextAlign.Center)
+        }
+        Act.Plain -> OutlinedButton(onClick = onClick, modifier = wide, enabled = enabled) {
+            Text(label, textAlign = TextAlign.Center)
+        }
+        Act.Quiet, Act.Danger -> TextButton(onClick = onClick, modifier = wide, enabled = enabled) {
+            // A disabled button dims its own label; red is for one that can be pressed.
+            Text(label, textAlign = TextAlign.Center, color = if (kind == Act.Danger && enabled) Palette.red else Color.Unspecified)
+        }
+    }
 }
 
 @Composable

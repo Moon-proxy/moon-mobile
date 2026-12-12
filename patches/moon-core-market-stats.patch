@@ -1,8 +1,8 @@
 diff --git a/crates/moon-core/src/market/mod.rs b/crates/moon-core/src/market/mod.rs
-index 4857339..e6785c1 100644
+index 09b869b..cce3c29 100644
 --- a/crates/moon-core/src/market/mod.rs
 +++ b/crates/moon-core/src/market/mod.rs
-@@ -29,6 +29,8 @@ use crate::session::CoreId;
+@@ -31,6 +31,8 @@ use crate::session::CoreId;
  
  pub use candles::{CandleViewCfg, ChartCandle};
  pub use screener::{ScreenerRow, SharedScreenerRow};
@@ -12,7 +12,7 @@ index 4857339..e6785c1 100644
      ArbQuote, ArbVenue, CORE_ARCHIVE_RETENTION_MS, CandleReadParams, CatalogLookup,
      ChartHistoryBuffers, ChartHistoryCursor, ChartHistoryRead, CoinTag, DetectSnapshot,
 diff --git a/crates/moon-core/src/market/source/read.rs b/crates/moon-core/src/market/source/read.rs
-index 408c4b1..a7fa051 100644
+index b79a8e4..52f94f6 100644
 --- a/crates/moon-core/src/market/source/read.rs
 +++ b/crates/moon-core/src/market/source/read.rs
 @@ -703,6 +703,32 @@ impl MarketDataSource {
@@ -45,6 +45,6 @@ index 408c4b1..a7fa051 100644
 +            .collect()
 +    }
 +
-     /// Connection proof accepted by the owning feed after its lifecycle validation.
-     pub(crate) fn core_automation_origin(
-         &self,
+     /// The newest live-trade stamp across every market of `core`'s own client.
+     ///
+     /// MoonProto stamps a market (`MarketTradeState::last_got_all_trades_ms` for futures,
