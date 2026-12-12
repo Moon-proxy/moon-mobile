@@ -314,21 +314,32 @@ actual fun canAskBiometrics(): Boolean = LocalContext.current.findActivity() is 
 
 actual fun askBiometrics(context: PlatformContext, onOk: () -> Unit) {
     val activity = context.findActivity() as? FragmentActivity ?: return
-    val settings = AppLock.settings.value
+    // The prompt takes whichever reliable biometric the phone has, so it is shown only when all
+    // it may take is switched on: asked again here, at the moment of showing it.
+    val opens = AppLock.opensWith(context)
+    if (!opens.any) return
     // Only Class 3 biometrics: a face seen by the plain front camera (Class 2) can be fooled by a
     // photo, so Android is not allowed to offer it.
-    if (!settings.finger && !settings.face) return
     val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG
     val prompt = BiometricPrompt(
         activity,
         ContextCompat.getMainExecutor(activity),
         object : BiometricPrompt.AuthenticationCallback() {
-            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = onOk()
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                // A prompt left open while the settings changed opens nothing.
+                if (AppLock.opensWith(context).any) onOk()
+            }
         },
     )
     val info = BiometricPrompt.PromptInfo.Builder()
         .setTitle("Вход в MoonMobile")
-        .setSubtitle("Отпечаток или лицо")
+        .setSubtitle(
+            when {
+                opens.finger && opens.face -> "Отпечаток или лицо"
+                opens.face -> "Распознавание лица"
+                else -> "Отпечаток пальца"
+            },
+        )
         .setNegativeButtonText("Пароль")
         .setAllowedAuthenticators(authenticators)
         .build()

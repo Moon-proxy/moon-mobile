@@ -254,11 +254,14 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
         SettingsGroup.THEME to "${theme.title} · масштаб ${percent(uiScale ?: autoScale)}",
         SettingsGroup.SECURITY to when {
             !lock.passwordSet -> "пароль на вход не задан"
-            else -> listOfNotNull(
-                "пароль",
-                "отпечаток".takeIf { lock.finger },
-                "лицо".takeIf { lock.face && AppLock.available(context, strong = true) },
-            ).joinToString(" + ") + " · блок через " + when (lock.afterSec) {
+            // What really opens the app, not what is ticked: see `AppLock.opensWith`.
+            else -> AppLock.opensWith(lock, AppLock.kinds(context)).let { opens ->
+                listOfNotNull(
+                    "пароль",
+                    "отпечаток".takeIf { opens.finger },
+                    "лицо".takeIf { opens.face },
+                )
+            }.joinToString(" + ") + " · блок через " + when (lock.afterSec) {
                 10 -> "10 с"
                 60 -> "1 мин"
                 300 -> "5 мин"
@@ -795,31 +798,37 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                         if (lock.passwordSet) {
                             body { TextButton(onClick = { lockDialog = "remove" }) { Text("Убрать пароль", color = Palette.red) } }
                         }
+                        // The phone's prompt takes a fingerprint, a face, or either, and chooses
+                        // itself. A box is offered only for what the prompt takes here, and where
+                        // it takes either the two go together: one alone could not be kept to.
+                        val kinds = AppLock.kinds(context)
+                        val opens = AppLock.opensWith(lock, kinds)
+                        val together = kinds.finger && kinds.face
                         body {
-                            val can = AppLock.available(context, strong = true)
                             Check(
                                 "Вход по отпечатку пальца",
-                                lock.finger,
+                                opens.finger,
                                 hint = when {
                                     !lock.passwordSet -> "Сначала задайте пароль на вход: без него отпечаток не включить."
-                                    !can -> "На телефоне нет отпечатка: добавьте его в настройках Android."
+                                    !kinds.finger -> "На телефоне нет сохранённого отпечатка: добавьте его в настройках Android."
+                                    together -> "Вместо пароля; пароль остаётся запасным способом. На этом телефоне Android сам выбирает между отпечатком и лицом, поэтому они включаются и выключаются вместе."
                                     else -> "Вместо пароля; пароль остаётся запасным способом."
                                 },
-                                enabled = lock.passwordSet && can,
-                            ) { AppLock.setBiometrics(context, it, lock.face) }
+                                enabled = lock.passwordSet && kinds.finger,
+                            ) { on -> AppLock.setBiometrics(context, on, if (together) on else lock.face && kinds.face) }
                         }
                         body {
-                            val can = AppLock.available(context, strong = true)
                             Check(
                                 "Вход по лицу",
-                                lock.face && can,
+                                opens.face,
                                 hint = when {
                                     !lock.passwordSet -> "Сначала задайте пароль на вход: без него лицо не включить."
-                                    !can -> "На телефоне нет надёжного распознавания: лицо через обычную камеру можно обмануть фотографией, поэтому оно не подходит."
-                                    else -> "Только надёжное распознавание (3D-датчик). Если лицо на телефоне — через обычную камеру, Android его не предложит, останется отпечаток."
+                                    !kinds.face -> "На этом телефоне недоступно. Android даёт приложениям только надёжное распознавание лица (3D-датчик): лицо через обычную камеру можно обмануть фотографией."
+                                    together -> "Включается и выключается вместе с отпечатком. Лицо Android предложит, только если распознавание надёжное (3D-датчик)."
+                                    else -> "Вместо пароля; пароль остаётся запасным способом."
                                 },
-                                enabled = lock.passwordSet && can,
-                            ) { AppLock.setBiometrics(context, lock.finger, it) }
+                                enabled = lock.passwordSet && kinds.face,
+                            ) { on -> AppLock.setBiometrics(context, if (together) on else lock.finger && kinds.finger, on) }
                         }
                         if (lock.passwordSet) {
                             body {

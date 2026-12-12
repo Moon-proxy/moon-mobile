@@ -43,4 +43,10 @@ actual object Crypto {
     actual fun elapsedMs(): Long = (NSProcessInfo.processInfo.systemUptime * 1000.0).toLong()
 
     actual fun biometricsAvailable(context: PlatformContext, strong: Boolean): Boolean = Ios.host.biometricsAvailable()
+
+    /** An iPhone has Touch ID or Face ID, and iOS asks for the one it has: both, as one. */
+    actual fun biometricKinds(context: PlatformContext): BioKinds {
+        val has = Ios.host.biometricsAvailable()
+        return BioKinds(finger = has, face = has)
+    }
 }

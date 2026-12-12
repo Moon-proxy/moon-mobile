@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import app.moonmobile.core.AppLock
 import app.moonmobile.core.Native
 import app.moonmobile.platform.Ios
 import app.moonmobile.platform.IosContext
@@ -267,7 +268,9 @@ actual fun UpdateDialog(onClose: () -> Unit) {
 actual fun canAskBiometrics(): Boolean = Ios.host.biometricsAvailable()
 
 actual fun askBiometrics(context: PlatformContext, onOk: () -> Unit) {
-    Ios.host.askBiometrics("Вход в MoonMobile") { ok -> if (ok) onOk() }
+    // Asked only while the settings let it open the app, and checked again when it answers.
+    if (!AppLock.opensWith(context).any) return
+    Ios.host.askBiometrics("Вход в MoonMobile") { ok -> if (ok && AppLock.opensWith(context).any) onOk() }
 }
 
 actual fun closeScreen(context: PlatformContext) {}
