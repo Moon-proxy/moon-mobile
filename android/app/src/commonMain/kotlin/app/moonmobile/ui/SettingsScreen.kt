@@ -1465,8 +1465,7 @@ private fun CoreRow(
             Text(
                 buildString {
                     append(core.exchange.ifEmpty { "биржа не известна" })
-                    if (core.group.isNotEmpty()) append(" · группа ${core.group}")
-                    if (core.enabled && !core.active) append(" · группа выключена в терминале")
+                    if (core.enabled && !core.active) append(" · выключено в настройках терминала")
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = Palette.textDim,
