@@ -20,6 +20,14 @@ data class Balance(
     val available: Double = 0.0,
     /** Each coin's free balance, on a coin-margined (quarterly) account. */
     val coins: Map<String, Double> = emptyMap(),
+    /**
+     * What a spot core's coins are worth beside [total], in USDT: [total] is the core's own figure
+     * and counts its account currency alone, so a coin bought and waiting to be sold is not in it.
+     * Null when the core holds no coins.
+     */
+    val inCoins: Double? = null,
+    /** How many of those coins have no price and so are not in [inCoins]. */
+    val coinsUnpriced: Int = 0,
 )
 
 /** How a core's machine and connections are doing, as the core reports it. */
@@ -84,6 +92,16 @@ data class Core(
      * percent done; `null` when nothing is being caught up.
      */
     val reportSync: Pair<Long, Int?>? = null,
+    /**
+     * A restart of the core's process asked from the app: `cancelling` (strategies stopped,
+     * unfilled entries leaving), `restarting` (the core is away), `starting` (back, strategies
+     * being started); empty when none is under way.
+     */
+    val reboot: String = "",
+    /** The core can be asked to restart now: connected, MoonBot 7.73 N10 or later, not restarting. */
+    val rebootOffered: Boolean = false,
+    /** What the last restart came to, for a few minutes after it. */
+    val rebootNote: String = "",
 )
 
 data class Order(
@@ -278,11 +296,24 @@ fun parseReply(text: String): Reply {
 fun errorReply(code: String, message: String): Reply =
     Reply(false, code, message, JSONObject())
 
-fun parseSnapshot(json: JSONObject): Snapshot = Snapshot(
+/**
+ * The snapshot as the screens use it.
+ *
+ * Through the station a core's ping is measured from the station, often a millisecond away from
+ * the core. `link_ms`, which the bridge puts into such a snapshot, is the phone's ping to the
+ * station: it is added to every core's ping, so the figure is the whole road from the phone to
+ * the core, as it is when connected directly.
+ */
+fun parseSnapshot(json: JSONObject): Snapshot {
+    val linkMs = if (json.has("link_ms") && !json.isNull("link_ms")) json.optInt("link_ms", 0) else 0
+    return parseSnapshot(json, linkMs)
+}
+
+private fun parseSnapshot(json: JSONObject, linkMs: Int): Snapshot = Snapshot(
     rev = json.optLong("rev", 0L),
     marketData = json.optString("market_data", "none"),
     total = parseTotal(json.optJSONObject("total")),
-    cores = json.optJSONArray("cores").mapObjects(::parseCore),
+    cores = json.optJSONArray("cores").mapObjects { parseCore(it, linkMs) },
     orders = json.optJSONArray("orders").mapObjects(::parseOrder),
     detects = json.optJSONArray("detects").mapObjects(::parseDetect),
     cards = json.optJSONArray("cards").mapObjects(::parseCard),
@@ -382,7 +413,7 @@ fun parseStrategyDetails(o: JSONObject): StrategyDetails = StrategyDetails(
     },
 )
 
-private fun parseCore(o: JSONObject): Core {
+private fun parseCore(o: JSONObject, linkMs: Int): Core {
     val run = o.optJSONObject("run") ?: JSONObject()
     val balance = o.optJSONObject("balance")
     val health = o.optJSONObject("health") ?: JSONObject()
@@ -422,10 +453,12 @@ private fun parseCore(o: JSONObject): Core {
                     (0 until list.length()).mapNotNull { i -> list.optJSONObject(i) }
                         .associate { c -> c.optString("coin") to c.optDouble("free", 0.0) }
                 }.orEmpty(),
+                inCoins = it.optJSONObject("in_coins")?.optDouble("usdt", 0.0),
+                coinsUnpriced = it.optJSONObject("in_coins")?.optInt("unpriced", 0) ?: 0,
             )
         },
         health = Health(
-            pingMs = health.intOrNull("ping_ms"),
+            pingMs = health.intOrNull("ping_ms")?.plus(linkMs),
             exchangeMs = health.intOrNull("exchange_ms"),
             cpuPct = health.intOrNull("cpu_pct"),
             memMb = health.intOrNull("mem_mb"),
@@ -436,6 +469,9 @@ private fun parseCore(o: JSONObject): Core {
         reportSync = o.optJSONObject("report_sync")?.let { r ->
             r.optLong("rows") to (if (r.isNull("percent")) null else r.optInt("percent"))
         },
+        reboot = o.optString("reboot"),
+        rebootOffered = o.optBoolean("reboot_offered", false),
+        rebootNote = if (o.isNull("reboot_note")) "" else o.optString("reboot_note"),
     )
 }
 

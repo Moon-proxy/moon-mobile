@@ -348,6 +348,11 @@ pub enum Call {
     /// Moonbot's own "Start / Restart": start the market runtime if it is down, leave passive
     /// mode, start the ticked strategies. It does not restart the core's process.
     Restart { core: u64 },
+    /// Restart the core's process, its trading put away first and brought back after: stop the
+    /// strategies, cancel the unfilled entries (positions and exits stay), restart, and start the
+    /// strategies again if they ran. The steps follow over the next passes; the core's row in the
+    /// snapshot tells where they stand (`reboot`) and what they came to (`reboot_note`).
+    CoreReboot { core: u64 },
     /// One strategy laid out by its schema, for the editor.
     StrategyGet { core: u64, id: Uid },
     /// Change fields of one strategy. `changes` maps field names to their new text; every value

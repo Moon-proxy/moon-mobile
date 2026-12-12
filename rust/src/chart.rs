@@ -96,7 +96,8 @@ impl OrderLine {
 
     /// Put the line at `price` while it is dragged, its caption reckoned for the new price as
     /// the order will have it: an exit gives its distance from the entry and what it sells for
-    /// and nothing more, a stop its distance and price, an entry what it buys for and where.
+    /// and nothing more, a stop its distance and price, an entry what it buys for and its
+    /// number, as it reads at rest. The price itself is on the scale beside the finger.
     pub fn moved_to(&mut self, price: f64, tick: Option<f64>) {
         self.price = price;
         let amount = self.usd_per_price.map(|per| format!("${}", compact_amount(per * price)));
@@ -106,7 +107,8 @@ impl OrderLine {
         });
         let at = price_text(price, tick, None);
         let parts: Vec<String> = match self.role {
-            LineRole::Entry | LineRole::Filled => [amount, Some(at)].into_iter().flatten().collect(),
+            // The amount alone; the price only where the order's size is not known.
+            LineRole::Entry | LineRole::Filled => vec![amount.unwrap_or(at)],
             // A take carries only what it gains and what it sells for: the price and the
             // order's number would only crowd the finger's way.
             LineRole::Exit => [pct.map(|p| format!("{p:+.2}%")), amount].into_iter().flatten().collect(),
@@ -2457,6 +2459,23 @@ mod tests {
         assert_eq!(span.0, 100.0);
         assert!((span.1 - 101.4).abs() < 1e-9);
         assert!(visible_span(&ticks, &[], &[], 30, 100).is_none());
+    }
+
+    #[test]
+    fn a_dragged_entry_keeps_its_amount_and_number_alone() {
+        let mut line = OrderLine {
+            price: 0.0690,
+            role: LineRole::Entry,
+            usd_per_price: Some(143_500.0),
+            tag: " [2]".into(),
+            ..OrderLine::default()
+        };
+        line.moved_to(0.0669, Some(0.0001));
+        assert_eq!(line.label, "$9.6K [2]");
+        // The size unknown: the price stands in, so the caption is never empty.
+        line.usd_per_price = None;
+        line.moved_to(0.0669, Some(0.0001));
+        assert_eq!(line.label, "0.0669 [2]");
     }
 
     #[test]

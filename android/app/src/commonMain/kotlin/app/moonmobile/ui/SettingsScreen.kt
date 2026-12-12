@@ -223,14 +223,26 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
     }
     // What each folded group says about itself, and which ones want a look.
     val allCores = snapshot?.cores.orEmpty()
+    // How the app reaches its cores, said first on the cards that are seen without opening
+    // anything: the two ways look the same everywhere else.
+    val road = when {
+        appState.demo -> "демо"
+        appState.viaStation -> "через станцию"
+        else -> "напрямую"
+    }
     val summaries = mapOf(
         SettingsGroup.CORES to when {
-            allCores.isEmpty() -> "ядра ещё не подключены"
-            else -> "${allCores.size} ${plural(allCores.size, "ядро", "ядра", "ядер")} · на связи " +
+            allCores.isEmpty() -> "$road · ядра ещё не подключены"
+            else -> "$road · ${allCores.size} ${plural(allCores.size, "ядро", "ядра", "ядер")} · на связи " +
                 allCores.count { it.status == "ready" }
         },
         SettingsGroup.WIDGET to "сутки с ${clockText(WidgetFeed.dayEndMinutes(context))}",
-        SettingsGroup.STATION to (StationClient.saved(context)?.let { "на сервере ${it.text}" } ?: "не установлена"),
+        SettingsGroup.STATION to (
+            StationClient.saved(context)?.let {
+                "на сервере ${it.text} · " +
+                    if (appState.viaStation) "приложение подключено через неё" else "приложение подключено напрямую"
+            } ?: "не установлена"
+        ),
         SettingsGroup.CHART to (
             listOf(
                 "марк-прайс" to chartPrefs.markLine,
@@ -254,11 +266,14 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
         SettingsGroup.THEME to "${theme.title} · масштаб ${percent(uiScale ?: autoScale)}",
         SettingsGroup.SECURITY to when {
             !lock.passwordSet -> "пароль на вход не задан"
-            else -> listOfNotNull(
-                "пароль",
-                "отпечаток".takeIf { lock.finger },
-                "лицо".takeIf { lock.face && AppLock.available(context, strong = true) },
-            ).joinToString(" + ") + " · блок через " + when (lock.afterSec) {
+            // What really opens the app, not what is ticked: see `AppLock.opensWith`.
+            else -> AppLock.opensWith(lock, AppLock.kinds(context)).let { opens ->
+                listOfNotNull(
+                    "пароль",
+                    "отпечаток".takeIf { opens.finger },
+                    "лицо".takeIf { opens.face },
+                )
+            }.joinToString(" + ") + " · блок через " + when (lock.afterSec) {
                 10 -> "10 с"
                 60 -> "1 мин"
                 300 -> "5 мин"
@@ -313,6 +328,15 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                 when (group) {
                     SettingsGroup.CORES -> {
                         val station = StationClient.saved(context)
+                        body {
+                            RoadMark(
+                                when {
+                                    appState.demo -> "Сейчас: демо-режим, без ядер"
+                                    appState.viaStation -> "Сейчас: через станцию ${station?.text.orEmpty()}".trim()
+                                    else -> "Сейчас: напрямую к ядрам"
+                                },
+                            )
+                        }
                         if (appState.viaStation) {
                             body {
                                 Note(
@@ -406,7 +430,10 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                             }
                             body {
                                 Note(
-                                    "Переключатель — подключается ли приложение к ядру, срабатывает сразу; выключенное " +
+                                    "Круглая стрелка — перезагрузить ядро: стратегии останавливаются, " +
+                                        "неисполненные входы снимаются, ядро перезапускается и стратегии " +
+                                        "запускаются снова. Переключатель — подключается ли приложение к ядру, " +
+                                        "срабатывает сразу; выключенное " +
                                         "ядро остаётся в списке. Квадрат — цвет ядра. ✕ — удалить ядро" +
                                         if (appState.viaStation) " со станции." else " из приложения.",
                                 )
@@ -795,31 +822,37 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                         if (lock.passwordSet) {
                             body { TextButton(onClick = { lockDialog = "remove" }) { Text("Убрать пароль", color = Palette.red) } }
                         }
+                        // The phone's prompt takes a fingerprint, a face, or either, and chooses
+                        // itself. A box is offered only for what the prompt takes here, and where
+                        // it takes either the two go together: one alone could not be kept to.
+                        val kinds = AppLock.kinds(context)
+                        val opens = AppLock.opensWith(lock, kinds)
+                        val together = kinds.finger && kinds.face
                         body {
-                            val can = AppLock.available(context, strong = true)
                             Check(
                                 "Вход по отпечатку пальца",
-                                lock.finger,
+                                opens.finger,
                                 hint = when {
                                     !lock.passwordSet -> "Сначала задайте пароль на вход: без него отпечаток не включить."
-                                    !can -> "На телефоне нет отпечатка: добавьте его в настройках Android."
+                                    !kinds.finger -> "На телефоне нет сохранённого отпечатка: добавьте его в настройках Android."
+                                    together -> "Вместо пароля; пароль остаётся запасным способом. На этом телефоне Android сам выбирает между отпечатком и лицом, поэтому они включаются и выключаются вместе."
                                     else -> "Вместо пароля; пароль остаётся запасным способом."
                                 },
-                                enabled = lock.passwordSet && can,
-                            ) { AppLock.setBiometrics(context, it, lock.face) }
+                                enabled = lock.passwordSet && kinds.finger,
+                            ) { on -> AppLock.setBiometrics(context, on, if (together) on else lock.face && kinds.face) }
                         }
                         body {
-                            val can = AppLock.available(context, strong = true)
                             Check(
                                 "Вход по лицу",
-                                lock.face && can,
+                                opens.face,
                                 hint = when {
                                     !lock.passwordSet -> "Сначала задайте пароль на вход: без него лицо не включить."
-                                    !can -> "На телефоне нет надёжного распознавания: лицо через обычную камеру можно обмануть фотографией, поэтому оно не подходит."
-                                    else -> "Только надёжное распознавание (3D-датчик). Если лицо на телефоне — через обычную камеру, Android его не предложит, останется отпечаток."
+                                    !kinds.face -> "На этом телефоне недоступно. Android даёт приложениям только надёжное распознавание лица (3D-датчик): лицо через обычную камеру можно обмануть фотографией."
+                                    together -> "Включается и выключается вместе с отпечатком. Лицо Android предложит, только если распознавание надёжное (3D-датчик)."
+                                    else -> "Вместо пароля; пароль остаётся запасным способом."
                                 },
-                                enabled = lock.passwordSet && can,
-                            ) { AppLock.setBiometrics(context, lock.finger, it) }
+                                enabled = lock.passwordSet && kinds.face,
+                            ) { on -> AppLock.setBiometrics(context, if (together) on else lock.finger && kinds.finger, on) }
                         }
                         if (lock.passwordSet) {
                             body {
@@ -1050,10 +1083,12 @@ private fun GroupHeader(
                     .background(Palette.red),
             )
         }
+        // The card's own arrow: a size up and in the accent colour, like every arrow that folds.
         Text(
             "›",
-            fontSize = 24.sp,
-            color = Palette.textDim,
+            fontSize = 30.sp,
+            lineHeight = 30.sp,
+            color = Palette.accent,
             modifier = Modifier
                 .padding(start = 10.dp)
                 .rotate(turn),
@@ -1280,7 +1315,7 @@ private fun FoldHeading(text: String, count: Int, open: Boolean, onToggle: () ->
             Text("$count", style = MaterialTheme.typography.labelLarge, color = Palette.textDim)
             Spacer(Modifier.width(6.dp))
         }
-        Text(if (open) "▾" else "▸", style = MaterialTheme.typography.titleMedium, color = Palette.textDim)
+        FoldArrow(open)
     }
 }
 
@@ -1396,7 +1431,7 @@ private val coreColors = listOf(
     "#8f6ae5", "#d95fc0", "#c8c8c8", "#8a8f99",
 )
 
-/** One core: its colour, which a tap changes, its switch, and its removal. */
+/** One core: its colour, which a tap changes, its restart, its switch, and its removal. */
 @Composable
 private fun CoreRow(
     core: Core,
@@ -1405,6 +1440,7 @@ private fun CoreRow(
     onChange: (AppPrefs.CoreOverride) -> Unit,
 ) {
     var picking by remember { mutableStateOf(false) }
+    var rebooting by remember { mutableStateOf(false) }
     val color = override?.color ?: core.color
     val on = override?.active ?: core.enabled
     Row(
@@ -1429,14 +1465,38 @@ private fun CoreRow(
             Text(
                 buildString {
                     append(core.exchange.ifEmpty { "биржа не известна" })
-                    if (core.group.isNotEmpty()) append(" · группа ${core.group}")
-                    if (core.enabled && !core.active) append(" · группа выключена в терминале")
+                    if (core.enabled && !core.active) append(" · выключено в настройках терминала")
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = Palette.textDim,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            // A restart under way, step by step, and for a few minutes what it came to.
+            val stage = when (core.reboot) {
+                "cancelling" -> "перезагрузка: стратегии остановлены, снимаю входы…"
+                "restarting" -> "перезагрузка: жду, пока ядро вернётся…"
+                "starting" -> "перезагрузка: ядро вернулось, запускаю стратегии…"
+                else -> ""
+            }
+            if (stage.isNotEmpty()) {
+                Text(stage, style = MaterialTheme.typography.labelSmall, color = Palette.accent)
+            } else if (core.rebootNote.isNotEmpty()) {
+                Text(core.rebootNote, style = MaterialTheme.typography.labelSmall, color = Palette.textDim)
+            }
+        }
+        // The restart, to the left of the switch. Dim where it cannot be asked for now; the
+        // press then says why.
+        if (onRemove != null) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .clickable { rebooting = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                RestartGlyph(if (core.rebootOffered) Palette.accent else Palette.textDim.copy(alpha = 0.5f))
+            }
         }
         Switch(
             checked = on,
@@ -1446,6 +1506,9 @@ private fun CoreRow(
         if (onRemove != null) {
             TextButton(onClick = onRemove) { Text("✕", color = Palette.red) }
         }
+    }
+    if (rebooting) {
+        RebootDialog(core) { rebooting = false }
     }
     if (picking) {
         MoonDialog(
@@ -1480,6 +1543,106 @@ private fun CoreRow(
             dismissButton = { TextButton(onClick = { picking = false }) { Text("Отмена") } },
         )
     }
+}
+
+/** A round arrow: restart. Drawn, as the fold arrow is, so it looks the same on every phone. */
+@Composable
+private fun RestartGlyph(color: Color) {
+    androidx.compose.foundation.Canvas(Modifier.size(20.dp)) {
+        val stroke = size.width * 0.11f
+        val head = size.width * 0.30f
+        val radius = size.width / 2 - head / 2
+        val centre = androidx.compose.ui.geometry.Offset(size.width / 2, size.height / 2)
+        // Most of a circle, clockwise from the upper right round to the top; angles in degrees
+        // from three o'clock, clockwise.
+        val from = -40f
+        val sweep = 290f
+        drawArc(
+            color = color,
+            startAngle = from,
+            sweepAngle = sweep,
+            useCenter = false,
+            topLeft = androidx.compose.ui.geometry.Offset(centre.x - radius, centre.y - radius),
+            size = androidx.compose.ui.geometry.Size(radius * 2, radius * 2),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+        )
+        // The head at the arc's end, pointing the way the arc runs.
+        val end = (from + sweep) * kotlin.math.PI / 180.0
+        val outX = kotlin.math.cos(end).toFloat()
+        val outY = kotlin.math.sin(end).toFloat()
+        val alongX = -outY
+        val alongY = outX
+        val atX = centre.x + radius * outX
+        val atY = centre.y + radius * outY
+        val arrow = androidx.compose.ui.graphics.Path().apply {
+            moveTo(atX + alongX * head * 0.75f, atY + alongY * head * 0.75f)
+            lineTo(atX - alongX * head * 0.25f + outX * head * 0.6f, atY - alongY * head * 0.25f + outY * head * 0.6f)
+            lineTo(atX - alongX * head * 0.25f - outX * head * 0.6f, atY - alongY * head * 0.25f - outY * head * 0.6f)
+            close()
+        }
+        drawPath(arrow, color)
+    }
+}
+
+/**
+ * Restarting a core's process: says what will be done, in order, and asks. Where the restart
+ * cannot be asked for now, says why instead.
+ */
+@Composable
+private fun RebootDialog(core: Core, onClose: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val refusal = when {
+        core.reboot.isNotEmpty() -> "Ядро уже перезагружается."
+        core.status != "ready" -> "Ядро сейчас не подключено: перезагрузить его отсюда нельзя."
+        !core.rebootOffered ->
+            "Эта сборка ядра не перезапускается по запросу: нужен MoonBot 7.73 N10 или новее."
+        else -> null
+    }
+    MoonDialog(
+        onDismissRequest = onClose,
+        title = { Text("Перезагрузить ядро «${core.name}»?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (refusal != null) {
+                    Text(refusal)
+                } else {
+                    Text(
+                        "Приложение по порядку:\n" +
+                            "1. остановит стратегии;\n" +
+                            "2. снимет неисполненные входы. Позиции и их ордера на выход останутся;\n" +
+                            "3. перезапустит ядро;\n" +
+                            "4. когда ядро вернётся, снова запустит стратегии, если они работали.",
+                    )
+                    Text(
+                        "Сейчас у ядра: ордеров ${core.orders}, из них позиций ${core.positions}. " +
+                            "Обычно это занимает несколько минут. Если ядро не вернётся за 11 минут, " +
+                            "стратегии останутся остановленными.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Palette.textDim,
+                    )
+                }
+                error?.let { Text(it, color = Palette.red, style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirmButton = {
+            if (refusal == null) {
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        busy = true
+                        scope.launch {
+                            val reply = Session.call(JSONObject().put("op", "core_reboot").put("core", core.id))
+                            busy = false
+                            if (reply.ok) onClose() else error = Session.describeError(reply)
+                        }
+                    },
+                ) { Text("Перезагрузить", color = Palette.red) }
+            }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text(if (refusal == null) "Отмена" else "Понятно") } },
+    )
 }
 
 /** `#rrggbb` as a colour. */
@@ -1559,7 +1722,7 @@ private fun ExchangeGroupRow(
             .padding(start = 10.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(if (open) "▾" else "▸", color = Palette.textDim, modifier = Modifier.width(16.dp))
+        FoldArrow(open)
         brandLogo(brand)?.let { logo ->
             Image(
                 painter = imagePainter(logo),
@@ -1670,6 +1833,18 @@ private fun SubHeading(text: String) {
         style = MaterialTheme.typography.labelLarge,
         color = Palette.textDim,
         modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
+    )
+}
+
+/** How the app is connected now, said so it is seen at once: a dot and the words, in the accent. */
+@Composable
+private fun RoadMark(text: String) {
+    Text(
+        "● $text",
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = Palette.accent,
+        modifier = Modifier.padding(bottom = 4.dp),
     )
 }
 

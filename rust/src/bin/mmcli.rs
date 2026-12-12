@@ -6,6 +6,9 @@
 //!   mmcli --data-dir DIR --key NAME=KEY [--key NAME=KEY ...]
 //!   mmcli --data-dir DIR --station HOST[:PORT] --app-key FILE   (through the station's gateway;
 //!         DIR/remote/hosts.toml names the station's pin and administrator)
+//!   mmcli --socket PATH --chart CORE:MARKET   (the chart through a gateway on this machine,
+//!         reached by its socket: the phone's half of «через станцию» with no SSH between.
+//!         `--end-ago SECONDS` holds the window that far in the past)
 //!
 //! Options: `--scoped` keeps market data for open charts only, `--full` exchange-wide;
 //! `--seconds N` runs for N seconds (default 20); `--call JSON` sends one command after
@@ -38,6 +41,8 @@ fn main() {
     let mut calls: Vec<String> = Vec::new();
     let mut raw = false;
     let mut app_key: Option<String> = None;
+    let mut socket: Option<String> = None;
+    let mut end_ago: Option<i64> = None;
     let mut i = 0;
     while i < args.len() {
         let value = |i: &mut usize| -> String {
@@ -104,12 +109,25 @@ fn main() {
                 app_key = Some(text);
             }
             "--json" => raw = true,
+            "--socket" => socket = Some(value(&mut i)),
+            "--end-ago" => end_ago = Some(value(&mut i).parse().unwrap_or_else(|_| usage("--end-ago SECONDS"))),
             other => usage(&format!("unknown argument {other}")),
         }
         i += 1;
     }
     if !keys.is_empty() {
         source = Some(json!({ "source": "keys", "cores": keys }));
+    }
+    if let Some(socket) = &socket {
+        let (core, market) = chart.clone().unwrap_or_else(|| usage("--socket wants --chart CORE:MARKET"));
+        let frame = json!({
+            "core": core, "market": market, "width": size.0, "height": size.1,
+            "scale": scale, "span_ms": span * 1000, "scale_pct": scale_pct,
+            "cursor": cursor, "book_marks": marks, "light": light, "left_inset": inset,
+            "mark_line": true, "liquidations": true,
+        });
+        through_socket(socket, frame, end_ago, size, seconds, png.as_deref());
+        return;
     }
     let data_dir = data_dir.unwrap_or_else(|| usage("--data-dir is required"));
     let mut request = source.unwrap_or_else(|| usage("one of --demo, --password, --key is required"));
@@ -184,6 +202,121 @@ fn main() {
     }
     moonmobile::close();
     println!("closed");
+}
+
+/// The chart through a gateway's socket: the phone's own charts ask it for the chart's data
+/// ten times a second and draw the frames here, as they do behind the station's SSH login.
+#[cfg(unix)]
+fn through_socket(path: &str, mut frame: Value, end_ago: Option<i64>, size: (u32, u32), seconds: u64, png: Option<&str>) {
+    use moonmobile::gateway::{self, charts::Charts};
+    use std::io::Write;
+    use std::os::unix::net::UnixStream;
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    let stream = UnixStream::connect(path).unwrap_or_else(|e| usage(&format!("{path}: {e}")));
+    let link = Arc::new(Mutex::new((stream, 1u32)));
+    // One request and its reply at a time: `kind` and a body out, the reply's kind and body back.
+    let ask = {
+        let link = link.clone();
+        move |kind: u8, body: &[u8]| -> std::io::Result<(u8, Vec<u8>)> {
+            let mut link = link.lock().unwrap();
+            link.1 += 1;
+            let id = link.1;
+            link.0.write_all(&gateway::frame(id, kind, body))?;
+            loop {
+                match gateway::read_frame(&mut link.0)? {
+                    Some(reply) if reply.id == id => return Ok((reply.kind, reply.body)),
+                    Some(_) => {}
+                    None => return Err(std::io::Error::other("the gateway closed the link")),
+                }
+            }
+        }
+    };
+    let text = |reply: std::io::Result<(u8, Vec<u8>)>| -> String {
+        let (_, body) = reply.unwrap_or_else(|e| usage(&format!("gateway: {e}")));
+        gateway::json_text(&body).unwrap_or_default()
+    };
+    let hello = text(ask(gateway::HELLO, json!({ "proto": gateway::PROTOCOL }).to_string().as_bytes()));
+    println!("hello: {hello}");
+    println!("open: {}", text(ask(gateway::OPEN, b"{}")));
+
+    let charts = Arc::new(Charts::default());
+    let (bytes, rounds) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
+    let stop = Arc::new(AtomicBool::new(false));
+    let poller = std::thread::spawn({
+        let (charts, bytes, rounds, stop) = (charts.clone(), bytes.clone(), rounds.clone(), stop.clone());
+        move || {
+            while !stop.load(Ordering::Acquire) {
+                charts.poll(&|request| match ask(gateway::CHART, request) {
+                    Ok((gateway::CHART_DATA, body)) => {
+                        bytes.fetch_add(body.len() as u64, Ordering::Relaxed);
+                        rounds.fetch_add(1, Ordering::Relaxed);
+                        Ok(body)
+                    }
+                    Ok((_, body)) => Err(serde_json::from_str(&gateway::json_text(&body).unwrap_or_default())
+                        .unwrap_or(json!({ "ok": false, "error": "internal" }))),
+                    Err(e) => Err(json!({ "ok": false, "error": "station_lost", "message": e.to_string() })),
+                });
+            }
+        }
+    });
+
+    let end_ms = end_ago.map(|ago| moonmobile_now_ms() - ago * 1000);
+    if let Some(end_ms) = end_ms {
+        frame["end_ms"] = json!(end_ms);
+    }
+    let request: moonmobile::api::ChartRequest =
+        serde_json::from_value(frame).unwrap_or_else(|e| usage(&format!("the chart request: {e}")));
+    let mut pixels = vec![0u8; size.0 as usize * size.1 as usize * 4];
+    let started = Instant::now();
+    let (mut frames, mut drawing, mut last, mut second) = (0u32, Duration::ZERO, String::new(), 0u64);
+    while started.elapsed() < Duration::from_secs(seconds) {
+        std::thread::sleep(Duration::from_millis(33));
+        let at = Instant::now();
+        let reply = match charts.frame(&request, &mut pixels) {
+            Ok(reply) | Err(reply) => reply,
+        };
+        drawing += at.elapsed();
+        frames += 1;
+        let shape = format!(
+            "ok={} error={} ticks={} book={} last={} kind={}",
+            reply["ok"], reply["error"], reply["ticks"], reply["book"], reply["last"], reply["kind"]
+        );
+        if shape != last {
+            println!("chart: {shape}");
+            last = shape;
+        }
+        if started.elapsed().as_secs() > second {
+            second = started.elapsed().as_secs();
+            println!(
+                "  {second:>3} s: {frames} frames drawn, {:.1} ms each; {} askings brought {} bytes",
+                drawing.as_secs_f64() * 1000.0 / f64::from(frames.max(1)),
+                rounds.swap(0, Ordering::Relaxed),
+                bytes.swap(0, Ordering::Relaxed),
+            );
+            (frames, drawing) = (0, Duration::ZERO);
+        }
+    }
+    stop.store(true, Ordering::Release);
+    charts.wake();
+    let _ = poller.join();
+    if let Some(path) = png {
+        match tiny_skia::PixmapRef::from_bytes(&pixels, size.0, size.1).map(|p| p.save_png(path)) {
+            Some(Ok(())) => println!("chart saved to {path}"),
+            other => println!("chart not saved: {other:?}"),
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn through_socket(_: &str, _: Value, _: Option<i64>, _: (u32, u32), _: u64, _: Option<&str>) {
+    usage("--socket needs a Unix socket");
+}
+
+#[cfg(unix)]
+fn moonmobile_now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
 fn print_table(snap: &Value, at: Duration) {

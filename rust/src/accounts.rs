@@ -19,6 +19,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use moon_core::config::{AppConfig, TotalMode};
+use moon_core::feed::OrderRow;
 use moon_core::session::balances::{aggregate_account_figures, core_total_mode, BalanceFigures};
 use moon_core::session::{BalanceState, CoreId, SessionManager};
 use moon_core::venue::{AccountMergeKey, Brand, MarketKind, WalletScope};
@@ -92,6 +93,10 @@ pub struct AssetDto {
     pub amount: f64,
     /// Worth in USDT; `None` with no price.
     pub value: Option<f64>,
+    /// Whether an open order of the wallet's cores holds the coin: such a coin shows as a line of
+    /// its own even with no price, where another coin without one is counted among the small.
+    #[serde(skip)]
+    pub in_order: bool,
 }
 
 struct Member {
@@ -220,6 +225,23 @@ fn account_of(session: &SessionManager, core: CoreId) -> Option<(Brand, String)>
     Some((brand, id))
 }
 
+/// The futures wallet a core's funding is paid into, as a number equal for the cores that share
+/// it: the exchange, the account, the market and its book, and the account's currency. `None`
+/// for a spot core, which is paid no funding, and for a core that stated no account.
+pub fn funding_wallet(session: &SessionManager, core: CoreId) -> Option<u64> {
+    let venue = session.core_venues().get(&core).and_then(|v| v.resolved())?;
+    if venue.kind == MarketKind::Spot {
+        return None;
+    }
+    let (brand, id) = account_of(session, core)?;
+    Some(stable_hash(&format!(
+        "{brand:?}|{id}|{:?}|{:?}|{}",
+        venue.kind,
+        session.core_market(core),
+        session.core_base(core).unwrap_or_default().trim().to_uppercase(),
+    )))
+}
+
 /// FNV-1a, 64 bits: a hash that stays the same across builds, for keys kept on the phone.
 fn stable_hash(text: &str) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
@@ -344,9 +366,11 @@ fn wallet(session: &SessionManager, members: &[&Member], refresh: bool) -> Walle
 
     if refresh {
         // The wallet lists: what the exchange holds in each wallet, coins in orders included.
-        // One live core of the wallet is enough; all of them would answer the same.
-        if let Some(member) = members.iter().find(|m| m.figures.state == BalanceState::Live) {
-            ask_wallets(session, member.id);
+        // One live core of each market the wallet's cores trade: a spot core and a futures core
+        // of one account do not answer the same ([`one_per_kind`]).
+        let standing = standing_of(session, members);
+        for at in one_per_kind(&standing, |core| core.live) {
+            ask_wallets(session, members[at].id);
         }
     }
 
@@ -360,7 +384,7 @@ fn wallet(session: &SessionManager, members: &[&Member], refresh: bool) -> Walle
     let mut small_count = 0u32;
     let mut small_usdt = 0.0;
     assets.retain(|a| {
-        let small = a.kind == "coin" && a.value.map_or(true, |v| v < DUST_USDT);
+        let small = small(a);
         if small {
             small_count += 1;
             small_usdt += a.value.unwrap_or(0.0);
@@ -409,11 +433,24 @@ fn wallet_assets(session: &SessionManager, members: &[&Member], kind: &str) -> V
         } else {
             (value_usdt.is_finite() && value_usdt > 0.0).then_some(value_usdt)
         },
+        in_order: false,
     };
 
-    // The exchange's list, from the first core of the wallet that has one.
+    // The currencies the wallet's cores trade against: cash here, whichever core states them.
+    let mut own: Vec<String> = Vec::new();
     for member in members {
         let Some(data) = store.core(member.id) else { continue };
+        let base = data.assets.base_currency.trim().to_ascii_uppercase();
+        if !base.is_empty() && !own.contains(&base) {
+            own.push(base);
+        }
+    }
+
+    // The exchange's lists, from one core of each market the wallet's cores trade.
+    let standing = standing_of(session, members);
+    let mut listed: Vec<Listed> = Vec::new();
+    for at in one_per_kind(&standing, |core| core.listed) {
+        let Some(data) = store.core(members[at].id) else { continue };
         let lists = &data.transfer_assets;
         let rows: Vec<&moon_core::feed::TransferAssetRow> = match kind {
             "spot" => lists.spot.iter().collect(),
@@ -421,22 +458,30 @@ fn wallet_assets(session: &SessionManager, members: &[&Member], kind: &str) -> V
             "quarterly" => lists.quarterly.iter().collect(),
             _ => lists.spot.iter().chain(&lists.futures).chain(&lists.quarterly).collect(),
         };
-        if rows.iter().all(|r| !(r.total.abs() > 0.0)) {
-            continue;
-        }
-        let base = data.assets.base_currency.trim().to_ascii_uppercase();
-        // One line per coin; a wallet shared by spot and futures may list a coin in both.
-        let mut by_coin: Vec<AssetDto> = Vec::new();
-        for row in rows {
-            let amount = row.total.abs();
-            let coin = row.currency.trim().to_ascii_uppercase();
-            if coin.is_empty() || !(amount > 0.0) {
+        listed.extend(rows.into_iter().map(|row| Listed {
+            coin: row.currency.trim().to_ascii_uppercase(),
+            total: row.total.abs(),
+            value_usdt: row.value_usdt,
+        }));
+    }
+    if listed.iter().any(|row| row.total > 0.0) {
+        let mut by_coin = lines_of_lists(&own, listed);
+        // What the wallet's spot cores hold by their own count. The exchange's list is asked for
+        // at most every 30 s and may leave out what stands in an order, so a coin bought and put
+        // up for sale would drop out of the wallet until it is sold. A spot core knows each
+        // coin's full balance, free and in orders, as it changes: for every coin the larger of
+        // the two figures stands — one coin of one wallet, counted once, never added up. Only
+        // spot cores: a futures core's row carries a position, not a holding.
+        for member in members {
+            if resolved_kind(session, member.id) != Some(MarketKind::Spot) {
                 continue;
             }
-            match by_coin.iter_mut().find(|a| a.coin == coin) {
-                Some(seen) if seen.amount >= amount => {}
-                Some(seen) => *seen = line(&coin, &base, amount, row.value_usdt),
-                None => by_coin.push(line(&coin, &base, amount, row.value_usdt)),
+            let Some(data) = store.core(member.id) else { continue };
+            // The account's own currency is cash, and it is the list's to state.
+            for coin in spot_coins(&data.assets, &data.orders) {
+                if !own.contains(&coin.coin) {
+                    keep_larger(&mut by_coin, coin);
+                }
             }
         }
         return by_coin;
@@ -459,13 +504,22 @@ fn wallet_assets(session: &SessionManager, members: &[&Member], kind: &str) -> V
         return assets;
     }
     if kind != "futures" {
-        for row in &data.assets.rows {
-            let amount = row.qty_full.abs().max(row.qty.abs());
-            let coin = row.coin.trim().to_ascii_uppercase();
-            if coin.is_empty() || coin == base || row.is_quote_asset || !(amount > 0.0) || assets.iter().any(|a| a.coin == coin) {
-                continue;
+        // The coins are the spot cores' to state: in a wallet spot and futures share, the core
+        // counted may be the futures one, whose rows and orders are positions, not holdings.
+        // A core that has not said what it trades is taken at the wallet's word.
+        let spot: Vec<CoreId> = members
+            .iter()
+            .map(|member| member.id)
+            .filter(|id| resolved_kind(session, *id) == Some(MarketKind::Spot))
+            .collect();
+        let of = if spot.is_empty() && resolved_kind(session, members[0].id).is_none() { vec![members[0].id] } else { spot };
+        for id in of {
+            let Some(data) = store.core(id) else { continue };
+            for coin in spot_coins(&data.assets, &data.orders) {
+                if coin.coin != base {
+                    keep_larger(&mut assets, coin);
+                }
             }
-            assets.push(line(&coin, &base, amount, row.value_usdt));
         }
     }
     // The account's own currency: free and held in orders, without the open positions' result.
@@ -475,6 +529,333 @@ fn wallet_assets(session: &SessionManager, members: &[&Member], kind: &str) -> V
         assets.push(line(&base, &base, cash, cash * rate));
     }
     assets
+}
+
+/// One row of an exchange's wallet list as a core passes it on: the coin, the wallet's total of
+/// it, and its worth in USDT by that core's own markets (0 where it has no price for the coin).
+struct Listed {
+    coin: String,
+    total: f64,
+    value_usdt: f64,
+}
+
+/// The lines of a wallet from its cores' lists, one per coin.
+///
+/// Cores of one wallet state the same coins, and each prices them by the markets it trades: a
+/// futures core has no price for a coin that trades on spot alone. A coin keeps its larger total
+/// and a worth from whichever list has one ([`keep_larger`]).
+///
+/// Args:
+///     own: The currencies the wallet's cores trade against, uppercase: cash, not coins bought.
+fn lines_of_lists(own: &[String], listed: impl IntoIterator<Item = Listed>) -> Vec<AssetDto> {
+    let mut by_coin: Vec<AssetDto> = Vec::new();
+    for row in listed {
+        if row.coin.is_empty() || !(row.total > 0.0) {
+            continue;
+        }
+        let value = if stable(&row.coin) {
+            Some(row.total)
+        } else {
+            (row.value_usdt.is_finite() && row.value_usdt > 0.0).then_some(row.value_usdt)
+        };
+        let kind = if own.contains(&row.coin) { "cash" } else { "coin" };
+        keep_larger(&mut by_coin, AssetDto { kind, coin: row.coin, amount: row.total, value, in_order: false });
+    }
+    by_coin
+}
+
+/// How one core of a wallet stands for the wallet's lists.
+#[derive(Clone, Copy)]
+struct Standing {
+    /// The market it trades; `None` until it has said.
+    kind: Option<MarketKind>,
+    /// On the line now, so it can be asked and its list is fresh.
+    live: bool,
+    /// Has a wallet list with something in it.
+    listed: bool,
+}
+
+fn standing_of(session: &SessionManager, members: &[&Member]) -> Vec<Standing> {
+    let store = session.store();
+    members
+        .iter()
+        .map(|member| Standing {
+            kind: resolved_kind(session, member.id),
+            live: member.figures.state == BalanceState::Live,
+            listed: store.core(member.id).is_some_and(|data| {
+                let lists = &data.transfer_assets;
+                lists.spot.iter().chain(&lists.futures).chain(&lists.quarterly).any(|row| row.total.abs() > 0.0)
+            }),
+        })
+        .collect()
+}
+
+/// One core of a wallet for each market its cores trade, by position: the first that `fits`
+/// and is live, else the first that fits.
+///
+/// A wallet spot and futures cores share (Hyperliquid's one account) is described by each of
+/// them from its own side: the spot core's list has the coins held on spot, with their prices,
+/// which a futures core of the same account does not state or cannot price. One core per market
+/// is enough — cores of one market do answer the same — and keeps the askings few.
+fn one_per_kind(cores: &[Standing], fits: impl Fn(&Standing) -> bool) -> Vec<usize> {
+    let mut kinds: Vec<Option<MarketKind>> = Vec::new();
+    for core in cores {
+        if !kinds.contains(&core.kind) {
+            kinds.push(core.kind);
+        }
+    }
+    let fits = &fits;
+    kinds
+        .into_iter()
+        .filter_map(|kind| {
+            let of_kind = || cores.iter().enumerate().filter(move |(_, core)| core.kind == kind && fits(core));
+            let live = of_kind().find(|(_, core)| core.live);
+            live.or_else(|| of_kind().next()).map(|(at, _)| at)
+        })
+        .collect()
+}
+
+/// The coins a spot core holds beside its own currency, by its own count: each coin's balance
+/// as the core states it (free and in orders, where it states both), and no less than what its
+/// open orders hold. One line per coin.
+fn spot_coins(assets: &moon_core::feed::AssetsSnapshot, orders: &[OrderRow]) -> Vec<AssetDto> {
+    let own = assets.base_currency.trim().to_ascii_uppercase();
+    let rows: Vec<Row> = assets
+        .rows
+        .iter()
+        .map(|row| Row {
+            market: row.market.trim().to_owned(),
+            coin: row.coin.trim().to_ascii_uppercase(),
+            amount: row.qty_full.abs().max(row.qty.abs()),
+            value_usdt: row.value_usdt,
+            cash: row.is_quote_asset,
+        })
+        .collect();
+    coins_of(&own, &rows, orders.iter().filter_map(|order| order_holding(order, &own)))
+}
+
+/// One market's balance as a spot core states it: the coin, how much of it, its worth.
+struct Row {
+    market: String,
+    coin: String,
+    amount: f64,
+    value_usdt: f64,
+    /// The account's own currency, not a coin bought.
+    cash: bool,
+}
+
+/// [`spot_coins`] over plain figures: the core's rows, and under them what its orders hold.
+fn coins_of(own: &str, rows: &[Row], holdings: impl Iterator<Item = Holding>) -> Vec<AssetDto> {
+    let line = |coin: &str, amount: f64, value: Option<f64>, in_order: bool| AssetDto {
+        kind: "coin",
+        coin: coin.to_string(),
+        amount,
+        value: if stable(coin) { Some(amount) } else { value.filter(|v| v.is_finite() && *v > 0.0) },
+        in_order,
+    };
+    let mut coins: Vec<AssetDto> = Vec::new();
+    for row in rows {
+        if row.coin.is_empty() || row.coin == own || row.cash || !(row.amount > 0.0) {
+            continue;
+        }
+        keep_larger(&mut coins, line(&row.coin, row.amount, Some(row.value_usdt), false));
+    }
+    // An order's coin goes by the name the core's own row for the same market has: the two may
+    // spell one coin differently, and an indexed market's order may have no coin name at all.
+    let named = holdings.map(|mut holding| {
+        if let Some(row) = rows.iter().find(|row| !row.coin.is_empty() && row.market == holding.market) {
+            holding.coin = row.coin.clone();
+        }
+        holding
+    });
+    for held in held_in_orders(named) {
+        if held.coin == own {
+            continue;
+        }
+        let by_row = rows.iter().find_map(|row| {
+            (row.coin == held.coin && row.amount > 0.0 && row.value_usdt > 0.0)
+                .then(|| held.amount * row.value_usdt / row.amount)
+        });
+        // The order's own market prices what it holds; the core's row only where it cannot.
+        keep_larger(&mut coins, line(&held.coin, held.amount, held.value.or(by_row), true));
+    }
+    coins
+}
+
+/// What a spot core's coins are worth together, for its card: the core's own balance figure
+/// counts its account currency alone, so a coin bought and waiting to be sold is not in it.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct CoinsWorth {
+    /// In USDT, the coins that have a price.
+    pub usdt: f64,
+    /// How many coins, and how many of them have no price.
+    pub coins: usize,
+    pub unpriced: usize,
+}
+
+/// The worth of the coins a spot core holds, as the accounts count them ([`spot_coins`]).
+/// `None` when it holds none.
+pub fn coins_worth(assets: &moon_core::feed::AssetsSnapshot, orders: &[OrderRow]) -> Option<CoinsWorth> {
+    worth_of(&spot_coins(assets, orders))
+}
+
+fn worth_of(coins: &[AssetDto]) -> Option<CoinsWorth> {
+    if coins.is_empty() {
+        return None;
+    }
+    let usdt: f64 = coins.iter().filter_map(|coin| coin.value).fold(0.0, |sum, value| sum + value);
+    let unpriced = coins.iter().filter(|coin| coin.value.is_none()).count();
+    Some(CoinsWorth { usdt, coins: coins.len(), unpriced })
+}
+
+/// Put `asset` among `assets`, one line per coin: a coin already there keeps the larger amount.
+///
+/// Two sources may state one coin of one wallet — two wallet lists, or the list and a core's own
+/// count. They describe the same holding, so the figures are never added; the smaller one is the
+/// one that left something out (what stands in orders, or a list not asked for again yet). The
+/// larger amount stands at its own worth, or — where its source had no price — at the other's
+/// price per coin; and a coin an order holds stays marked so whichever figure stands.
+fn keep_larger(assets: &mut Vec<AssetDto>, asset: AssetDto) {
+    let Some(seen) = assets.iter_mut().find(|seen| seen.coin == asset.coin) else {
+        assets.push(asset);
+        return;
+    };
+    let per_coin = |a: &AssetDto| a.value.filter(|_| a.amount > 0.0).map(|value| value / a.amount);
+    let (amount, value) = if seen.amount >= asset.amount {
+        (seen.amount, seen.value.or_else(|| per_coin(&asset).map(|price| price * seen.amount)))
+    } else {
+        (asset.amount, asset.value.or_else(|| per_coin(seen).map(|price| price * asset.amount)))
+    };
+    seen.amount = amount;
+    seen.value = value;
+    seen.in_order |= asset.in_order;
+}
+
+/// Whether a wallet's line is counted among the small coins and not shown on its own: a coin
+/// worth under a dollar, or one with no price that no order holds.
+fn small(asset: &AssetDto) -> bool {
+    asset.kind == "coin" && asset.value.map_or(!asset.in_order, |value| value < DUST_USDT)
+}
+
+/// What one open order holds for its wallet: a coin, how much of it, and the coin's price in the
+/// order's quote currency.
+struct Holding {
+    /// The order's market as the core names it, to find the core's own row for the same market.
+    market: String,
+    coin: String,
+    quote: String,
+    amount: f64,
+    price: f64,
+}
+
+/// The coins of one core's open orders, by coin, with their worth in USDT where the order's own
+/// market prices them in a dollar coin.
+struct Held {
+    coin: String,
+    amount: f64,
+    value: Option<f64>,
+}
+
+/// What an open order of a spot core holds in coins.
+///
+/// A long order whose entry is filled holds its remaining size until it sells it — free in the
+/// wallet, or standing in its sell order. A short on spot sells first and buys back after
+/// (MoonShot's sale with a take to buy back): until that sale fills, the coins it is to sell
+/// stand in its order, and once it has filled there are none — the order then holds the money
+/// to buy them back with. An emulated order holds nothing.
+///
+/// Args:
+///     own: The core's own currency, uppercase: what a spot core's markets are priced in.
+fn order_holding(order: &OrderRow, own: &str) -> Option<Holding> {
+    if order.emulator || order.job_is_done {
+        return None;
+    }
+    let amount = held_amount(
+        order.is_short,
+        order.filled,
+        &order.status,
+        order.fill_pct,
+        order.size,
+        order.remaining_size,
+    );
+    (amount > 0.0).then(|| {
+        let (coin, quote, price) = holding_terms(
+            &order.market,
+            &order.coin,
+            &order.quote,
+            own,
+            f64::from(order.price),
+            order.buy_price,
+        );
+        Holding { market: order.market.trim().to_owned(), coin, quote, amount, price }
+    })
+}
+
+/// The coin an order holds, the currency it is priced in and the price, where the core's catalog
+/// does not say all three.
+///
+/// Hyperliquid spot names a market by an index (`@151`), and the coin and the quote come from the
+/// core's catalog. A market the catalog does not name leaves the order with the index for a coin
+/// and no quote, and one it has no price for leaves the price at 0 — while the order still holds
+/// its coins. So: with no coin name the market's own name stands for it; with no quote the core's
+/// own currency does, a spot core trading against nothing else; with no market price the order's
+/// entry price does — what a sale waiting to fill is to sell at, and what a filled buy paid.
+fn holding_terms(market: &str, coin: &str, quote: &str, own: &str, last: f64, entry: f64) -> (String, String, f64) {
+    let known = |text: &str| Some(text.trim().to_ascii_uppercase()).filter(|t| !t.is_empty());
+    let coin = known(coin).unwrap_or_else(|| market.trim().to_ascii_uppercase());
+    let quote = known(quote).unwrap_or_else(|| own.to_owned());
+    let good = |price: f64| price.is_finite() && price > 0.0;
+    let price = if good(last) { last } else if good(entry) { entry } else { 0.0 };
+    (coin, quote, price)
+}
+
+/// How many coins an open spot order holds ([`order_holding`]); 0 for none.
+///
+/// Args:
+///     status: The core's word for the order's phase: `None` (not on the exchange yet) and
+///         `BuySet` (placed) are the entry, of a short as of a long.
+///     fill_pct: How much of the entry has filled.
+///     size: The entry's size in coins.
+///     remaining_size: What is left to exit with, in coins.
+fn held_amount(short: bool, filled: bool, status: &str, fill_pct: f32, size: f64, remaining_size: f64) -> f64 {
+    let amount = if short {
+        let entry_stands = matches!(status, "None" | "BuySet");
+        let left = 1.0 - f64::from(fill_pct.clamp(0.0, 100.0)) / 100.0;
+        if entry_stands { size * left } else { 0.0 }
+    } else if filled {
+        remaining_size
+    } else {
+        0.0
+    };
+    if amount.is_finite() && amount > 0.0 { amount } else { 0.0 }
+}
+
+/// One core's holdings through its orders, summed by coin.
+///
+/// This is a floor under a coin's amount, never an addition to it: the wallet holds at least
+/// what the core's orders hold. Some cores report a coin only as far as it is free — neither the
+/// full balance nor the exchange's list carries what stands in a sell order (Hyperliquid spot) —
+/// and then the order is the one record of it. `keep_larger` lets the floor stand only where the
+/// other figures are smaller. Per core, not across cores: a watcher core lists the orders of the
+/// core it watches, and adding the two up would count them twice.
+fn held_in_orders(holdings: impl Iterator<Item = Holding>) -> Vec<Held> {
+    let mut held: Vec<Held> = Vec::new();
+    for holding in holdings {
+        if holding.coin.is_empty() {
+            continue;
+        }
+        let value = (stable(&holding.quote) && holding.price.is_finite() && holding.price > 0.0)
+            .then_some(holding.amount * holding.price);
+        match held.iter_mut().find(|seen| seen.coin == holding.coin) {
+            Some(seen) => {
+                seen.amount += holding.amount;
+                // Worth only while every order of the coin has a price.
+                seen.value = seen.value.zip(value).map(|(a, b)| a + b);
+            }
+            None => held.push(Held { coin: holding.coin, amount: holding.amount, value }),
+        }
+    }
+    held
 }
 
 /// Ask a core for its wallet list, at most every [`REFRESH_EVERY`].
@@ -492,7 +873,180 @@ fn ask_wallets(session: &SessionManager, core: CoreId) {
 
 #[cfg(test)]
 mod tests {
-    use super::stable_hash;
+    use super::{
+        coins_of, held_amount, held_in_orders, holding_terms, keep_larger, lines_of_lists, one_per_kind, small,
+        stable_hash, worth_of, AssetDto, CoinsWorth, Holding, Listed, Row, Standing,
+    };
+    use moon_core::venue::MarketKind;
+
+    #[test]
+    fn a_spot_short_holds_its_coins_until_its_sale_fills() {
+        // A long: nothing until the entry fills, then what is left to sell.
+        assert_eq!(held_amount(false, false, "BuySet", 0.0, 100.0, 100.0), 0.0);
+        assert_eq!(held_amount(false, true, "SellSet", 100.0, 100.0, 60.0), 60.0);
+        // A short (a sale with a take to buy back): the coins stand in the sale while it
+        // waits, on the exchange or not yet.
+        assert_eq!(held_amount(true, false, "BuySet", 0.0, 250.0, 250.0), 250.0);
+        assert_eq!(held_amount(true, false, "None", 0.0, 250.0, 250.0), 250.0);
+        // Partly sold: what is still to sell.
+        assert_eq!(held_amount(true, true, "BuySet", 40.0, 250.0, 100.0), 150.0);
+        // Sold: the order now waits to buy back, with money, not coins.
+        assert_eq!(held_amount(true, true, "BuyDone", 100.0, 250.0, 250.0), 0.0);
+        assert_eq!(held_amount(true, true, "SellSet", 100.0, 250.0, 250.0), 0.0);
+        // Figures that are not numbers hold nothing.
+        assert_eq!(held_amount(true, false, "BuySet", 0.0, f64::NAN, 1.0), 0.0);
+        assert_eq!(held_amount(false, true, "SellSet", 100.0, 1.0, f64::INFINITY), 0.0);
+    }
+
+    #[test]
+    fn a_cores_coins_are_worth_what_has_a_price() {
+        assert_eq!(worth_of(&[]), None, "a core with no coins shows no line");
+        let coins = [
+            coin("HYPE", 100.0, 3_000.0),
+            coin("SOL", 2.0, 300.0),
+            AssetDto { kind: "coin", coin: "PURR".into(), amount: 5.0, value: None, in_order: false },
+        ];
+        assert_eq!(worth_of(&coins), Some(CoinsWorth { usdt: 3_300.0, coins: 3, unpriced: 1 }));
+    }
+
+    fn holding(coin: &str, quote: &str, amount: f64, price: f64) -> Holding {
+        Holding { market: format!("{coin}{quote}"), coin: coin.to_owned(), quote: quote.to_owned(), amount, price }
+    }
+
+    #[test]
+    fn an_order_on_a_market_the_core_cannot_name_still_holds_its_coins() {
+        // Hyperliquid spot, a sale waiting to fill on `@151`. The catalog has neither the coin
+        // nor the quote nor a price for the market: the index stands for the coin, the core's
+        // own currency for the quote, the order's own price for the price.
+        let (coin, quote, price) = holding_terms("@151", "@151", "", "USDC", 0.0, 131.5);
+        assert_eq!((coin.as_str(), quote.as_str(), price), ("@151", "USDC", 131.5));
+        let (coin, ..) = holding_terms("@151", " ", "", "USDC", 0.0, 131.5);
+        assert_eq!(coin, "@151", "no coin name at all");
+        // What the catalog does say stands.
+        let (coin, quote, price) = holding_terms("@156", "usol", "usdc", "USDC", 130.0, 131.5);
+        assert_eq!((coin.as_str(), quote.as_str(), price), ("USOL", "USDC", 130.0));
+
+        let order = || Holding { market: "@151".into(), coin: "@151".into(), quote: "USDC".into(), amount: 12.0, price: 131.5 };
+        // The core states no row for the coin: the order is the one record of it.
+        let coins = coins_of("USDC", &[], [order()].into_iter());
+        assert_eq!(coins.len(), 1);
+        assert_eq!((coins[0].coin.as_str(), coins[0].amount, coins[0].value), ("@151", 12.0, Some(1_578.0)));
+        assert!(!small(&coins[0]));
+        // The core's row for the same market names the coin, and the order's coins join its line.
+        let row = Row { market: "@151".into(), coin: "USOL".into(), amount: 0.004, value_usdt: 0.52, cash: false };
+        let coins = coins_of("USDC", &[row], [order()].into_iter());
+        assert_eq!(coins.len(), 1, "one line for the coin, not one for its index beside it");
+        assert_eq!((coins[0].coin.as_str(), coins[0].amount, coins[0].value), ("USOL", 12.0, Some(1_578.0)));
+    }
+
+    #[test]
+    fn a_wallet_spot_and_futures_cores_share_is_read_from_both() {
+        // Hyperliquid, one account: the futures core is the one counted and comes first.
+        let core = |kind, live, listed| Standing { kind: Some(kind), live, listed };
+        let cores = [
+            core(MarketKind::Futures, true, true),
+            core(MarketKind::Spot, true, true),
+            core(MarketKind::Futures, true, true),
+        ];
+        assert_eq!(one_per_kind(&cores, |c| c.listed), [0, 1], "one core of each market");
+        // A live core is asked before one that is not; a list is read where there is one.
+        let cores = [
+            core(MarketKind::Futures, false, true),
+            core(MarketKind::Futures, true, false),
+            core(MarketKind::Spot, true, true),
+        ];
+        assert_eq!(one_per_kind(&cores, |c| c.live), [1, 2]);
+        assert_eq!(one_per_kind(&cores, |c| c.listed), [0, 2]);
+        assert_eq!(one_per_kind(&[core(MarketKind::Spot, false, false)], |c| c.listed), [0usize; 0]);
+
+        // The futures core lists the account's dollars, and the spot coins without a price or
+        // not at all; the spot core lists them with one. (Figures of a real spot wallet.)
+        let row = |coin: &str, total: f64, value_usdt: f64| Listed { coin: coin.into(), total, value_usdt };
+        let own = ["USDC".to_string()];
+        let lines = lines_of_lists(
+            &own,
+            [
+                row("USDC", 8_755.0, 8_755.0),
+                row("USOL", 86.71, 0.0),
+                row("USDC", 8_755.0, 8_755.0),
+                row("KNTQ", 0.007, 0.0),
+                row("UETH", 0.026, 38.10),
+                row("USOL", 86.71, 4_988.0),
+                row("XAUT0", 0.0099, 36.54),
+            ],
+        );
+        let line = |name: &str| lines.iter().find(|a| a.coin == name).unwrap();
+        assert_eq!(lines.len(), 5, "one line per coin");
+        assert_eq!((line("USDC").kind, line("USDC").amount), ("cash", 8_755.0), "the same dollars, counted once");
+        assert_eq!((line("USOL").amount, line("USOL").value), (86.71, Some(4_988.0)), "priced by the core that can");
+        assert!(!small(line("USOL")) && !small(line("UETH")) && small(line("KNTQ")));
+        let worth: f64 = lines.iter().filter_map(|a| a.value).sum();
+        assert!((worth - 13_817.64).abs() < 1e-6, "{worth}");
+    }
+
+    #[test]
+    fn a_coin_an_order_holds_shows_even_with_no_price() {
+        // Priced in a coin that is not dollars, and no row to price it by: no worth, but the
+        // order holds it, so it is a line of the wallet and not one of the small coins.
+        let held = Holding { market: "PURRBTC".into(), coin: "PURR".into(), quote: "BTC".into(), amount: 5.0, price: 0.00001 };
+        let coins = coins_of("BTC", &[], [held].into_iter());
+        assert_eq!(coins[0].value, None);
+        assert!(!small(&coins[0]));
+        // A coin without a price that no order holds is one of the small; so is a priced one
+        // under a dollar, in an order or not.
+        assert!(small(&AssetDto { kind: "coin", coin: "JUNK".into(), amount: 9.0, value: None, in_order: false }));
+        assert!(small(&AssetDto { kind: "coin", coin: "DUST".into(), amount: 9.0, value: Some(0.4), in_order: true }));
+        // The wallet's list states the coin larger and without a price: the amount is the
+        // list's, the price the order's, and the mark stays.
+        let mut wallet = vec![AssetDto { kind: "coin", coin: "USOL".into(), amount: 20.0, value: None, in_order: false }];
+        keep_larger(&mut wallet, AssetDto { kind: "coin", coin: "USOL".into(), amount: 12.0, value: Some(1_200.0), in_order: true });
+        assert_eq!((wallet[0].amount, wallet[0].value, wallet[0].in_order), (20.0, Some(2_000.0), true));
+    }
+
+    #[test]
+    fn a_coin_wholly_in_a_sell_order_is_counted_from_the_order() {
+        // Hyperliquid spot: the list and the core state HYPE only as far as it is free.
+        let mut wallet = vec![coin("USDC", 8_629.13, 8_629.13), coin("HYPE", 0.01, 0.3)];
+        let held = held_in_orders(
+            [holding("HYPE", "USDC", 60.0, 30.0), holding("HYPE", "USDC", 40.0, 30.0), holding("PURR", "BTC", 5.0, 0.00001)]
+                .into_iter(),
+        );
+        assert_eq!(held.len(), 2, "one entry per coin");
+        assert_eq!(held[0].amount, 100.0, "the orders of one coin add up");
+        assert_eq!(held[0].value, Some(3_000.0), "priced by the order's market in a dollar coin");
+        assert_eq!(held[1].value, None, "a price in BTC is not dollars");
+        for h in held {
+            keep_larger(&mut wallet, AssetDto { kind: "coin", coin: h.coin, amount: h.amount, value: h.value, in_order: true });
+        }
+        let hype = wallet.iter().find(|a| a.coin == "HYPE").unwrap();
+        assert_eq!((hype.amount, hype.value), (100.0, Some(3_000.0)), "the floor replaces the free dust");
+        // A wallet that already states more than the orders hold is left as it is.
+        let mut full = vec![coin("HYPE", 120.0, 3_600.0)];
+        keep_larger(&mut full, coin("HYPE", 100.0, 3_000.0));
+        assert_eq!(full[0].amount, 120.0);
+    }
+
+    fn coin(name: &str, amount: f64, value: f64) -> AssetDto {
+        AssetDto { kind: "coin", coin: name.to_owned(), amount, value: Some(value), in_order: false }
+    }
+
+    #[test]
+    fn a_coin_in_a_sell_order_stays_in_the_wallet() {
+        // The exchange's list: USDT, and SOL only as far as it is free (1 of the 3 held).
+        let mut wallet = vec![coin("USDT", 500.0, 500.0), coin("SOL", 1.0, 150.0)];
+        // The spot core's own count: all 3 SOL, two of them in a sell order; ETH wholly in one.
+        keep_larger(&mut wallet, coin("SOL", 3.0, 450.0));
+        keep_larger(&mut wallet, coin("ETH", 0.5, 1_500.0));
+        // A core that counts less than the list changes nothing.
+        keep_larger(&mut wallet, coin("USDT", 100.0, 100.0));
+        let amount = |name: &str| wallet.iter().find(|a| a.coin == name).map(|a| a.amount);
+        assert_eq!(amount("SOL"), Some(3.0), "the larger figure, not the sum");
+        assert_eq!(amount("ETH"), Some(0.5), "a coin the list left out is added");
+        assert_eq!(amount("USDT"), Some(500.0));
+        assert_eq!(wallet.len(), 3, "one line per coin");
+        let worth: f64 = wallet.iter().filter_map(|a| a.value).sum();
+        assert_eq!(worth, 500.0 + 450.0 + 1_500.0);
+    }
 
     #[test]
     fn stable_hash_is_fnv1a() {

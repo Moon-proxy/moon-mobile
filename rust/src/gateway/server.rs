@@ -21,7 +21,8 @@ use anyhow::Context;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{FILE, FRAME, JSON, SAME};
+use super::charts::{self, Books};
+use super::{CHART_DATA, FILE, JSON};
 use crate::api::{KeyCore, MarketData, OpenRequest, Source};
 
 /// The station's files the gateway reads.
@@ -42,8 +43,6 @@ const DEFAULT_SOCKET: &str = "/run/moonmobile-gateway/gateway.sock";
 
 /// Requests served at once per phone; past it the next waits for one to finish.
 const IN_FLIGHT: usize = 12;
-/// The largest chart picture served, in pixels.
-const MAX_PIXELS: usize = 4096 * 4096;
 
 pub fn main(args: &[String]) -> i32 {
     let (command, rest) = match args.split_first() {
@@ -237,6 +236,8 @@ fn serve_phone(stream: UnixStream, state: Arc<State>) {
         Err(_) => return,
     };
     let busy = Arc::new(AtomicUsize::new(0));
+    // The order books this phone was last sent: the next ones are told apart from them.
+    let books = Arc::new(Mutex::new(Books::default()));
     let mut reader = std::io::BufReader::with_capacity(64 << 10, stream);
     loop {
         let frame = match super::read_frame(&mut reader) {
@@ -251,8 +252,9 @@ fn serve_phone(stream: UnixStream, state: Arc<State>) {
             let writer = writer.clone();
             let state = state.clone();
             let busy = busy.clone();
+            let books = books.clone();
             move || {
-                let (kind, body) = answer(&state, frame.kind, &frame.body);
+                let (kind, body) = answer(&state, &books, frame.kind, &frame.body);
                 let bytes = super::frame(frame.id, kind, &body);
                 let _ = writer.lock().unwrap_or_else(|e| e.into_inner()).write_all(&bytes);
                 busy.fetch_sub(1, Ordering::AcqRel);
@@ -279,7 +281,7 @@ fn refuse(code: &str, text: &str) -> (u8, Vec<u8>) {
     reply(json!({ "ok": false, "error": code, "message": text }))
 }
 
-fn answer(state: &State, kind: u8, body: &[u8]) -> (u8, Vec<u8>) {
+fn answer(state: &State, books: &Mutex<Books>, kind: u8, body: &[u8]) -> (u8, Vec<u8>) {
     if kind == super::HELLO {
         return reply(json!({
             "ok": true,
@@ -332,38 +334,22 @@ fn answer(state: &State, kind: u8, body: &[u8]) -> (u8, Vec<u8>) {
             let since = body.get(..8).map_or(-1, |b| i64::from_be_bytes(b.try_into().unwrap_or([0xff; 8])));
             reply_text(&crate::snapshot(since))
         }
-        super::CHART => chart(body),
+        super::CHART => chart(body, books),
         _ => refuse("bad_request", "unknown request"),
     }
 }
 
-/// A chart frame: drawn here, sent only when it differs from the one the phone holds.
-fn chart(body: &[u8]) -> (u8, Vec<u8>) {
-    let Ok(text) = std::str::from_utf8(body) else {
-        return refuse("bad_request", "CHART wants JSON text");
+/// A chart's data: gathered here, of which the phone is sent what it does not hold. It draws
+/// the frames itself.
+fn chart(body: &[u8], books: &Mutex<Books>) -> (u8, Vec<u8>) {
+    let request: charts::Request = match serde_json::from_slice(body) {
+        Ok(request) => request,
+        Err(e) => return refuse("bad_request", &format!("CHART wants a chart request: {e}")),
     };
-    let Ok(value) = serde_json::from_str::<Value>(text) else {
-        return refuse("bad_request", "CHART wants JSON");
-    };
-    let width = value["width"].as_u64().unwrap_or(0) as usize;
-    let height = value["height"].as_u64().unwrap_or(0) as usize;
-    if width == 0 || height == 0 || width * height > MAX_PIXELS {
-        return refuse("bad_request", "bad chart size");
+    match crate::chart_data(&request.ask) {
+        Ok(gathered) => (CHART_DATA, charts::pack(gathered, &request, books)),
+        Err(e) => reply(e.to_json()),
     }
-    let have = value["_have"].as_u64();
-    let mut pixels = vec![0u8; width * height * 4];
-    let drawn = crate::chart(text, &mut pixels);
-    let mut out: Value = serde_json::from_str(&drawn).unwrap_or_else(|_| json!({ "ok": false }));
-    if out["ok"].as_bool() != Some(true) {
-        return reply(out);
-    }
-    let hash = super::pixels_hash(&pixels);
-    out["_hash"] = json!(hash);
-    if have == Some(hash) {
-        return (SAME, out.to_string().into_bytes());
-    }
-    let encoded = super::encode_pixels(&pixels, width, height);
-    (FRAME, super::with_json(&out.to_string(), &encoded))
 }
 
 /// The report export, written here and sent back as the file.
@@ -546,10 +532,10 @@ fn signature() -> String {
         .and_then(|table| table.get("core").cloned())
         .map(|cores| cores.to_string())
         .unwrap_or_default();
-    let mut sig = format!("{:x}", super::pixels_hash(cores.as_bytes()));
+    let mut sig = format!("{:x}", super::fingerprint(cores.as_bytes()));
     for (name, path) in station_creds() {
         let content = std::fs::read(&path).unwrap_or_default();
-        sig.push_str(&format!(" {name}:{:x}", super::pixels_hash(&content)));
+        sig.push_str(&format!(" {name}:{:x}", super::fingerprint(&content)));
     }
     sig
 }

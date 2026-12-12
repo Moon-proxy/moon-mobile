@@ -12,4 +12,20 @@ expect object Crypto {
 
     /** Whether the phone can use biometrics of this kind and has one enrolled. */
     fun biometricsAvailable(context: PlatformContext, strong: Boolean): Boolean
+
+    /** What the phone's own biometric prompt may open the app with ([BioKinds]). */
+    fun biometricKinds(context: PlatformContext): BioKinds
+}
+
+/**
+ * What the phone's own prompt for reliable biometrics may accept. The prompt chooses between
+ * them itself: an app can neither ask for one kind alone nor learn which one answered.
+ */
+data class BioKinds(
+    /** A fingerprint. */
+    val finger: Boolean,
+    /** A face (or an iris) of the reliable kind: read by a 3D sensor, not the plain camera. */
+    val face: Boolean,
+) {
+    val any: Boolean get() = finger || face
 }

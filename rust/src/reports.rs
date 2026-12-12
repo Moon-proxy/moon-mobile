@@ -2,9 +2,9 @@
 //! in the data root, every core's whole history), read the way the terminal's own automation
 //! tools read it, with times on true UTC and profits in USDT.
 
-use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use moon_core::automation::reports::{self as auto, Scope};
 use moon_core::db;
@@ -180,12 +180,30 @@ pub(crate) fn day_stats(
 /// Args:
 ///     core: The chart's core.
 ///     coins: The spellings the report may file the market under: the market and its coin.
-pub(crate) fn session_profit(core: u64, coins: &[String], from_ms: i64, to_ms: i64) -> Option<f64> {
+pub(crate) fn session_profit(
+    core: u64,
+    coins: &[String],
+    wallets: &HashMap<u64, u64>,
+    from_ms: i64,
+    to_ms: i64,
+) -> Option<f64> {
     if sink().is_none() || coins.is_empty() {
         return None;
     }
     // The whole of it, however far back: the report keeps every trade.
     let (from, to) = (from_ms.max(1), to_ms.max(2));
+    // Funding another core of the same wallet files too is that core's to show.
+    let sharing: Vec<u64> = match wallets.get(&core) {
+        Some(wallet) => {
+            let mut cores: Vec<u64> = wallets.iter().filter(|(_, w)| *w == wallet).map(|(c, _)| *c).collect();
+            cores.sort_unstable();
+            cores
+        }
+        None => Vec::new(),
+    };
+    let copies = funding_doubles(&scope(&sharing, &HashMap::new()), &sharing, wallets, from.max(to - MAX_WINDOW_MS), to)
+        .sum(|copy| copy.core == core && coins.iter().any(|coin| coin.eq_ignore_ascii_case(&copy.coin)))
+        .usdt;
     let answer = auto::run(
         "reports_aggregate",
         &scope(&[core], &HashMap::new()),
@@ -200,7 +218,7 @@ pub(crate) fn session_profit(core: u64, coins: &[String], from_ms: i64, to_ms: i
         }),
     );
     match answer {
-        Ok(answer) => Some(answer["totals"]["profit_usdt_sum"].as_f64().unwrap_or(0.0)),
+        Ok(answer) => Some(answer["totals"]["profit_usdt_sum"].as_f64().unwrap_or(0.0) - copies),
         Err(e) => {
             log::debug!("сессия графика: {e}");
             None
@@ -265,6 +283,7 @@ fn is_manual(name: &str) -> bool {
 pub(crate) fn report(
     cores: &[u64],
     names: &HashMap<(u64, u64), String>,
+    wallets: &HashMap<u64, u64>,
     from_ms: i64,
     to_ms: i64,
     offset: usize,
@@ -287,26 +306,49 @@ pub(crate) fn report(
     });
     // The strategies of the period, for the filter's list: before the narrowing, so the list
     // keeps every choice while one is picked. Funding is listed apart, one entry per core.
-    let strategies = if offset > 0 { Value::Null } else { strategy_choices(&scope, &filter) };
+    // Funding one wallet was paid, filed by several of its cores: listed and counted once.
+    let doubles = funding_doubles(&scope, &cores, wallets, from, to);
+    let strategies = if offset > 0 { Value::Null } else { strategy_choices(&scope, &filter, &doubles) };
     narrow.apply(&mut filter);
-    let mut page = auto::run(
-        "reports_query",
-        &scope,
-        json!({
-            "filter": filter,
-            "fields": ROW_FIELDS,
-            "limit": limit.clamp(1, 500),
-            "offset": offset,
-        }),
-    )
-    .map_err(|e| e.to_string())?;
+    // The copies the narrowed report would have listed.
+    let left_out = doubles.sum(|copy| narrow.lists_funding_of(copy));
+    let mut fields: Vec<&str> = ROW_FIELDS.to_vec();
+    fields.push(RECORD_ID);
+    let mut offset = offset;
+    let mut page = loop {
+        let mut page = auto::run(
+            "reports_query",
+            &scope,
+            json!({
+                "filter": filter,
+                "fields": fields,
+                "limit": limit.clamp(1, 500),
+                "offset": offset,
+            }),
+        )
+        .map_err(|e| e.to_string())?;
+        let dropped = doubles.drop_from(&mut page);
+        let rows = page.get("rows").and_then(Value::as_array).map_or(0, Vec::len);
+        let more = page.get("has_more").and_then(Value::as_bool).unwrap_or(false);
+        let next = page.get("next_offset").and_then(Value::as_u64).map(|n| n as usize);
+        // A page of copies alone says nothing: the caller gets the next one that has a row.
+        match next {
+            Some(next) if dropped > 0 && rows == 0 && more && next > offset => offset = next,
+            _ => break page,
+        }
+    };
+    if let Some(total) = page.get("total_rows").and_then(Value::as_u64) {
+        page["total_rows"] = json!(total.saturating_sub(left_out.rows as u64));
+    }
     let totals = auto::run(
         "reports_aggregate",
         &scope,
         json!({ "filter": filter, "metrics": TOTAL_METRICS }),
     )
     .map_err(|e| e.to_string())?;
-    page["totals"] = totals.get("totals").cloned().unwrap_or(Value::Null);
+    let mut totals = totals.get("totals").cloned().unwrap_or(Value::Null);
+    left_out.take_from(&mut totals);
+    page["totals"] = totals;
     page["strategies"] = strategies;
     tag_funding(&scope, &mut page);
     let empty = page.get("total_rows").and_then(Value::as_u64) == Some(0)
@@ -316,13 +358,15 @@ pub(crate) fn report(
     }
     if let Some(map) = page.as_object_mut() {
         map.remove("text_is_data");
+        // The note that comes with the record id, which the page no longer carries.
+        map.remove("identity");
     }
     Ok(page)
 }
 
 /// The filter's list: `[name, trades, profit]` per strategy without the funding rows, then one
 /// `[~funding@<core>, 0, money]` per core that was paid or charged funding.
-fn strategy_choices(scope: &Scope, filter: &Value) -> Value {
+fn strategy_choices(scope: &Scope, filter: &Value, doubles: &Doubles) -> Value {
     let rows = |answer: Result<Value, _>| -> Vec<Value> {
         answer
             .ok()
@@ -359,9 +403,373 @@ fn strategy_choices(scope: &Scope, filter: &Value) -> Value {
             Some(other) => other.to_string(),
             None => continue,
         };
-        list.push(json!([format!("{FUNDING_CHOICE}{core}"), 0, cells.get(1).cloned().unwrap_or(Value::Null)]));
+        let mut money = cells.get(1).cloned().unwrap_or(Value::Null);
+        if let Ok(id) = core.parse::<u64>() {
+            // A core whose every funding row repeats another core's has no funding of its own.
+            if doubles.kept.get(&id) == Some(&0) {
+                continue;
+            }
+            let copies = doubles.sum(|copy| copy.core == id);
+            if let (true, Some(sum)) = (copies.rows > 0, money.as_f64()) {
+                money = json!(cents(sum - copies.usdt));
+            }
+        }
+        list.push(json!([format!("{FUNDING_CHOICE}{core}"), 0, money]));
     }
     Value::Array(list)
+}
+
+// ---------------------------------------------------------------------------------------------
+// One wallet's funding, filed by several of its cores
+
+/// The row's legacy display id: with the core, the coin and the time it tells one row from
+/// another on a page.
+const RECORD_ID: &str = "record_id";
+
+/// How far apart two cores may date one funding payment: each files it when it learns of it.
+const FUNDING_SAME_MS: i64 = 5 * 60_000;
+
+/// The most funding rows and trades the search for copies reads.
+const DOUBLES_MOST: usize = 200_000;
+
+/// One funding row as the report holds it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct FundingRow {
+    pub core: u64,
+    pub coin: String,
+    pub paid_ms: i64,
+    pub usdt: Option<f64>,
+    /// The amount in the account's own currency: what the exchange paid, the same on every core.
+    pub native: Option<f64>,
+    pub currency: String,
+    pub record: String,
+}
+
+impl FundingRow {
+    /// What tells the row from every other on a report page.
+    fn key(&self) -> String {
+        row_key(self.core, &self.coin, self.paid_ms, &self.record, self.native)
+    }
+}
+
+fn row_key(core: u64, coin: &str, paid_ms: i64, record: &str, native: Option<f64>) -> String {
+    let amount = native.map(|amount| format!("{amount:.8e}")).unwrap_or_default();
+    format!("{core}|{coin}|{paid_ms}|{record}|{amount}")
+}
+
+/// An exchange pays funding once, into the wallet; every core that trades the wallet files the
+/// payment in its own report. Of such copies one stays, the rest are these.
+#[derive(Debug, Default)]
+pub(crate) struct Doubles {
+    copies: Vec<FundingRow>,
+    keys: HashSet<String>,
+    /// How many funding rows each core of a shared wallet keeps.
+    kept: HashMap<u64, usize>,
+}
+
+/// What some of the copies add up to.
+#[derive(Debug, Default, PartialEq)]
+struct LeftOut {
+    rows: usize,
+    usdt: f64,
+    /// Copies the report could not value in USDT.
+    unvalued: usize,
+}
+
+impl LeftOut {
+    /// Take the copies out of a report's totals: funding counts in the money, not in the trades.
+    fn take_from(&self, totals: &mut Value) {
+        if self.rows == 0 {
+            return;
+        }
+        for metric in ["profit_usdt_sum", "funding_usdt"] {
+            if let Some(sum) = totals.get(metric).and_then(Value::as_f64) {
+                totals[metric] = json!(cents(sum - self.usdt));
+            }
+        }
+        if let Some(unvalued) = totals.get("unvalued").and_then(Value::as_u64) {
+            totals["unvalued"] = json!(unvalued.saturating_sub(self.unvalued as u64));
+        }
+    }
+}
+
+/// To the cent, as the report rounds its money.
+fn cents(value: f64) -> f64 {
+    (value * 100.0).round() / 100.0
+}
+
+impl Doubles {
+    fn sum(&self, pick: impl Fn(&FundingRow) -> bool) -> LeftOut {
+        let mut out = LeftOut::default();
+        for copy in self.copies.iter().filter(|copy| pick(copy)) {
+            out.rows += 1;
+            match copy.usdt {
+                Some(usdt) => out.usdt += usdt,
+                None => out.unvalued += 1,
+            }
+        }
+        out
+    }
+
+    /// Drop the copies from a page's rows, and the column that told them apart. Returns how
+    /// many rows went.
+    fn drop_from(&self, page: &mut Value) -> usize {
+        let Some(columns) = page.get("columns").and_then(Value::as_array).cloned() else {
+            return 0;
+        };
+        let at = |name: &str| columns.iter().position(|c| c.as_str() == Some(name));
+        let record_ix = at(RECORD_ID);
+        let place = (at("core"), at("coin"), at("close_utc_ms"), at("reason"));
+        let native_ix = at("profit_native");
+        let mut dropped = 0;
+        if let Some(rows) = page.get_mut("rows").and_then(Value::as_array_mut) {
+            let text = |cell: Option<&Value>| match cell {
+                Some(Value::String(text)) => text.clone(),
+                Some(Value::Null) | None => String::new(),
+                Some(other) => other.to_string(),
+            };
+            let before = rows.len();
+            rows.retain_mut(|row| {
+                let Some(cells) = row.as_array_mut() else { return true };
+                let copy = match place {
+                    (Some(core_ix), Some(coin_ix), Some(close_ix), Some(reason_ix)) if !self.keys.is_empty() => {
+                        cells.get(reason_ix).and_then(Value::as_str) == Some(FUNDING)
+                            && self.keys.contains(&row_key(
+                                text(cells.get(core_ix)).parse().unwrap_or(0),
+                                &text(cells.get(coin_ix)),
+                                cells.get(close_ix).and_then(Value::as_i64).unwrap_or_default(),
+                                &text(record_ix.and_then(|ix| cells.get(ix))),
+                                native_ix.and_then(|ix| cells.get(ix)).and_then(Value::as_f64),
+                            ))
+                    }
+                    _ => false,
+                };
+                if let Some(ix) = record_ix.filter(|ix| *ix < cells.len()) {
+                    cells.remove(ix);
+                }
+                !copy
+            });
+            dropped = before - rows.len();
+        }
+        if let (Some(ix), Some(columns)) = (record_ix, page.get_mut("columns").and_then(Value::as_array_mut)) {
+            columns.remove(ix);
+        }
+        dropped
+    }
+}
+
+impl Narrow {
+    /// Whether the narrowed report lists this funding row.
+    fn lists_funding_of(&self, row: &FundingRow) -> bool {
+        let coin = self.coin.trim().replace(['%', '_'], "").to_lowercase();
+        if !coin.is_empty() && !row.coin.to_lowercase().contains(&coin) {
+            return false;
+        }
+        let strategy = self.strategy.trim();
+        match strategy.strip_prefix(FUNDING_CHOICE) {
+            Some(core) => core.parse() == Ok(row.core),
+            // A strategy's trades carry no funding rows.
+            None => strategy.is_empty(),
+        }
+    }
+}
+
+/// Which of `rows` repeat a payment another core of the same wallet filed too.
+///
+/// Two rows are one payment when their cores trade one wallet and they name the same coin and
+/// the same amount within a few minutes of each other. Cores of different wallets are never
+/// matched: equal amounts on two accounts are two payments.
+///
+/// Args:
+///     rows: The funding rows of the cores in question.
+///     wallets: Core → the wallet its funding is paid into; equal for cores that share it.
+///     held: Whether a core's own trade on a coin was open at a moment: the payment stays with
+///         the core whose position it was paid on.
+///
+/// Returns:
+///     Indices into `rows` of the copies to leave out, ascending.
+fn copies_among(
+    rows: &[FundingRow],
+    wallets: &HashMap<u64, u64>,
+    held: &dyn Fn(u64, &str, i64) -> bool,
+) -> Vec<usize> {
+    // Wallet, coin, currency and amount (to nine digits) → the rows, in time order.
+    let mut groups: HashMap<(u64, String, String, String), Vec<usize>> = HashMap::new();
+    for (ix, row) in rows.iter().enumerate() {
+        let Some(wallet) = wallets.get(&row.core) else { continue };
+        let Some(amount) = row.native.or(row.usdt).filter(|a| a.is_finite()) else { continue };
+        // Valued in USDT alone, the amount is the report's own reckoning: its currency is USDT.
+        let currency = if row.native.is_some() { row.currency.to_uppercase() } else { "~USDT".to_owned() };
+        groups
+            .entry((*wallet, row.coin.to_uppercase(), currency, format!("{amount:.8e}")))
+            .or_default()
+            .push(ix);
+    }
+    let mut copies = Vec::new();
+    for group in groups.values_mut() {
+        group.sort_by_key(|ix| (rows[*ix].paid_ms, rows[*ix].core));
+        let mut start = 0;
+        while start < group.len() {
+            let first = rows[group[start]].paid_ms;
+            let end = start + group[start..].iter().take_while(|ix| rows[**ix].paid_ms - first <= FUNDING_SAME_MS).count();
+            let payment = &group[start..end];
+            start = end;
+            let mut cores: Vec<u64> = payment.iter().map(|ix| rows[*ix].core).collect();
+            cores.sort_unstable();
+            cores.dedup();
+            if cores.len() < 2 {
+                continue;
+            }
+            // The keeper: the core whose own position was open; of several or none, the one
+            // that filed the payment most often, then the lowest id.
+            let count = |core: u64| payment.iter().filter(|ix| rows[**ix].core == core).count();
+            let holding: Vec<u64> = cores
+                .iter()
+                .copied()
+                .filter(|core| {
+                    payment.iter().any(|ix| rows[*ix].core == *core && held(*core, &rows[*ix].coin, rows[*ix].paid_ms))
+                })
+                .collect();
+            let among = if holding.is_empty() { &cores } else { &holding };
+            let keeper = among.iter().copied().max_by(|a, b| count(*a).cmp(&count(*b)).then(b.cmp(a))).unwrap_or(cores[0]);
+            copies.extend(payment.iter().copied().filter(|ix| rows[*ix].core != keeper));
+        }
+    }
+    copies.sort_unstable();
+    copies
+}
+
+/// Every row of a query, read page by page; at most `most`.
+fn all_rows(scope: &Scope, filter: &Value, fields: &[&str], most: usize) -> Vec<Vec<Value>> {
+    let mut out: Vec<Vec<Value>> = Vec::new();
+    let mut offset = 0usize;
+    while out.len() < most {
+        let answer = match auto::run(
+            "reports_query",
+            scope,
+            json!({ "filter": filter, "fields": fields, "limit": 1000, "offset": offset }),
+        ) {
+            Ok(answer) => answer,
+            Err(e) => {
+                log::debug!("отчёт, все строки: {e}");
+                break;
+            }
+        };
+        let rows = answer.get("rows").and_then(Value::as_array).cloned().unwrap_or_default();
+        let got = rows.len();
+        out.extend(rows.into_iter().filter_map(|row| row.as_array().cloned()));
+        let more = answer.get("has_more").and_then(Value::as_bool).unwrap_or(false);
+        let next = answer.get("next_offset").and_then(Value::as_u64).map_or(offset + got, |n| n as usize);
+        if !more || got == 0 || next <= offset {
+            break;
+        }
+        offset = next;
+    }
+    out
+}
+
+/// What the last search for copies was asked and what it found: the export reads the same
+/// period page after page.
+type DoublesHeld = (u64, Vec<u64>, Vec<(u64, u64)>, i64, i64, Arc<Doubles>);
+static DOUBLES: Mutex<Option<DoublesHeld>> = Mutex::new(None);
+
+/// The funding copies among `cores` over [`from`, `to`]: nothing is read unless two of the
+/// cores share a wallet.
+fn funding_doubles(scope: &Scope, cores: &[u64], wallets: &HashMap<u64, u64>, from: i64, to: i64) -> Arc<Doubles> {
+    let mut sharing: Vec<u64> = cores
+        .iter()
+        .copied()
+        .filter(|core| {
+            wallets.get(core).is_some_and(|wallet| {
+                cores.iter().any(|other| other != core && wallets.get(other) == Some(wallet))
+            })
+        })
+        .collect();
+    sharing.sort_unstable();
+    sharing.dedup();
+    if sharing.is_empty() || sink().is_none() {
+        return Arc::new(Doubles::default());
+    }
+    let generation = generation();
+    let of: Vec<(u64, u64)> = sharing.iter().map(|core| (*core, wallets[core])).collect();
+    {
+        let held = DOUBLES.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((g, c, w, f, t, found)) = held.as_ref() {
+            if (*g, c.as_slice(), w.as_slice(), *f, *t) == (generation, &sharing[..], &of[..], from, to) {
+                return Arc::clone(found);
+            }
+        }
+    }
+    let ids: Vec<String> = sharing.iter().map(u64::to_string).collect();
+    let cell_text = |cell: Option<&Value>| match cell {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Null) | None => String::new(),
+        Some(other) => other.to_string(),
+    };
+    let rows: Vec<FundingRow> = all_rows(
+        scope,
+        &json!({ "cores": ids, "from_ms": from, "to_ms": to, "reason": [FUNDING] }),
+        &["core", "coin", "close_utc_ms", "profit_usdt", "profit_native", "currency", RECORD_ID],
+        DOUBLES_MOST,
+    )
+    .into_iter()
+    .map(|row| FundingRow {
+        core: cell_text(row.first()).parse().unwrap_or(0),
+        coin: cell_text(row.get(1)),
+        paid_ms: row.get(2).and_then(Value::as_i64).unwrap_or_default(),
+        usdt: row.get(3).and_then(Value::as_f64),
+        native: row.get(4).and_then(Value::as_f64),
+        currency: cell_text(row.get(5)),
+        record: cell_text(row.get(6)),
+    })
+    .collect();
+    // Which core's own trades held each coin, read only for the coins paid on more than one core.
+    let no_trades = |_: u64, _: &str, _: i64| false;
+    let candidates = copies_among(&rows, wallets, &no_trades);
+    let mut coins: Vec<String> = candidates.iter().map(|ix| rows[*ix].coin.clone()).collect();
+    coins.sort_unstable();
+    coins.dedup();
+    let mut open: HashMap<(u64, String), Vec<(i64, i64)>> = HashMap::new();
+    if !coins.is_empty() {
+        let until = to.saturating_add(FUNDING_POSITION_MS);
+        for row in all_rows(
+            scope,
+            &json!({
+                "cores": ids,
+                "coins": coins,
+                "from_ms": from.max(until - MAX_WINDOW_MS + 1),
+                "to_ms": until,
+                "exclude_reason": [FUNDING],
+            }),
+            &["core", "coin", "open_utc_ms", "close_utc_ms"],
+            DOUBLES_MOST,
+        ) {
+            let core = cell_text(row.first()).parse().unwrap_or(0);
+            let (Some(opened), Some(closed)) = (row.get(2).and_then(Value::as_i64), row.get(3).and_then(Value::as_i64))
+            else {
+                continue;
+            };
+            open.entry((core, cell_text(row.get(1)).to_uppercase())).or_default().push((opened, closed));
+        }
+    }
+    let held = |core: u64, coin: &str, at: i64| {
+        open.get(&(core, coin.to_uppercase())).is_some_and(|spans| {
+            spans.iter().any(|(opened, closed)| *opened - FUNDING_SAME_MS <= at && at <= *closed + FUNDING_SAME_MS)
+        })
+    };
+    let copies: Vec<FundingRow> = copies_among(&rows, wallets, &held).into_iter().map(|ix| rows[ix].clone()).collect();
+    let mut kept: HashMap<u64, usize> = HashMap::new();
+    for row in &rows {
+        *kept.entry(row.core).or_default() += 1;
+    }
+    for copy in &copies {
+        if let Some(n) = kept.get_mut(&copy.core) {
+            *n = n.saturating_sub(1);
+        }
+    }
+    let found = Arc::new(Doubles { keys: copies.iter().map(FundingRow::key).collect(), copies, kept });
+    *DOUBLES.lock().unwrap_or_else(|e| e.into_inner()) = Some((generation, sharing, of, from, to, Arc::clone(&found)));
+    found
 }
 
 /// Funding rows get the strategy of the position they were paid on (column
@@ -651,5 +1059,102 @@ mod tests {
         assert_eq!(filter["strategy_name"], "AI - 1");
         assert!(filter.get("exclude_reason").is_none());
         assert!(is_manual("#0@12") && !is_manual("#0@") && !is_manual("#5@2"));
+    }
+
+    fn paid(core: u64, coin: &str, at_ms: i64, amount: f64, record: &str) -> FundingRow {
+        FundingRow {
+            core,
+            coin: coin.into(),
+            paid_ms: at_ms,
+            usdt: Some(amount),
+            native: Some(amount),
+            currency: "USDT".into(),
+            record: record.into(),
+        }
+    }
+
+    const HOUR: i64 = 3_600_000;
+
+    #[test]
+    fn one_wallets_funding_filed_by_two_cores_is_one_payment() {
+        // Cores 1 and 2 trade one wallet, core 3 another.
+        let wallets = HashMap::from([(1, 77), (2, 77), (3, 99)]);
+        let rows = vec![
+            paid(1, "IOTX", 10 * HOUR, 22.03, "a"),
+            // The same payment as core 2 filed it, two seconds later.
+            paid(2, "IOTX", 10 * HOUR + 2_000, 22.03, "b"),
+            // Another account paid the same amount: its own payment.
+            paid(3, "IOTX", 10 * HOUR, 22.03, "c"),
+            // The next payment, eight hours on, on core 2 alone.
+            paid(2, "IOTX", 18 * HOUR, 22.03, "d"),
+            // Another coin and another amount at the same moment.
+            paid(2, "SOL", 10 * HOUR, -1.5, "e"),
+            paid(1, "SOL", 10 * HOUR, -1.4, "f"),
+        ];
+        // Core 2's own trade held IOTX: the payment stays with it, core 1's row is the copy.
+        let held = |core: u64, coin: &str, _: i64| core == 2 && coin == "IOTX";
+        assert_eq!(copies_among(&rows, &wallets, &held), vec![0]);
+        // Nobody's trade is known: the lowest core keeps it.
+        let nobody = |_: u64, _: &str, _: i64| false;
+        assert_eq!(copies_among(&rows, &wallets, &nobody), vec![1]);
+        // No shared wallet, nothing is a copy.
+        let apart = HashMap::from([(1, 1), (2, 2), (3, 3)]);
+        assert!(copies_among(&rows, &apart, &nobody).is_empty());
+        assert!(copies_among(&rows, &HashMap::new(), &nobody).is_empty());
+    }
+
+    #[test]
+    fn copies_leave_the_page_and_the_totals() {
+        let copy = paid(1, "IOTX", 10 * HOUR, 22.03, "a");
+        let doubles = Doubles {
+            keys: HashSet::from([copy.key()]),
+            copies: vec![copy],
+            kept: HashMap::from([(1, 0), (2, 3)]),
+        };
+        let mut page = json!({
+            "columns": ["core", "coin", "close_utc_ms", "profit_native", "reason", "record_id"],
+            "rows": [
+                ["1", "IOTX", 10 * HOUR, 22.03, "funding", "a"],
+                ["2", "IOTX", 10 * HOUR + 2_000, 22.03, "funding", "b"],
+                // A trade with the copy's place and time is a trade.
+                ["1", "IOTX", 10 * HOUR, 22.03, "sell", "a"],
+                // Another payment the core filed at that very moment is its own.
+                ["1", "IOTX", 10 * HOUR, 3.5, "funding", "a"],
+            ],
+        });
+        assert_eq!(doubles.drop_from(&mut page), 1);
+        assert_eq!(page["columns"], json!(["core", "coin", "close_utc_ms", "profit_native", "reason"]));
+        assert_eq!(
+            page["rows"],
+            json!([
+                ["2", "IOTX", 10 * HOUR + 2_000, 22.03, "funding"],
+                ["1", "IOTX", 10 * HOUR, 22.03, "sell"],
+                ["1", "IOTX", 10 * HOUR, 3.5, "funding"]
+            ])
+        );
+
+        let mut totals = json!({ "trades": 4, "profit_usdt_sum": 60.5, "funding_usdt": 44.06, "unvalued": 0 });
+        doubles.sum(|_| true).take_from(&mut totals);
+        assert_eq!(totals, json!({ "trades": 4, "profit_usdt_sum": 38.47, "funding_usdt": 22.03, "unvalued": 0 }));
+
+        // What a narrowed report would have listed of the copies.
+        let all = Narrow::default();
+        let other_coin = Narrow { coin: "sol".into(), ..Default::default() };
+        let this_coin = Narrow { coin: "iot".into(), ..Default::default() };
+        let its_funding = Narrow { strategy: "~funding@1".into(), ..Default::default() };
+        let others_funding = Narrow { strategy: "~funding@2".into(), ..Default::default() };
+        let a_strategy = Narrow { strategy: "AI - 1".into(), ..Default::default() };
+        let rows = |narrow: &Narrow| doubles.sum(|copy| narrow.lists_funding_of(copy)).rows;
+        assert_eq!(
+            [rows(&all), rows(&other_coin), rows(&this_coin), rows(&its_funding), rows(&others_funding), rows(&a_strategy)],
+            [1, 0, 1, 1, 0, 0]
+        );
+    }
+
+    #[test]
+    fn a_page_without_copies_only_loses_the_record_column() {
+        let mut page = json!({ "columns": ["core", "reason", "record_id"], "rows": [["1", "funding", "a"], ["2", "sell", null]] });
+        assert_eq!(Doubles::default().drop_from(&mut page), 0);
+        assert_eq!(page, json!({ "columns": ["core", "reason"], "rows": [["1", "funding"], ["2", "sell"]] }));
     }
 }

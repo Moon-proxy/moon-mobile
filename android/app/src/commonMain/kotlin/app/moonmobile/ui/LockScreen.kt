@@ -64,7 +64,10 @@ fun LockScreen() {
     var error by remember { mutableStateOf<String?>(null) }
     var checking by remember { mutableStateOf(false) }
     var forgot by remember { mutableStateOf(false) }
-    val bio = AppLock.biometricsOn() && AppLock.available(context, strong = true)
+    // What of the fingerprint and the face opens the app, by the settings and by what the
+    // phone's prompt takes; nothing unless all the prompt takes is switched on.
+    val opens = remember(settings) { AppLock.opensWith(context) }
+    val bio = opens.any
     // Seconds until the next try after too many wrong passwords; counts down on screen.
     var waitSec by remember { mutableStateOf(0L) }
     LaunchedEffect(Unit) {
@@ -152,8 +155,8 @@ fun LockScreen() {
                 ) {
                     Text(
                         when {
-                            settings.finger && settings.face -> "Отпечаток или лицо"
-                            settings.face -> "Распознавание лица"
+                            opens.finger && opens.face -> "Отпечаток или лицо"
+                            opens.face -> "Распознавание лица"
                             else -> "Отпечаток пальца"
                         },
                     )

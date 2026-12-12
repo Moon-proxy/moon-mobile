@@ -785,7 +785,7 @@ private fun GroupHeader(
                     color = Palette.textDim,
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(if (open) "▾" else "▸", style = MaterialTheme.typography.titleMedium, color = Palette.textDim)
+                FoldArrow(open)
             }
             if (byServer) {
                 Text(serverLoad(cores, pings), style = MaterialTheme.typography.labelMedium, color = Palette.textDim)
@@ -1049,6 +1049,16 @@ private fun CoreCard(
                     if (hidden) "Баланс $MASKED" else "Баланс ${formatAmount(balance.total)} ${balance.currency}",
                     style = MaterialTheme.typography.bodyMedium,
                 )
+                // A spot core's own figure counts its account currency alone: the coins it
+                // holds, free or standing in a sell order, are told beside it.
+                val inCoins = balance.inCoins
+                if (inCoins != null) {
+                    val unpriced = if (balance.coinsUnpriced > 0) " · без цены: ${balance.coinsUnpriced}" else ""
+                    Text(
+                        if (hidden) "В монетах $MASKED" else "В монетах ${formatAmount(inCoins)} USDT$unpriced",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             }
             val health = healthLine(core, ping)
             if (health.isNotEmpty()) {
@@ -1524,7 +1534,8 @@ private fun StrategyCores(cores: List<Core>, onOpen: (Core) -> Unit) {
                             color = Palette.textDim,
                         )
                     }
-                    Text("›", style = MaterialTheme.typography.headlineSmall, color = Palette.textDim)
+                    // The arrow of everything that opens, the one the folders below it use.
+                    FoldArrow(open = false)
                 }
             }
         }
@@ -1667,12 +1678,7 @@ private fun CoreStrategies(
                                 modifier = Modifier.padding(horizontal = 8.dp),
                             )
                             // ▾ open, ▸ folded: the whole row folds and unfolds the folder.
-                            Text(
-                                if (isFolded) "▸" else "▾",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = Palette.accent,
-                                modifier = Modifier.padding(end = 8.dp),
-                            )
+                            FoldArrow(open = !isFolded, modifier = Modifier.padding(end = 8.dp))
                         }
                     }
                 }

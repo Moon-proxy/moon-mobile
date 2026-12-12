@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import app.moonmobile.core.Session
 import app.moonmobile.json.JSONArray
 import app.moonmobile.json.JSONObject
+import kotlinx.coroutines.delay
 
 /**
  * Readable names for the markets a core names by an index: Hyperliquid spot's `@156` is
@@ -46,12 +47,28 @@ internal object MarketTitles {
     }
 }
 
-/** What to show for a market: [MarketTitles.of], asking the bridge for an index it does not know yet. */
+/**
+ * What to show for a market: [MarketTitles.of], asking the bridge for an index it does not know yet.
+ *
+ * Asked again while the index stays on screen without a name: a core that has just connected
+ * names its orders before its catalog is in, and one asking would leave the index standing.
+ */
 @Composable
 internal fun marketTitle(core: Long, market: String): String {
     val title = MarketTitles.of(core, market)
     if (title == market && MarketTitles.indexed(market)) {
-        LaunchedEffect(core, market) { MarketTitles.fetch(core, market) }
+        LaunchedEffect(core, market) {
+            var wait = TITLE_ASK_AGAIN_MS
+            while (MarketTitles.of(core, market) == market) {
+                MarketTitles.fetch(core, market)
+                delay(wait)
+                wait = (wait * 2).coerceAtMost(TITLE_ASK_AGAIN_MOST_MS)
+            }
+        }
     }
     return title
 }
+
+// How soon an index without a name is asked about again, and the longest it waits between askings.
+private const val TITLE_ASK_AGAIN_MS = 5_000L
+private const val TITLE_ASK_AGAIN_MOST_MS = 60_000L

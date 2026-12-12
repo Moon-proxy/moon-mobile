@@ -1,5 +1,6 @@
 package app.moonmobile.core
 
+import app.moonmobile.platform.BioKinds
 import app.moonmobile.platform.Crypto
 import app.moonmobile.platform.PlatformContext as Context
 import app.moonmobile.platform.prefsOf
@@ -178,9 +179,26 @@ object AppLock {
         if (Crypto.elapsedMs() - away >= s.afterSec * 1000L) lockedFlow.value = true
     }
 
-    /** Whether this phone can use a kind of biometrics, and has one enrolled. */
-    fun available(context: Context, strong: Boolean): Boolean = Crypto.biometricsAvailable(context, strong)
+    /** What the phone's own prompt may open the app with. */
+    fun kinds(context: Context): BioKinds = Crypto.biometricKinds(context)
 
-    /** Whether the fingerprint or face is switched on. */
-    fun biometricsOn(): Boolean = settingsFlow.value.let { it.face || it.finger }
+    /**
+     * Which of the fingerprint and the face open the app: nothing, unless every kind the phone's
+     * prompt may accept is switched on.
+     *
+     * The phone's prompt chooses between the fingerprint and the face itself. An app can neither
+     * ask it for one of them nor learn which one answered, so a kind switched off here can only
+     * be kept out by not showing the prompt at all. Showing it because the face is on, on a
+     * phone that takes a fingerprint, let a fingerprint that was switched off open the app.
+     */
+    fun opensWith(settings: Settings, kinds: BioKinds): BioKinds {
+        val none = BioKinds(finger = false, face = false)
+        if (!settings.passwordSet) return none
+        val finger = settings.finger && kinds.finger
+        val face = settings.face && kinds.face
+        val refused = (kinds.finger && !finger) || (kinds.face && !face)
+        return if (refused) none else BioKinds(finger, face)
+    }
+
+    fun opensWith(context: Context): BioKinds = opensWith(settingsFlow.value, kinds(context))
 }

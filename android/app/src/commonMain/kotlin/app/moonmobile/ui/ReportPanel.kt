@@ -258,6 +258,9 @@ internal fun ReportPanel(
     var rows by remember { mutableStateOf<List<ReportRow>>(emptyList()) }
     var totals by remember { mutableStateOf<ReportTotals?>(null) }
     var hasMore by remember { mutableStateOf(false) }
+    // Where the next page starts, as the report says: it leaves some rows out of a page (funding
+    // another core of the same account filed too), so the rows on screen do not count it.
+    var nextOffset by remember { mutableStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     var reload by remember { mutableIntStateOf(0) }
@@ -309,6 +312,7 @@ internal fun ReportPanel(
         rows = withKeys(if (offset == 0) page else rows + page)
         totals = parseTotals(reply.json.optJSONObject("totals"))
         hasMore = reply.json.optBoolean("has_more", false)
+        nextOffset = reply.json.optInt("next_offset", rows.size)
         reply.json.optJSONArray("strategies")?.let { strategies = parseStrategies(it) }
         if (offset == 0) emptyHint = reply.json.optJSONObject("empty_hint")
         return true
@@ -493,7 +497,7 @@ internal fun ReportPanel(
             }
             if (hasMore) {
                 item {
-                    TextButton(onClick = { scope.launch { read(rows.size) } }) {
+                    TextButton(onClick = { scope.launch { read(nextOffset) } }) {
                         Text("Показать ещё", color = Palette.accent)
                     }
                 }

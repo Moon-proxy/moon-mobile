@@ -272,11 +272,7 @@ private fun AccountBlock(
                 .combinedClickable(onClick = onToggle, onLongClick = onRename)
                 .padding(horizontal = 10.dp, vertical = 10.dp),
         ) {
-            Text(
-                if (expanded) "▾" else "▸",
-                style = MaterialTheme.typography.titleSmall,
-                color = Palette.textDim,
-            )
+            FoldArrow(expanded)
             Spacer(Modifier.width(6.dp))
             Text(
                 title,

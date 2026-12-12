@@ -1816,6 +1816,11 @@ dependencies = [
  "iana-time-zone",
  "libc",
  "log",
+ "moon-core-settings",
+ "moon-market-record",
+ "moon-report-model",
+ "moon-strategy-ops",
+ "moon-tape-model",
  "moonproto",
  "rayon",
  "rusqlite",
@@ -1828,11 +1833,37 @@ dependencies = [
  "toml",
  "toml_edit",
  "touche",
- "unicode-casefold",
+ "tungstenite",
  "ureq",
  "uuid",
  "windows-sys 0.61.2",
  "zeroize",
+ "zip",
+]
+
+[[package]]
+name = "moon-core-settings"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "moonproto",
+]
+
+[[package]]
+name = "moon-market-record"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "chrono",
+ "flate2",
+ "libc",
+ "log",
+ "moon-tape-model",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "ureq",
  "zip",
 ]
 
@@ -1858,6 +1889,34 @@ dependencies = [
  "toml",
  "ureq",
  "zeroize",
+]
+
+[[package]]
+name = "moon-report-model"
+version = "0.1.0"
+dependencies = [
+ "chrono-tz",
+ "moon-tape-model",
+ "serde",
+ "unicode-casefold",
+]
+
+[[package]]
+name = "moon-strategy-ops"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "moonproto",
+]
+
+[[package]]
+name = "moon-tape-model"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "rayon",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1887,7 +1946,7 @@ dependencies = [
 [[package]]
 name = "moonproto"
 version = "0.1.0"
-source = "git+https://github.com/Moonbot-Tech/MoonProtoBeta#5a50fe07769aa81efb14c55c440cfa1db022e6a4"
+source = "git+https://github.com/Moonbot-Tech/MoonProtoBeta#cb9ba0c60c516f89641a2e10300176dabc13c081"
 dependencies = [
  "aes-gcm 0.10.3",
  "base64 0.22.1",
@@ -2227,7 +2286,7 @@ dependencies = [
 [[package]]
 name = "polling"
 version = "3.11.0"
-source = "git+https://github.com/Moonbot-Tech/MoonProtoBeta#5a50fe07769aa81efb14c55c440cfa1db022e6a4"
+source = "git+https://github.com/Moonbot-Tech/MoonProtoBeta#cb9ba0c60c516f89641a2e10300176dabc13c081"
 dependencies = [
  "cfg-if",
  "concurrent-queue",
@@ -3418,6 +3477,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
 dependencies = [
  "core_maths",
+]
+
+[[package]]
+name = "tungstenite"
+version = "0.30.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e48ac77174b19c110a50ab2128b24215ac9cb40e0e12e093fb602d175c569d22"
+dependencies = [
+ "bytes",
+ "data-encoding",
+ "http",
+ "httparse",
+ "log",
+ "rand 0.10.4",
+ "sha1 0.11.0",
+ "thiserror 2.0.20",
 ]
 
 [[package]]
