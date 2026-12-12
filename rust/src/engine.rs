@@ -25,8 +25,7 @@ use serde_json::{json, Value};
 use crate::api::{ok, ApiError, ApiResult, Call, ChartRequest, MarketData, RunSwitchName};
 use crate::cards::{self, CardDto, CardKey, Spark};
 use crate::chart::{
-    self, BookLevel, Candle, Captions, ChartData, LineRole, OrderLine, PriceWindow, Scale, TickPoint,
-    View,
+    self, BookLevel, Candle, Captions, ChartData, LineRole, OrderLine, TickPoint,
 };
 use crate::rank::{self, RankBy, RankInterval, RankRow, Ranker};
 use moon_core::config::{MoveGestureCommand, MoveKind, MoveSide};
@@ -60,9 +59,6 @@ const HELD_TICKS_BACK_MS: i64 = 24 * 3_600_000;
 const HELD_TICKS_MAX: usize = 250_000;
 const HELD_TICKS_CHARTS: usize = 8;
 const HELD_TICKS_IDLE: Duration = Duration::from_secs(600);
-/// The narrowest and the widest window a frame may show.
-const MIN_SPAN_MS: i64 = 5_000;
-const MAX_SPAN_MS: i64 = 12 * 3_600_000;
 /// A detect is printed over its market's chart for this long after it fired.
 const DETECT_NOTE_MS: f64 = 600_000.0;
 /// Five-minute bars a detect card's thumbnail is asked with; the line itself is the last day.
@@ -85,6 +81,71 @@ const DEMO_TRADES_MS: i64 = 15 * 60_000;
 
 /// One chart: a market as one core sees it.
 type ChartKey = (CoreId, String);
+
+/// The stretch of a chart its data is asked for, and the parts that can be left out.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ChartAsk {
+    pub core: u64,
+    pub market: String,
+    /// The window's left edge, Unix ms.
+    pub from_ms: i64,
+    /// How far before it the trades are wanted from: the rolling volume at the window's left
+    /// edge sums the trades that came just before it.
+    #[serde(default)]
+    pub lead_ms: i64,
+    /// The window's right edge.
+    pub to_ms: i64,
+    /// Trades wanted past the right edge too, this far: what a held window slides into.
+    #[serde(default)]
+    pub ahead_ms: i64,
+    /// When the trading session began: the chart shows what the market's trades closed since
+    /// then made. Absent shows no session.
+    #[serde(default)]
+    pub session_from_ms: Option<i64>,
+    /// The futures mark price line and the market's liquidations (Settings → График).
+    #[serde(default)]
+    pub mark_line: bool,
+    #[serde(default)]
+    pub liquidations: bool,
+}
+
+/// What a chart draws, gathered, and what its reply says beside the picture.
+pub struct Gathered {
+    pub data: ChartData,
+    pub beside: crate::frame::Beside,
+    /// The time of the market's newest trade: what the drawing side learns the exchange
+    /// clock's lead from.
+    pub newest_trade_ms: Option<i64>,
+    /// The market runs on an exchange's clock; the demo's runs on the device's.
+    pub exchange: bool,
+    pub floors: Floors,
+}
+
+/// The oldest moment each of a chart's histories reaches back to on this side, moved in steps:
+/// what is older is not handed out. A history loses its oldest entries all the time; a phone
+/// that keeps a copy and checks it against this side's would find them differ with every entry
+/// lost. Between two steps the two hold the same.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Floors {
+    pub ticks: i64,
+    pub candles: i64,
+    /// The mark line and the liquidations.
+    pub extras: i64,
+}
+
+impl Floors {
+    /// Nothing is cut: the demo's histories are made anew for every stretch asked.
+    pub(crate) const NONE: Floors = Floors { ticks: i64::MIN, candles: i64::MIN, extras: i64::MIN };
+}
+
+/// The step the trades' floor moves by, and the candles' and the mark line's.
+const TICKS_FLOOR_STEP_MS: i64 = 30_000;
+const HISTORY_FLOOR_STEP_MS: i64 = 600_000;
+
+/// The next multiple of `step` above `at`.
+fn step_above(at: i64, step: i64) -> i64 {
+    (at.div_euclid(step) + 1).saturating_mul(step)
+}
 /// How long a caller waits for the owner to answer a command.
 const CALL_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -136,8 +197,8 @@ struct Shared {
     pings_at: Mutex<Option<Instant>>,
     /// The strategy name of the newest detect on each market; replaced with every snapshot.
     detect_notes: Mutex<Arc<HashMap<ChartKey, String>>>,
-    /// The price window each chart's last frame used and when: the scale eases over time.
-    windows: Mutex<HashMap<ChartKey, (PriceWindow, Instant)>>,
+    /// What the charts keep between frames: each one's price window, each core's clock lead.
+    frames: crate::frame::Frames,
     /// Leverage figures of each chart's market, re-read every few seconds.
     figures: Mutex<HashMap<ChartKey, (Instant, Value)>>,
     /// Thumbnails and deltas of the detect cards.
@@ -170,8 +231,6 @@ struct Shared {
     trades: Mutex<HashMap<ChartKey, (u64, Instant, Arc<Vec<TradeMark>>)>>,
     /// The newest closed trade, the generation it was read at and when.
     last_deal: Mutex<(u64, Option<Instant>, Option<crate::reports::LastDeal>)>,
-    /// Each core's learnt clock lead over this device and when it was last updated.
-    leads: Mutex<HashMap<u64, (f64, Instant)>>,
     /// Charts whose closed trades are being re-read in the background right now.
     trades_reading: Mutex<HashSet<ChartKey>>,
     /// Each chart's session result — the profit of its trades closed since the session began,
@@ -188,10 +247,6 @@ struct Shared {
 
 /// How often the chart's ping figures change.
 const PING_EVERY: Duration = Duration::from_secs(5);
-
-/// How fast the learnt clock lead eases back, ms per second: slow enough that the chart's right
-/// edge never visibly slows, fast enough to follow a clock that was corrected.
-const LEAD_EASE_PER_S: f64 = 15.0;
 
 /// A chart's closed trades are re-read at least this often, and never more often than the gap.
 const TRADES_REREAD: Duration = Duration::from_secs(60);
@@ -286,7 +341,7 @@ impl Engine {
             pings: Mutex::new(Arc::new(HashMap::new())),
             pings_at: Mutex::new(None),
             detect_notes: Mutex::new(Arc::new(HashMap::new())),
-            windows: Mutex::new(HashMap::new()),
+            frames: crate::frame::Frames::default(),
             figures: Mutex::new(HashMap::new()),
             sparks: Mutex::new(HashMap::new()),
             cards_dirty: AtomicBool::new(false),
@@ -302,7 +357,6 @@ impl Engine {
             entries: Mutex::new(Arc::new(HashMap::new())),
             trades: Mutex::new(HashMap::new()),
             last_deal: Mutex::new((u64::MAX, None, None)),
-            leads: Mutex::new(HashMap::new()),
             trades_reading: Mutex::new(HashSet::new()),
             sessions: Mutex::new(HashMap::new()),
             sessions_reading: Mutex::new(HashSet::new()),
@@ -500,55 +554,77 @@ impl Engine {
     /// Asking for a frame is also what keeps the chart's market open: the owner subscribes the
     /// markets that were drawn within [`CHART_KEEP`] and drops the rest.
     pub fn chart(&self, request: &ChartRequest, pixels: &mut [u8]) -> ApiResult<Value> {
-        let (width, height) = (request.width, request.height);
-        let bytes = u64::from(width) * u64::from(height) * 4;
-        if !(64..=8192).contains(&width) || !(64..=8192).contains(&height) {
-            return Err(ApiError::new("bad_request", "width and height must be 64..=8192"));
-        }
-        if pixels.len() as u64 != bytes {
-            return Err(ApiError::new(
-                "bad_request",
-                format!("the buffer holds {} bytes, the frame needs {bytes}", pixels.len()),
-            ));
-        }
+        crate::frame::check(request, pixels)?;
         let market = request.market.trim();
-        if market.is_empty() {
-            return Err(ApiError::new("bad_request", "no market"));
-        }
         let core = request.core;
         if !self.shared.cores.contains(&core) {
             return Err(ApiError::new("not_found", format!("no core {core}")));
         }
-
         let now = moon_core::util::now_unix_ms_i64();
-        let span = request.span_ms.clamp(MIN_SPAN_MS, MAX_SPAN_MS);
-        let live = request.end_ms.is_none();
         let synthetic = self.shared.synthetic.contains(&core);
         let source = self.shared.market.get();
-        // "The present" is this device's clock moved by how far the exchange's clock runs ahead
-        // of it, so the newest trades do not fall off the right edge. The lead is learnt from the
-        // trades and kept, easing back slowly: taking the newest trade's time itself made the
-        // chart stand still between trades and leap when one came.
+        let newest = source.filter(|_| !synthetic).and_then(|source| source.latest_trade_ms(core, market));
+        let timing = self.shared.frames.timing(request, now, !synthetic && source.is_some(), newest);
+        let ask = ChartAsk {
+            core,
+            market: market.to_string(),
+            from_ms: timing.from_ms,
+            lead_ms: timing.lead_ms(),
+            to_ms: timing.to_ms,
+            ahead_ms: 0,
+            session_from_ms: request.session_from_ms,
+            mark_line: request.mark_line,
+            liquidations: request.liquidations,
+        };
+        let mut gathered = self.gather(&ask, now, timing.present)?;
+        let meta = self.shared.frames.draw(request, &timing, &mut gathered.data, &gathered.beside, pixels)?;
+        Ok(ok(meta))
+    }
+
+    /// What a chart draws over the stretch `ask` names, for the station's gateway: the phone
+    /// keeps it and draws the frames itself. Asking is what keeps the chart's market open, as
+    /// asking for a frame is.
+    pub fn chart_data(&self, ask: &ChartAsk) -> ApiResult<Gathered> {
+        let market = ask.market.trim();
+        if market.is_empty() {
+            return Err(ApiError::new("bad_request", "no market"));
+        }
+        if !self.shared.cores.contains(&ask.core) {
+            return Err(ApiError::new("not_found", format!("no core {}", ask.core)));
+        }
+        let now = moon_core::util::now_unix_ms_i64();
+        let synthetic = self.shared.synthetic.contains(&ask.core);
+        // The candles and the mark line reach back from this side's present, as a frame's do.
         let mut present = now;
-        if let (true, false, Some(source)) = (live, synthetic, source) {
+        if let (false, Some(source)) = (synthetic, self.shared.market.get()) {
             let observed = source
-                .latest_trade_ms(core, market)
+                .latest_trade_ms(ask.core, market)
                 .map(|newest| newest - now)
                 .filter(|lead| *lead > 0 && *lead < 600_000);
-            present = now + self.clock_lead(core, observed);
+            present = now + self.shared.frames.clock_lead(ask.core, observed);
         }
-        // Following the present leaves a tenth of the window empty on the right, as the
-        // terminal does, so the last trade is not drawn against the order book's edge.
-        let to_ms = request.end_ms.unwrap_or(present + span / 10);
-        let from_ms = to_ms - span;
-        // The rolling volume at the window's left edge sums trades from just before it.
-        let lead = chart::volume_interval_ms(span);
+        self.gather(ask, now, present)
+    }
+
+    /// Gather what a chart draws: the trades of the stretch, the book, the candles, the mark
+    /// line and the liquidations, the own orders' lines and trades, the corner texts.
+    fn gather(&self, ask: &ChartAsk, now: i64, present: i64) -> ApiResult<Gathered> {
+        let core = ask.core;
+        let market = ask.market.trim();
+        let synthetic = self.shared.synthetic.contains(&core);
+        let source = self.shared.market.get();
+        let from_ms = ask.from_ms;
+        let to_ms = ask.to_ms;
+        let lead = ask.lead_ms.max(0);
+        let trades_from_ms = from_ms - lead;
         let key: ChartKey = (core, market.to_string());
+        let mut newest_trade_ms = None;
+        let mut floors = Floors::NONE;
         let mut data = ChartData::default();
         let mut demo_book = Vec::new();
 
         if synthetic {
-            let trades_from = (from_ms - lead).max(self.shared.epoch_ms as i64 - DEMO_TRADES_MS);
+            let trades_from = trades_from_ms.max(self.shared.epoch_ms as i64 - DEMO_TRADES_MS);
             let (ticks, book) = chart::demo_market(market, trades_from, to_ms, now);
             data.candles = chart::demo_candles(market, from_ms - CANDLE_TF_MS, trades_from, CANDLE_TF_MS);
             // The demo's mark price: a point every two seconds on the price curve, as a core
@@ -559,7 +635,7 @@ impl Engine {
                 .map(|i| first + i * step)
                 .take_while(|t| *t <= now.min(to_ms))
                 .map(|t| (t, chart::demo_price(market, t)))
-                .filter(|_| request.mark_line)
+                .filter(|_| ask.mark_line)
                 .collect();
             let price = chart::demo_price(market, now);
             let change = |ago_ms: i64| {
@@ -571,13 +647,14 @@ impl Engine {
                     .iter()
                     .filter(|t| t.buy == buy && t.t_ms > now - 60_000)
                     .map(|t| f64::from(t.price) * f64::from(t.qty))
-                    .sum()
+                    // From zero: an empty sum is minus zero, which prints as "-0".
+                    .fold(0.0, |sum, v| sum + v)
             };
             data.captions = Captions {
                 delta_1h: Some(change(3_600_000)),
                 delta_24h: Some(change(86_400_000)),
-                buy_1m: (from_ms - lead <= now - 60_000).then(|| minute(true)),
-                sell_1m: (from_ms - lead <= now - 60_000).then(|| minute(false)),
+                buy_1m: (trades_from_ms <= now - 60_000).then(|| minute(true)),
+                sell_1m: (trades_from_ms <= now - 60_000).then(|| minute(false)),
                 price_tick: Some(0.01),
                 ..Captions::default()
             };
@@ -605,31 +682,42 @@ impl Engine {
             match source {
                 None => data.note = Some("Запускаюсь…".to_string()),
                 Some(source) => {
-                    let found = source.live_core_ticks(core, market, from_ms - lead, to_ms, MAX_TICKS);
-                    let fresh: Option<Vec<TickPoint>> = found.as_ref().map(|found| {
-                        found
-                            .ticks
-                            .iter()
-                            .map(|tick| TickPoint {
-                                t_ms: tick.time_ms as i64,
-                                price: tick.price,
-                                qty: tick.qty,
-                                buy: matches!(tick.side, moon_core::feed::Side::Buy),
-                            })
-                            .collect()
-                    });
-                    data.ticks = self.held_ticks(&key, fresh, from_ms - lead, to_ms, now);
-                    if found.is_none() && data.ticks.is_empty() {
+                    newest_trade_ms = source.latest_trade_ms(core, market);
+                    let read = |from: i64, to: i64| {
+                        source.live_core_ticks(core, market, from, to, MAX_TICKS).map(|found| {
+                            found
+                                .ticks
+                                .iter()
+                                .map(|tick| TickPoint {
+                                    t_ms: tick.time_ms as i64,
+                                    price: tick.price,
+                                    qty: tick.qty,
+                                    buy: matches!(tick.side, moon_core::feed::Side::Buy),
+                                })
+                                .collect::<Vec<TickPoint>>()
+                        })
+                    };
+                    let fresh = read(trades_from_ms, to_ms);
+                    let found = fresh.is_some();
+                    // The stretch past the window a phone asks for ahead of sliding into it:
+                    // read apart, so it takes no room from the window's own trades.
+                    let ahead_to = to_ms.saturating_add(ask.ahead_ms.max(0));
+                    let ahead = if ahead_to > to_ms { read(to_ms + 1, ahead_to) } else { None };
+                    (data.ticks, floors.ticks) =
+                        self.held_ticks(&key, [fresh, ahead], trades_from_ms, ahead_to, now);
+                    floors.candles = step_above(present - CANDLE_BACK_MS, HISTORY_FLOOR_STEP_MS);
+                    floors.extras = step_above(present - EXTRA_BACK_MS, HISTORY_FLOOR_STEP_MS);
+                    if !found && data.ticks.is_empty() {
                         data.note = Some("Подключаю поток сделок…".to_string());
                     }
                     data.last_price = source.latest_price(core, market).ok();
                     data.candles = self.candles(&key, present, source);
                     let (marks, liquidations) = self.extras(&key, present, source);
                     // Settings → График: either one can be switched off.
-                    if request.mark_line {
+                    if ask.mark_line {
                         data.marks = marks;
                     }
-                    if request.liquidations {
+                    if ask.liquidations {
                         data.liquidations = liquidations;
                     }
                     let context = source.market_context(core, market);
@@ -699,22 +787,9 @@ impl Engine {
                 });
             }
         }
-        // A line held by the finger is drawn where the finger is, captioned for that price.
-        if let Some(drag) = &request.drag {
-            let tick = data.captions.price_tick;
-            if let Some(line) = data
-                .lines
-                .iter_mut()
-                .find(|line| line.uid == drag.uid.0 && line.role == drag.role)
-            {
-                if drag.price.is_finite() && drag.price > 0.0 {
-                    line.moved_to(drag.price, tick);
-                }
-            }
-        }
         // The session's result beside the funding, when the app keeps a session.
         if !synthetic {
-            if let Some(from) = request.session_from_ms.filter(|from| *from > 0 && *from < now) {
+            if let Some(from) = ask.session_from_ms.filter(|from| *from > 0 && *from < now) {
                 data.captions.session_asked = true;
                 data.captions.session_usdt = self.chart_session(&key, source, from, now);
             }
@@ -749,67 +824,7 @@ impl Engine {
             });
         }
 
-        // The prices the plot spans: fitted, or the chosen share of the price, eased from the
-        // window this chart's last frame used over the time since that frame. Following the
-        // present it is centred on the middle of the spread.
-        let scale = match request.scale_pct {
-            Some(percent) if percent > 0.0 => Scale::Percent(percent.clamp(0.01, 10_000.0)),
-            _ => Scale::Auto,
-        };
-        let visible = chart::visible_span(&data.ticks, &data.candles, &data.lines, from_ms, to_ms);
-        let centre = chart::spread_middle(&data.book, data.last_price).or(data.last_price);
-        let window = {
-            let mut windows = self.shared.windows.lock().unwrap_or_else(|e| e.into_inner());
-            if windows.len() > 64 {
-                windows.clear();
-            }
-            let before = windows.get(&key).copied();
-            let elapsed = before.map_or(1.0, |(_, at)| at.elapsed().as_secs_f64());
-            let fitted = chart::fit_price(
-                before.map(|(window, _)| window),
-                visible,
-                centre.map(f64::from),
-                scale,
-                live,
-                elapsed,
-                request.center,
-            );
-            match fitted {
-                Some(window) => windows.insert(key.clone(), (window, Instant::now())),
-                None => windows.remove(&key),
-            };
-            fitted
-        };
-        let (lo, hi) = window.map_or((0.0, 0.0), |window| (window.lo(), window.hi()));
 
-        let view = View {
-            width,
-            height,
-            scale: request.scale,
-            from_ms,
-            to_ms,
-            now_ms: now,
-            tz_offset_min: request.tz_offset_min.clamp(-900, 900),
-            price_lo: lo,
-            price_hi: hi,
-            scale_badge: window
-                .filter(|w| w.center > 0.0)
-                .map(|w| percent_text(w.range / w.center * 100.0)),
-            cursor: request.cursor.map(|[x, y]| (x, y)),
-            book_marks: request.book_marks,
-            take_flash_pct: request.take_flash_pct.filter(|p| p.is_finite() && *p > 0.0),
-            light: request.light,
-            left_inset: request.left_inset.clamp(0.0, width as f32 / 2.0),
-            grid: request.grid,
-        };
-        let mut meta = chart::render(&data, &view, pixels)
-            .ok_or_else(|| ApiError::new("internal", "the frame was not drawn"))?;
-        meta["live"] = json!(live);
-        meta["span_ms"] = json!(span);
-        meta["now_ms"] = json!(now);
-        meta["book"] = json!(data.book.len());
-        meta["scale_pct"] = json!(window.filter(|w| w.center > 0.0).map(|w| w.range / w.center * 100.0));
-        meta["price_tick"] = json!(data.captions.price_tick);
         let kind = if synthetic {
             "futures"
         } else {
@@ -821,26 +836,32 @@ impl Engine {
                 .copied()
                 .unwrap_or("")
         };
-        meta["kind"] = json!(kind);
-        meta["leverage"] = self.leverage_figures(&key, synthetic, source);
-        // How far the price ranged over 3 h, 1 h and 15 min, for the detect panel's header.
-        meta["vola"] = json!(self.shared.ranker.volatility(source, synthetic, core, market));
-        Ok(ok(meta))
+        let beside = crate::frame::Beside {
+            kind: kind.to_string(),
+            leverage: self.leverage_figures(&key, synthetic, source),
+            // How far the price ranged over 3 h, 1 h and 15 min, for the detect panel's header.
+            vola: json!(self.shared.ranker.volatility(source, synthetic, core, market)),
+        };
+        Ok(Gathered { data, beside, newest_trade_ms, exchange: !synthetic && source.is_some(), floors })
     }
 }
 
 impl Engine {
-    /// Fold a fresh read of the live ring into the trades this chart already holds and hand back
-    /// those inside `[from_ms, to_ms]`. The ring is contiguous, so the fresh read replaces what
+    /// Fold fresh reads of the live ring into the trades this chart already holds and hand back
+    /// those inside `[from_ms, to_ms]`. The ring is contiguous, so a fresh read replaces what
     /// is held over its own stretch and leaves the rest.
+    ///
+    /// Returns:
+    ///     The trades, and the floor of what is held ([`Floors`]): the day it reaches back,
+    ///     and the oldest trade kept once the most that are kept is reached.
     fn held_ticks(
         &self,
         key: &ChartKey,
-        fresh: Option<Vec<TickPoint>>,
+        fresh: [Option<Vec<TickPoint>>; 2],
         from_ms: i64,
         to_ms: i64,
         now_ms: i64,
-    ) -> Vec<TickPoint> {
+    ) -> (Vec<TickPoint>, i64) {
         let mut all = self.shared.held_ticks.lock().unwrap_or_else(|e| e.into_inner());
         all.retain(|_, (_, used)| used.elapsed() < HELD_TICKS_IDLE);
         if all.len() >= HELD_TICKS_CHARTS && !all.contains_key(key) {
@@ -850,12 +871,18 @@ impl Engine {
         }
         let (held, used) = all.entry(key.clone()).or_insert_with(|| (Vec::new(), Instant::now()));
         *used = Instant::now();
-        if let Some(fresh) = fresh {
+        for fresh in fresh.into_iter().flatten() {
             merge_ticks(held, fresh, now_ms - HELD_TICKS_BACK_MS, HELD_TICKS_MAX);
+        }
+        let mut floor = step_above(now_ms - HELD_TICKS_BACK_MS, TICKS_FLOOR_STEP_MS);
+        if held.len() >= HELD_TICKS_MAX {
+            if let Some(oldest) = held.first() {
+                floor = floor.max(step_above(oldest.t_ms, TICKS_FLOOR_STEP_MS));
+            }
         }
         let first = held.partition_point(|t| t.t_ms < from_ms);
         let last = held.partition_point(|t| t.t_ms <= to_ms);
-        held[first..last].to_vec()
+        (held[first..last].to_vec(), floor)
     }
 
     /// The chart's candle history, read again when due. The read is incremental: the cursor
@@ -932,21 +959,6 @@ impl Engine {
             }
         }
         state.candles.clone()
-    }
-
-    /// How far the core's exchange clock runs ahead of this device's, in milliseconds: raised at
-    /// once to what a trade shows, then eased back by [`LEAD_EASE_PER_S`] a second, so the
-    /// chart's present moves at the device clock's own even pace.
-    fn clock_lead(&self, core: u64, observed: Option<i64>) -> i64 {
-        let mut leads = self.shared.leads.lock().unwrap_or_else(|e| e.into_inner());
-        let (lead, at) = leads.entry(core).or_insert((0.0, Instant::now()));
-        let eased = (*lead - at.elapsed().as_secs_f64() * LEAD_EASE_PER_S).max(0.0);
-        *lead = match observed {
-            Some(o) if (o as f64) > eased => o as f64,
-            _ => eased,
-        };
-        *at = Instant::now();
-        *lead as i64
     }
 
     /// The closed trades of a chart's market from the report, re-read when the report changed
@@ -1225,17 +1237,6 @@ impl Drop for Engine {
             // command channel; a hung join here would hang the app's own shutdown.
             let _ = owner.join();
         }
-    }
-}
-
-/// A scale the way the terminal's badge prints it: whole percents, finer under ten.
-fn percent_text(percent: f64) -> String {
-    if percent >= 10.0 {
-        format!("{percent:.0}%")
-    } else if percent >= 1.0 {
-        format!("{percent:.1}%")
-    } else {
-        format!("{percent:.2}%")
     }
 }
 

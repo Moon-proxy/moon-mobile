@@ -5,9 +5,10 @@
 //! returns JSON text (shapes in [`api`]), so the same surface serves the Android app through JNI,
 //! the iOS app through C (`ffi`) and the station's gateway through a socket ([`gateway`]).
 //!
-//! Opened «через станцию» (`source: station`), there is no engine here: [`snapshot`], [`call`]
-//! and [`chart`] go to the gateway on the station's server, and only the station's own upkeep
-//! (SSH from the phone) runs here.
+//! Opened «через станцию» (`source: station`), there is no engine here: [`snapshot`] and [`call`]
+//! go to the gateway on the station's server, [`chart`] draws here from the chart's data the
+//! gateway keeps sending ([`gateway::charts`]), and only the station's own upkeep (SSH from the
+//! phone) runs here.
 
 mod accounts;
 mod alerts;
@@ -18,6 +19,7 @@ mod chart;
 mod engine;
 pub mod gateway;
 mod export;
+mod frame;
 #[cfg(feature = "ffi")]
 mod ffi;
 #[cfg(feature = "android")]
@@ -133,9 +135,11 @@ fn open_station(
     }
     let station = gateway::client::Station { host: host.to_owned(), port };
     let open = json!({ "overrides": value.get("overrides").cloned().unwrap_or(json!([])) });
-    let client = gateway::client::Client::connect(station, open)?;
+    let client = Arc::new(gateway::client::Client::connect(station, open)?);
     let hello = client.hello();
-    *REMOTE.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(client));
+    // Keeps the charts on screen fresh; ends with the link.
+    gateway::client::Client::keep_charts(&client);
+    *REMOTE.write().unwrap_or_else(|e| e.into_inner()) = Some(client);
     Ok(ok(json!({
         "cores": hello["cores"],
         "market_data": "scoped",
@@ -252,20 +256,20 @@ fn station_call(call: &Call, engine: Option<&Engine>) -> Option<String> {
 
 /// Draw one chart frame (a [`ChartRequest`]) into `pixels`: premultiplied RGBA, `width * height
 /// * 4` bytes. Runs on the caller's thread and never waits on the engine's owner, so a slow
-/// frame holds up nothing but itself.
+/// frame holds up nothing but itself. Through the station it never waits on the network either:
+/// the frame is drawn here from the chart's data the gateway keeps sending.
 ///
 /// Returns:
 ///     `{"ok":true,"plot":{x,y,w,h},"band_top":..,"book_x":..,"price_lo":..,"price_hi":..,
 ///     "from_ms":..,"to_ms":..,"last":..,"ticks":N,"live":bool}`, or an error reply:
 ///     `bad_request`, `closed`, `not_found`, `no_market_data`.
 pub fn chart(request: &str, pixels: &mut [u8]) -> String {
-    let text = request;
     let request: ChartRequest = match serde_json::from_str(request) {
         Ok(request) => request,
         Err(e) => return render(Err(ApiError::new("bad_request", e.to_string()))),
     };
     if let Some(remote) = remote() {
-        return remote.chart(text, pixels);
+        return remote.chart(&request, pixels);
     }
     let slot = ENGINE.read().unwrap_or_else(|e| e.into_inner());
     match slot.as_ref() {
@@ -274,9 +278,23 @@ pub fn chart(request: &str, pixels: &mut [u8]) -> String {
     }
 }
 
+/// What a chart draws over the stretch `ask` names: the gateway's half of a chart through the
+/// station.
+#[cfg_attr(not(feature = "gateway"), allow(dead_code))]
+pub(crate) fn chart_data(ask: &engine::ChartAsk) -> api::ApiResult<engine::Gathered> {
+    let slot = ENGINE.read().unwrap_or_else(|e| e.into_inner());
+    match slot.as_ref() {
+        Some(engine) => engine.chart_data(ask),
+        None => Err(ApiError::new("closed", "no engine is running")),
+    }
+}
+
 /// Stop the engine and every core connection. A no-op when none is running.
 pub fn close() {
     let link = REMOTE.write().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(link) = &link {
+        link.stop_charts();
+    }
     drop(link);
     let engine = ENGINE.write().unwrap_or_else(|e| e.into_inner()).take();
     // Dropped outside the lock: stopping joins the owner thread, and a reader must not wait on it.

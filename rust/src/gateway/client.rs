@@ -3,6 +3,9 @@
 //! channel running `sudo -n moonmobile-gateway attach`. Requests from any thread go out on it with
 //! an id; a reader task hands each reply to whoever waits for that id.
 //!
+//! A chart is not asked for frame by frame: a thread of its own keeps asking the gateway for the
+//! data of the charts on screen ([`Client::keep_charts`]), and the frames are drawn here from it.
+//!
 //! A lost link is rebuilt on the next request, at most once every few seconds; until then the
 //! requests answer `station_lost`, which the app shows as "нет связи со станцией".
 
@@ -19,17 +22,14 @@ use russh::ChannelMsg;
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, ReadHalf, WriteHalf};
 
-use super::{Frame, CALL, CHART, FILE, FRAME, HELLO, JSON, OPEN, SAME, SNAPSHOT};
-use crate::api::{ApiError, ApiResult};
+use super::charts::Charts;
+use super::{Frame, CALL, CHART, CHART_DATA, FILE, HELLO, JSON, OPEN, SNAPSHOT};
+use crate::api::{ApiError, ApiResult, ChartRequest};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const KEEPALIVE_EVERY: Duration = Duration::from_secs(15);
 /// After a failed attempt, the next waits this long: the snapshot asks several times a second.
 const RETRY_EVERY: Duration = Duration::from_secs(4);
-/// A chart asked for again with the same request within this time is not fetched again.
-const FRAME_FRESH: Duration = Duration::from_millis(700);
-/// Chart pictures kept, one per chart size and market.
-const FRAMES_KEPT: usize = 3;
 
 type Stream = russh::ChannelStream<client::Msg>;
 
@@ -71,16 +71,6 @@ impl Drop for Link {
     }
 }
 
-/// A chart picture the phone holds, with the request and reply it came with.
-struct Held {
-    key: (u64, String, u32, u32),
-    request: String,
-    reply: String,
-    hash: u64,
-    at: Instant,
-    pixels: Vec<u8>,
-}
-
 pub struct Client {
     rt: tokio::runtime::Runtime,
     station: Station,
@@ -93,7 +83,10 @@ pub struct Client {
     next: AtomicU32,
     /// What `OPEN` sends: the app's own switches over the cores, sent again after a reconnect.
     open: Vec<u8>,
-    held: Mutex<Vec<Held>>,
+    /// The charts' data as the gateway sent it: the frames are drawn from it here.
+    charts: Charts,
+    /// The link is being closed: the charts' poller ends.
+    stopped: AtomicBool,
     /// What the gateway said at `HELLO`.
     hello: Mutex<Value>,
     /// How long the last few snapshot round trips took, in milliseconds: the phone's ping to
@@ -146,7 +139,8 @@ impl Client {
             lost: Mutex::new(None),
             next: AtomicU32::new(1),
             open: open.to_string().into_bytes(),
-            held: Mutex::new(Vec::new()),
+            charts: Charts::default(),
+            stopped: AtomicBool::new(false),
             hello: Mutex::new(Value::Null),
             rounds: Mutex::new(VecDeque::with_capacity(ROUNDS_KEPT)),
         };
@@ -307,8 +301,6 @@ impl Client {
         match dialed {
             Ok(link) => {
                 *self.link.lock().unwrap_or_else(|e| e.into_inner()) = Some(link.clone());
-                // Pictures held from before refer to frames the new link never sent.
-                self.held.lock().unwrap_or_else(|e| e.into_inner()).clear();
                 Ok(link)
             }
             Err(e) => {
@@ -378,7 +370,10 @@ impl Client {
             rounds.pop_front();
         }
         rounds.push_back(took);
-        rounds.iter().copied().min().unwrap_or(took)
+        let ping = rounds.iter().copied().min().unwrap_or(took);
+        // The chart's corner shows a core's ping too: the same whole road.
+        self.charts.link_ms.store(ping, Ordering::Relaxed);
+        ping
     }
 
     /// One call, as the local engine's `call` would answer it. The report export comes back as
@@ -403,67 +398,46 @@ impl Client {
         render_text(reply_json(reply))
     }
 
-    /// One chart frame into `pixels`, drawn on the station. The same request within a moment is
-    /// served from the picture held; an unchanged picture is not sent again.
-    pub fn chart(&self, request: &str, pixels: &mut [u8]) -> String {
-        let mut value: Value = match serde_json::from_str(request) {
-            Ok(value) => value,
-            Err(e) => return ApiError::new("bad_request", e.to_string()).to_json().to_string(),
-        };
-        let width = value["width"].as_u64().unwrap_or(0) as u32;
-        let height = value["height"].as_u64().unwrap_or(0) as u32;
-        let size = width as usize * height as usize * 4;
-        if size == 0 || pixels.len() < size {
-            return ApiError::new("bad_request", "the buffer does not fit the size").to_json().to_string();
+    /// One chart frame into `pixels`, drawn here from the chart's data the gateway sent. Never
+    /// waits on the network: the poller ([`Self::keep_charts`]) keeps the data fresh.
+    pub fn chart(&self, request: &ChartRequest, pixels: &mut [u8]) -> String {
+        match self.charts.frame(request, pixels) {
+            Ok(reply) | Err(reply) => reply.to_string(),
         }
-        let key = (value["core"].as_u64().unwrap_or(0), value["market"].as_str().unwrap_or("").to_owned(), width, height);
-        let have = {
-            let held = self.held.lock().unwrap_or_else(|e| e.into_inner());
-            match held.iter().find(|h| h.key == key) {
-                Some(h) if h.request == request && h.at.elapsed() < FRAME_FRESH => {
-                    pixels[..size].copy_from_slice(&h.pixels);
-                    return h.reply.clone();
-                }
-                Some(h) => Some(h.hash),
-                None => None,
+    }
+
+    /// Start the thread that keeps the data of the charts on screen fresh: several times a
+    /// second it asks the gateway what is new. It holds the client only while asking, and ends
+    /// when the client is let go or [`Self::stop_charts`] is called.
+    pub fn keep_charts(client: &Arc<Self>) {
+        let weak = Arc::downgrade(client);
+        let spawned = std::thread::Builder::new().name("mm-station-charts".into()).spawn(move || loop {
+            let Some(client) = weak.upgrade() else { break };
+            if client.stopped.load(Ordering::Acquire) {
+                break;
             }
-        };
-        if let Some(hash) = have {
-            value["_have"] = json!(hash);
+            client.charts.poll(&|request| client.chart_data(request));
+        });
+        if let Err(e) = spawned {
+            log::warn!("station charts: no thread: {e}");
         }
-        let reply = match self.ask(CHART, value.to_string().as_bytes(), Duration::from_secs(15)) {
-            Ok(reply) => reply,
-            Err(e) => return e.to_json().to_string(),
-        };
-        let (json, hash) = match reply.kind {
-            FRAME => {
-                let Ok((json, data)) = super::split_json(&reply.body) else {
-                    return ApiError::new("internal", "bad frame").to_json().to_string();
-                };
-                if let Err(e) = super::decode_pixels(data, width as usize, height as usize, &mut pixels[..size]) {
-                    return ApiError::new("internal", format!("frame: {e}")).to_json().to_string();
-                }
-                (json.to_owned(), None)
-            }
-            SAME => {
-                let held = self.held.lock().unwrap_or_else(|e| e.into_inner());
-                match held.iter().find(|h| h.key == key) {
-                    Some(h) => pixels[..size].copy_from_slice(&h.pixels),
-                    None => return ApiError::new("internal", "no picture held").to_json().to_string(),
-                }
-                (String::from_utf8_lossy(&reply.body).into_owned(), have)
-            }
-            _ => return render_text(reply_json(reply)),
-        };
-        let parsed: Value = serde_json::from_str(&json).unwrap_or(Value::Null);
-        let hash = parsed["_hash"].as_u64().or(hash).unwrap_or(0);
-        let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
-        held.retain(|h| h.key != key);
-        if held.len() >= FRAMES_KEPT {
-            held.remove(0);
+    }
+
+    /// End the charts' poller: the link is being closed.
+    pub fn stop_charts(&self) {
+        self.stopped.store(true, Ordering::Release);
+        self.charts.wake();
+    }
+
+    /// One asking for a chart's data: the reply's bytes, or the error reply as the app reads it.
+    fn chart_data(&self, request: &[u8]) -> Result<Vec<u8>, Value> {
+        // A chart's first reply carries its histories: on a slow link it is long on the road.
+        let reply = self.ask(CHART, request, Duration::from_secs(45)).map_err(|e| e.to_json())?;
+        if reply.kind == CHART_DATA {
+            return Ok(reply.body);
         }
-        held.push(Held { key, request: request.to_owned(), reply: json.clone(), hash, at: Instant::now(), pixels: pixels[..size].to_vec() });
-        json
+        let text = reply_json(reply).map_err(|e| e.to_json())?;
+        Err(serde_json::from_str(&text).unwrap_or_else(|_| ApiError::new("internal", "bad reply").to_json()))
     }
 }
 
