@@ -1524,7 +1524,8 @@ private fun StrategyCores(cores: List<Core>, onOpen: (Core) -> Unit) {
                             color = Palette.textDim,
                         )
                     }
-                    Text("›", style = MaterialTheme.typography.headlineSmall, color = Palette.textDim)
+                    // The arrow of everything that opens, the one the folders below it use.
+                    FoldArrow(open = false)
                 }
             }
         }

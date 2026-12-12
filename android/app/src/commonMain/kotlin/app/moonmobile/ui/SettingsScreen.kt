@@ -1561,7 +1561,7 @@ private fun ExchangeGroupRow(
             .padding(start = 10.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FoldArrow(open, modifier = Modifier.width(24.dp))
+        FoldArrow(open)
         brandLogo(brand)?.let { logo ->
             Image(
                 painter = imagePainter(logo),

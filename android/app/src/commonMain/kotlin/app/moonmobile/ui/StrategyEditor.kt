@@ -157,8 +157,8 @@ fun StrategyEditor(core: Core, strategyId: String, onBack: () -> Unit) {
                 val isFolded = section.title.isNotEmpty() && section.title in folded
                 if (section.title.isNotEmpty()) {
                     item {
-                        // The row of a folder in the strategies list: the title, how many fields
-                        // it holds, the arrow; the whole row folds and unfolds the section.
+                        // The row of a folder in the strategies list: the title and the arrow;
+                        // the whole row folds and unfolds the section.
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -175,13 +175,7 @@ fun StrategyEditor(core: Core, strategyId: String, onBack: () -> Unit) {
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
-                            Text(
-                                "${section.fields.size}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Palette.textDim,
-                                modifier = Modifier.padding(horizontal = 8.dp),
-                            )
-                            FoldArrow(open = !isFolded, modifier = Modifier.padding(end = 8.dp))
+                            FoldArrow(open = !isFolded, modifier = Modifier.padding(horizontal = 8.dp))
                         }
                     }
                 }
