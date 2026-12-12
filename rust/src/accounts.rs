@@ -366,9 +366,11 @@ fn wallet(session: &SessionManager, members: &[&Member], refresh: bool) -> Walle
 
     if refresh {
         // The wallet lists: what the exchange holds in each wallet, coins in orders included.
-        // One live core of the wallet is enough; all of them would answer the same.
-        if let Some(member) = members.iter().find(|m| m.figures.state == BalanceState::Live) {
-            ask_wallets(session, member.id);
+        // One live core of each market the wallet's cores trade: a spot core and a futures core
+        // of one account do not answer the same ([`one_per_kind`]).
+        let standing = standing_of(session, members);
+        for at in one_per_kind(&standing, |core| core.live) {
+            ask_wallets(session, members[at].id);
         }
     }
 
@@ -434,9 +436,21 @@ fn wallet_assets(session: &SessionManager, members: &[&Member], kind: &str) -> V
         in_order: false,
     };
 
-    // The exchange's list, from the first core of the wallet that has one.
+    // The currencies the wallet's cores trade against: cash here, whichever core states them.
+    let mut own: Vec<String> = Vec::new();
     for member in members {
         let Some(data) = store.core(member.id) else { continue };
+        let base = data.assets.base_currency.trim().to_ascii_uppercase();
+        if !base.is_empty() && !own.contains(&base) {
+            own.push(base);
+        }
+    }
+
+    // The exchange's lists, from one core of each market the wallet's cores trade.
+    let standing = standing_of(session, members);
+    let mut listed: Vec<Listed> = Vec::new();
+    for at in one_per_kind(&standing, |core| core.listed) {
+        let Some(data) = store.core(members[at].id) else { continue };
         let lists = &data.transfer_assets;
         let rows: Vec<&moon_core::feed::TransferAssetRow> = match kind {
             "spot" => lists.spot.iter().collect(),
@@ -444,20 +458,14 @@ fn wallet_assets(session: &SessionManager, members: &[&Member], kind: &str) -> V
             "quarterly" => lists.quarterly.iter().collect(),
             _ => lists.spot.iter().chain(&lists.futures).chain(&lists.quarterly).collect(),
         };
-        if rows.iter().all(|r| !(r.total.abs() > 0.0)) {
-            continue;
-        }
-        let base = data.assets.base_currency.trim().to_ascii_uppercase();
-        // One line per coin; a wallet shared by spot and futures may list a coin in both.
-        let mut by_coin: Vec<AssetDto> = Vec::new();
-        for row in rows {
-            let amount = row.total.abs();
-            let coin = row.currency.trim().to_ascii_uppercase();
-            if coin.is_empty() || !(amount > 0.0) {
-                continue;
-            }
-            keep_larger(&mut by_coin, line(&coin, &base, amount, row.value_usdt));
-        }
+        listed.extend(rows.into_iter().map(|row| Listed {
+            coin: row.currency.trim().to_ascii_uppercase(),
+            total: row.total.abs(),
+            value_usdt: row.value_usdt,
+        }));
+    }
+    if listed.iter().any(|row| row.total > 0.0) {
+        let mut by_coin = lines_of_lists(&own, listed);
         // What the wallet's spot cores hold by their own count. The exchange's list is asked for
         // at most every 30 s and may leave out what stands in an order, so a coin bought and put
         // up for sale would drop out of the wallet until it is sold. A spot core knows each
@@ -471,7 +479,7 @@ fn wallet_assets(session: &SessionManager, members: &[&Member], kind: &str) -> V
             let Some(data) = store.core(member.id) else { continue };
             // The account's own currency is cash, and it is the list's to state.
             for coin in spot_coins(&data.assets, &data.orders) {
-                if coin.coin != base {
+                if !own.contains(&coin.coin) {
                     keep_larger(&mut by_coin, coin);
                 }
             }
@@ -521,6 +529,90 @@ fn wallet_assets(session: &SessionManager, members: &[&Member], kind: &str) -> V
         assets.push(line(&base, &base, cash, cash * rate));
     }
     assets
+}
+
+/// One row of an exchange's wallet list as a core passes it on: the coin, the wallet's total of
+/// it, and its worth in USDT by that core's own markets (0 where it has no price for the coin).
+struct Listed {
+    coin: String,
+    total: f64,
+    value_usdt: f64,
+}
+
+/// The lines of a wallet from its cores' lists, one per coin.
+///
+/// Cores of one wallet state the same coins, and each prices them by the markets it trades: a
+/// futures core has no price for a coin that trades on spot alone. A coin keeps its larger total
+/// and a worth from whichever list has one ([`keep_larger`]).
+///
+/// Args:
+///     own: The currencies the wallet's cores trade against, uppercase: cash, not coins bought.
+fn lines_of_lists(own: &[String], listed: impl IntoIterator<Item = Listed>) -> Vec<AssetDto> {
+    let mut by_coin: Vec<AssetDto> = Vec::new();
+    for row in listed {
+        if row.coin.is_empty() || !(row.total > 0.0) {
+            continue;
+        }
+        let value = if stable(&row.coin) {
+            Some(row.total)
+        } else {
+            (row.value_usdt.is_finite() && row.value_usdt > 0.0).then_some(row.value_usdt)
+        };
+        let kind = if own.contains(&row.coin) { "cash" } else { "coin" };
+        keep_larger(&mut by_coin, AssetDto { kind, coin: row.coin, amount: row.total, value, in_order: false });
+    }
+    by_coin
+}
+
+/// How one core of a wallet stands for the wallet's lists.
+#[derive(Clone, Copy)]
+struct Standing {
+    /// The market it trades; `None` until it has said.
+    kind: Option<MarketKind>,
+    /// On the line now, so it can be asked and its list is fresh.
+    live: bool,
+    /// Has a wallet list with something in it.
+    listed: bool,
+}
+
+fn standing_of(session: &SessionManager, members: &[&Member]) -> Vec<Standing> {
+    let store = session.store();
+    members
+        .iter()
+        .map(|member| Standing {
+            kind: resolved_kind(session, member.id),
+            live: member.figures.state == BalanceState::Live,
+            listed: store.core(member.id).is_some_and(|data| {
+                let lists = &data.transfer_assets;
+                lists.spot.iter().chain(&lists.futures).chain(&lists.quarterly).any(|row| row.total.abs() > 0.0)
+            }),
+        })
+        .collect()
+}
+
+/// One core of a wallet for each market its cores trade, by position: the first that `fits`
+/// and is live, else the first that fits.
+///
+/// A wallet spot and futures cores share (Hyperliquid's one account) is described by each of
+/// them from its own side: the spot core's list has the coins held on spot, with their prices,
+/// which a futures core of the same account does not state or cannot price. One core per market
+/// is enough — cores of one market do answer the same — and keeps the askings few.
+fn one_per_kind(cores: &[Standing], fits: impl Fn(&Standing) -> bool) -> Vec<usize> {
+    let mut kinds: Vec<Option<MarketKind>> = Vec::new();
+    for core in cores {
+        if !kinds.contains(&core.kind) {
+            kinds.push(core.kind);
+        }
+    }
+    let fits = &fits;
+    kinds
+        .into_iter()
+        .filter_map(|kind| {
+            let of_kind = || cores.iter().enumerate().filter(move |(_, core)| core.kind == kind && fits(core));
+            let live = of_kind().find(|(_, core)| core.live);
+            live.or_else(|| of_kind().next()).map(|(at, _)| at)
+        })
+        .collect()
 }
 
 /// The coins a spot core holds beside its own currency, by its own count: each coin's balance
@@ -782,9 +874,10 @@ fn ask_wallets(session: &SessionManager, core: CoreId) {
 #[cfg(test)]
 mod tests {
     use super::{
-        coins_of, held_amount, held_in_orders, holding_terms, keep_larger, small, stable_hash, worth_of, AssetDto,
-        CoinsWorth, Holding, Row,
+        coins_of, held_amount, held_in_orders, holding_terms, keep_larger, lines_of_lists, one_per_kind, small,
+        stable_hash, worth_of, AssetDto, CoinsWorth, Holding, Listed, Row, Standing,
     };
+    use moon_core::venue::MarketKind;
 
     #[test]
     fn a_spot_short_holds_its_coins_until_its_sale_fills() {
@@ -844,6 +937,51 @@ mod tests {
         let coins = coins_of("USDC", &[row], [order()].into_iter());
         assert_eq!(coins.len(), 1, "one line for the coin, not one for its index beside it");
         assert_eq!((coins[0].coin.as_str(), coins[0].amount, coins[0].value), ("USOL", 12.0, Some(1_578.0)));
+    }
+
+    #[test]
+    fn a_wallet_spot_and_futures_cores_share_is_read_from_both() {
+        // Hyperliquid, one account: the futures core is the one counted and comes first.
+        let core = |kind, live, listed| Standing { kind: Some(kind), live, listed };
+        let cores = [
+            core(MarketKind::Futures, true, true),
+            core(MarketKind::Spot, true, true),
+            core(MarketKind::Futures, true, true),
+        ];
+        assert_eq!(one_per_kind(&cores, |c| c.listed), [0, 1], "one core of each market");
+        // A live core is asked before one that is not; a list is read where there is one.
+        let cores = [
+            core(MarketKind::Futures, false, true),
+            core(MarketKind::Futures, true, false),
+            core(MarketKind::Spot, true, true),
+        ];
+        assert_eq!(one_per_kind(&cores, |c| c.live), [1, 2]);
+        assert_eq!(one_per_kind(&cores, |c| c.listed), [0, 2]);
+        assert_eq!(one_per_kind(&[core(MarketKind::Spot, false, false)], |c| c.listed), [0usize; 0]);
+
+        // The futures core lists the account's dollars, and the spot coins without a price or
+        // not at all; the spot core lists them with one. (Figures of a real spot wallet.)
+        let row = |coin: &str, total: f64, value_usdt: f64| Listed { coin: coin.into(), total, value_usdt };
+        let own = ["USDC".to_string()];
+        let lines = lines_of_lists(
+            &own,
+            [
+                row("USDC", 8_755.0, 8_755.0),
+                row("USOL", 86.71, 0.0),
+                row("USDC", 8_755.0, 8_755.0),
+                row("KNTQ", 0.007, 0.0),
+                row("UETH", 0.026, 38.10),
+                row("USOL", 86.71, 4_988.0),
+                row("XAUT0", 0.0099, 36.54),
+            ],
+        );
+        let line = |name: &str| lines.iter().find(|a| a.coin == name).unwrap();
+        assert_eq!(lines.len(), 5, "one line per coin");
+        assert_eq!((line("USDC").kind, line("USDC").amount), ("cash", 8_755.0), "the same dollars, counted once");
+        assert_eq!((line("USOL").amount, line("USOL").value), (86.71, Some(4_988.0)), "priced by the core that can");
+        assert!(!small(line("USOL")) && !small(line("UETH")) && small(line("KNTQ")));
+        let worth: f64 = lines.iter().filter_map(|a| a.value).sum();
+        assert!((worth - 13_817.64).abs() < 1e-6, "{worth}");
     }
 
     #[test]

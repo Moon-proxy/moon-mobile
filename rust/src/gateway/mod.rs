@@ -24,7 +24,10 @@ use std::io::{Read, Write};
 /// 2: a chart is sent as its data and drawn on the phone; 1 sent the drawn picture.
 /// 3: a core's restart (`Call::CoreReboot`) and its state on the core's row; a gateway without
 ///    it would refuse the call and show the restart as not offered.
-pub const PROTOCOL: u32 = 3;
+/// 4: balances are counted on the station, and a gateway before this one leaves out the coins
+///    of a wallet spot and futures cores share (`accounts::one_per_kind`) while the app says
+///    they are counted.
+pub const PROTOCOL: u32 = 4;
 
 /// Where the gateway's binary lives on the server.
 pub const BINARY: &str = "/opt/moonmobile/bin/moonmobile-gateway";
