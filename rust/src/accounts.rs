@@ -19,6 +19,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use moon_core::config::{AppConfig, TotalMode};
+use moon_core::feed::OrderRow;
 use moon_core::session::balances::{aggregate_account_figures, core_total_mode, BalanceFigures};
 use moon_core::session::{BalanceState, CoreId, SessionManager};
 use moon_core::venue::{AccountMergeKey, Brand, MarketKind, WalletScope};
@@ -456,6 +457,13 @@ fn wallet_assets(session: &SessionManager, members: &[&Member], kind: &str) -> V
                 }
                 keep_larger(&mut by_coin, line(&coin, &base, amount, row.value_usdt));
             }
+            for held in held_in_orders(data.orders.iter().filter_map(order_holding)) {
+                if held.coin == own || held.coin == base {
+                    continue;
+                }
+                let value = held.value.or_else(|| row_value(&data.assets.rows, &held.coin, held.amount));
+                keep_larger(&mut by_coin, line(&held.coin, &base, held.amount, value.unwrap_or(0.0)));
+            }
         }
         return by_coin;
     }
@@ -485,6 +493,13 @@ fn wallet_assets(session: &SessionManager, members: &[&Member], kind: &str) -> V
             }
             assets.push(line(&coin, &base, amount, row.value_usdt));
         }
+        for held in held_in_orders(data.orders.iter().filter_map(order_holding)) {
+            if held.coin == base {
+                continue;
+            }
+            let value = held.value.or_else(|| row_value(&data.assets.rows, &held.coin, held.amount));
+            keep_larger(&mut assets, line(&held.coin, &base, held.amount, value.unwrap_or(0.0)));
+        }
     }
     // The account's own currency: free and held in orders, without the open positions' result.
     let cash = global.btc_total.max(0.0) + global.btc_locked.max(0.0);
@@ -508,6 +523,79 @@ fn keep_larger(assets: &mut Vec<AssetDto>, asset: AssetDto) {
     }
 }
 
+/// What one open order holds for its wallet: a coin, how much of it, and the coin's price in the
+/// order's quote currency.
+struct Holding {
+    coin: String,
+    quote: String,
+    amount: f64,
+    price: f64,
+}
+
+/// The coins of one core's open orders, by coin, with their worth in USDT where the order's own
+/// market prices them in a dollar coin.
+struct Held {
+    coin: String,
+    amount: f64,
+    value: Option<f64>,
+}
+
+/// What an open order holds. A long order whose entry is filled holds its remaining size as
+/// coins until it sells them — free in the wallet, or standing in its sell order. An emulated
+/// order holds nothing, and neither does a short.
+fn order_holding(order: &OrderRow) -> Option<Holding> {
+    let holds = order.filled
+        && !order.emulator
+        && !order.job_is_done
+        && !order.is_short
+        && order.remaining_size.is_finite()
+        && order.remaining_size > 0.0;
+    holds.then(|| Holding {
+        coin: order.coin.trim().to_ascii_uppercase(),
+        quote: order.quote.trim().to_ascii_uppercase(),
+        amount: order.remaining_size,
+        price: f64::from(order.price),
+    })
+}
+
+/// One core's holdings through its orders, summed by coin.
+///
+/// This is a floor under a coin's amount, never an addition to it: the wallet holds at least
+/// what the core's orders hold. Some cores report a coin only as far as it is free — neither the
+/// full balance nor the exchange's list carries what stands in a sell order (Hyperliquid spot) —
+/// and then the order is the one record of it. `keep_larger` lets the floor stand only where the
+/// other figures are smaller. Per core, not across cores: a watcher core lists the orders of the
+/// core it watches, and adding the two up would count them twice.
+fn held_in_orders(holdings: impl Iterator<Item = Holding>) -> Vec<Held> {
+    let mut held: Vec<Held> = Vec::new();
+    for holding in holdings {
+        if holding.coin.is_empty() {
+            continue;
+        }
+        let value = (stable(&holding.quote) && holding.price.is_finite() && holding.price > 0.0)
+            .then_some(holding.amount * holding.price);
+        match held.iter_mut().find(|seen| seen.coin == holding.coin) {
+            Some(seen) => {
+                seen.amount += holding.amount;
+                // Worth only while every order of the coin has a price.
+                seen.value = seen.value.zip(value).map(|(a, b)| a + b);
+            }
+            None => held.push(Held { coin: holding.coin, amount: holding.amount, value }),
+        }
+    }
+    held
+}
+
+/// What `amount` of `coin` is worth in USDT by the core's own row for the coin, when the row
+/// holds some of it at a known price.
+fn row_value(rows: &[moon_core::feed::AssetRow], coin: &str, amount: f64) -> Option<f64> {
+    rows.iter().find_map(|row| {
+        let held = row.qty_full.abs().max(row.qty.abs());
+        (row.coin.trim().eq_ignore_ascii_case(coin) && held > 0.0 && row.value_usdt > 0.0)
+            .then(|| amount * row.value_usdt / held)
+    })
+}
+
 /// Ask a core for its wallet list, at most every [`REFRESH_EVERY`].
 fn ask_wallets(session: &SessionManager, core: CoreId) {
     let mut asked = ASKED.lock().unwrap_or_else(|e| e.into_inner());
@@ -523,7 +611,34 @@ fn ask_wallets(session: &SessionManager, core: CoreId) {
 
 #[cfg(test)]
 mod tests {
-    use super::{keep_larger, stable_hash, AssetDto};
+    use super::{held_in_orders, keep_larger, stable_hash, AssetDto, Holding};
+
+    fn holding(coin: &str, quote: &str, amount: f64, price: f64) -> Holding {
+        Holding { coin: coin.to_owned(), quote: quote.to_owned(), amount, price }
+    }
+
+    #[test]
+    fn a_coin_wholly_in_a_sell_order_is_counted_from_the_order() {
+        // Hyperliquid spot: the list and the core state HYPE only as far as it is free.
+        let mut wallet = vec![coin("USDC", 8_629.13, 8_629.13), coin("HYPE", 0.01, 0.3)];
+        let held = held_in_orders(
+            [holding("HYPE", "USDC", 60.0, 30.0), holding("HYPE", "USDC", 40.0, 30.0), holding("PURR", "BTC", 5.0, 0.00001)]
+                .into_iter(),
+        );
+        assert_eq!(held.len(), 2, "one entry per coin");
+        assert_eq!(held[0].amount, 100.0, "the orders of one coin add up");
+        assert_eq!(held[0].value, Some(3_000.0), "priced by the order's market in a dollar coin");
+        assert_eq!(held[1].value, None, "a price in BTC is not dollars");
+        for h in held {
+            keep_larger(&mut wallet, AssetDto { kind: "coin", coin: h.coin, amount: h.amount, value: h.value });
+        }
+        let hype = wallet.iter().find(|a| a.coin == "HYPE").unwrap();
+        assert_eq!((hype.amount, hype.value), (100.0, Some(3_000.0)), "the floor replaces the free dust");
+        // A wallet that already states more than the orders hold is left as it is.
+        let mut full = vec![coin("HYPE", 120.0, 3_600.0)];
+        keep_larger(&mut full, coin("HYPE", 100.0, 3_000.0));
+        assert_eq!(full[0].amount, 120.0);
+    }
 
     fn coin(name: &str, amount: f64, value: f64) -> AssetDto {
         AssetDto { kind: "coin", coin: name.to_owned(), amount, value: Some(value) }
