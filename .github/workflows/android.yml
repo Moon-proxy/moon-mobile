@@ -184,14 +184,17 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      # The APK as it is, not in a zip: a test build is taken from here on the phone, and the
+      # phone's file manager would not always get an APK out of the archive. Unzipped, the
+      # artifact takes the file's own name (`name` is ignored) and must be one file.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: MoonMobile-apk
           path: out/*.apk
+          archive: false
           if-no-files-found: error
 
-      # A release carries the APK as a plain file: one tap to download on the phone, where an
-      # Actions artifact arrives as a zip that has to be unpacked first.
+      # A release carries the APK as a plain file too: one tap to download on the phone, with
+      # no GitHub login.
       # What the app's update reads: the version, its build number, the APK's name, checksum and
       # size, and what is new. Attached to the release too, so a build can be put on the server
       # by hand: the APK and this file, renamed version.json.
