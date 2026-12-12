@@ -433,10 +433,28 @@ fn wallet_assets(session: &SessionManager, members: &[&Member], kind: &str) -> V
             if coin.is_empty() || !(amount > 0.0) {
                 continue;
             }
-            match by_coin.iter_mut().find(|a| a.coin == coin) {
-                Some(seen) if seen.amount >= amount => {}
-                Some(seen) => *seen = line(&coin, &base, amount, row.value_usdt),
-                None => by_coin.push(line(&coin, &base, amount, row.value_usdt)),
+            keep_larger(&mut by_coin, line(&coin, &base, amount, row.value_usdt));
+        }
+        // What the wallet's spot cores hold by their own count. The exchange's list is asked for
+        // at most every 30 s and may leave out what stands in an order, so a coin bought and put
+        // up for sale would drop out of the wallet until it is sold. A spot core knows each
+        // coin's full balance, free and in orders, as it changes: for every coin the larger of
+        // the two figures stands — one coin of one wallet, counted once, never added up. Only
+        // spot cores: a futures core's row carries a position, not a holding.
+        for member in members {
+            if resolved_kind(session, member.id) != Some(MarketKind::Spot) {
+                continue;
+            }
+            let Some(data) = store.core(member.id) else { continue };
+            let own = data.assets.base_currency.trim().to_ascii_uppercase();
+            for row in &data.assets.rows {
+                let amount = row.qty_full.abs().max(row.qty.abs());
+                let coin = row.coin.trim().to_ascii_uppercase();
+                // The account's own currency is cash, and it is the list's to state.
+                if coin.is_empty() || coin == own || coin == base || row.is_quote_asset || !(amount > 0.0) {
+                    continue;
+                }
+                keep_larger(&mut by_coin, line(&coin, &base, amount, row.value_usdt));
             }
         }
         return by_coin;
@@ -477,6 +495,19 @@ fn wallet_assets(session: &SessionManager, members: &[&Member], kind: &str) -> V
     assets
 }
 
+/// Put `asset` among `assets`, one line per coin: a coin already there keeps the larger amount.
+///
+/// Two sources may state one coin of one wallet — two wallet lists, or the list and a core's own
+/// count. They describe the same holding, so the figures are never added; the smaller one is the
+/// one that left something out (what stands in orders, or a list not asked for again yet).
+fn keep_larger(assets: &mut Vec<AssetDto>, asset: AssetDto) {
+    match assets.iter_mut().find(|seen| seen.coin == asset.coin) {
+        Some(seen) if seen.amount >= asset.amount => {}
+        Some(seen) => *seen = asset,
+        None => assets.push(asset),
+    }
+}
+
 /// Ask a core for its wallet list, at most every [`REFRESH_EVERY`].
 fn ask_wallets(session: &SessionManager, core: CoreId) {
     let mut asked = ASKED.lock().unwrap_or_else(|e| e.into_inner());
@@ -492,7 +523,29 @@ fn ask_wallets(session: &SessionManager, core: CoreId) {
 
 #[cfg(test)]
 mod tests {
-    use super::stable_hash;
+    use super::{keep_larger, stable_hash, AssetDto};
+
+    fn coin(name: &str, amount: f64, value: f64) -> AssetDto {
+        AssetDto { kind: "coin", coin: name.to_owned(), amount, value: Some(value) }
+    }
+
+    #[test]
+    fn a_coin_in_a_sell_order_stays_in_the_wallet() {
+        // The exchange's list: USDT, and SOL only as far as it is free (1 of the 3 held).
+        let mut wallet = vec![coin("USDT", 500.0, 500.0), coin("SOL", 1.0, 150.0)];
+        // The spot core's own count: all 3 SOL, two of them in a sell order; ETH wholly in one.
+        keep_larger(&mut wallet, coin("SOL", 3.0, 450.0));
+        keep_larger(&mut wallet, coin("ETH", 0.5, 1_500.0));
+        // A core that counts less than the list changes nothing.
+        keep_larger(&mut wallet, coin("USDT", 100.0, 100.0));
+        let amount = |name: &str| wallet.iter().find(|a| a.coin == name).map(|a| a.amount);
+        assert_eq!(amount("SOL"), Some(3.0), "the larger figure, not the sum");
+        assert_eq!(amount("ETH"), Some(0.5), "a coin the list left out is added");
+        assert_eq!(amount("USDT"), Some(500.0));
+        assert_eq!(wallet.len(), 3, "one line per coin");
+        let worth: f64 = wallet.iter().filter_map(|a| a.value).sum();
+        assert_eq!(worth, 500.0 + 450.0 + 1_500.0);
+    }
 
     #[test]
     fn stable_hash_is_fnv1a() {
