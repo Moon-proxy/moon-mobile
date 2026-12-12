@@ -20,6 +20,7 @@ mod engine;
 pub mod gateway;
 mod export;
 mod frame;
+mod reboot;
 #[cfg(feature = "ffi")]
 mod ffi;
 #[cfg(feature = "android")]

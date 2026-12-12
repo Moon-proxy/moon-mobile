@@ -1282,6 +1282,8 @@ fn run(mut config: AppConfig, market_data: MarketData, jobs: Receiver<Job>, shar
     // the terminal's defaults otherwise.
     let badges = BadgesConfig::load();
     let mut reconnects: Vec<CoreId> = Vec::new();
+    // Core restarts asked from the phone, each carried through over the passes.
+    let mut reboots = crate::reboot::Reboots::default();
     // Stops waiting for the order they belong to to appear.
     let mut stops: Vec<PendingStop> = Vec::new();
     // Orders placed from the phone, this session's and the ones the app remembered.
@@ -1368,6 +1370,7 @@ fn run(mut config: AppConfig, market_data: MarketData, jobs: Receiver<Job>, shar
                     *shared.station_cores.lock().unwrap_or_else(|e| e.into_inner()) = station_cores_of(&config);
                     added
                 }
+                Call::CoreReboot { core } => known(&config, core).and_then(|()| reboots.start(&session, core)),
                 call => handle(&mut session, &config, &mut reconnects, &shared.ranker, &mut stops, call),
             };
             dirty = true;
@@ -1379,8 +1382,11 @@ fn run(mut config: AppConfig, market_data: MarketData, jobs: Receiver<Job>, shar
             last_purge = now;
             crate::logs::purge();
         }
+        // A restart under way is looked in on every pass that publishes, at the lively pace.
+        dirty |= reboots.any();
         let since_publish = now.duration_since(last_publish);
         if (dirty && since_publish >= PUBLISH_EVERY) || since_publish >= PUBLISH_IDLE {
+            reboots.tick(&session);
             // A thumbnail filled in during the publish asks for the next one.
             tick_stops(&session, &mut stops, &mut mine);
             ask_watchers(&session, &config, &mut watch_asked);
@@ -1388,7 +1394,7 @@ fn run(mut config: AppConfig, market_data: MarketData, jobs: Receiver<Job>, shar
                 tick_add(&mut session, &mut config, add);
             }
             let added = adding.as_ref().map(PendingAdd::dto);
-            dirty = publish(&session, &config, &shared, &badges, &mut sparks_asked, &mut watch, added, &mine);
+            dirty = publish(&session, &config, &shared, &badges, &mut sparks_asked, &mut watch, added, &mine, &reboots);
             last_publish = now;
         }
     }
@@ -2001,6 +2007,7 @@ fn publish(
     watch: &mut LogWatch,
     adding: Option<snapshot::AddingDto>,
     mine: &HashSet<(CoreId, u64)>,
+    reboots: &crate::reboot::Reboots,
 ) -> bool {
     let now_ms = moon_core::util::now_unix_ms_i64();
     watch.scan(session, config, now_ms);
@@ -2021,6 +2028,7 @@ fn publish(
         watch.events.iter().cloned().collect(),
         adding,
         mine,
+        reboots,
     );
     // Strategy names for the report, and the newest closed trade for the chart's corner.
     let names: HashMap<(u64, u64), String> = snapshot
@@ -2783,6 +2791,7 @@ fn handle(
         }
         Call::FreeBalance { core, market } => free_balance(session, core, market.trim()),
         Call::AddCore { .. }
+        | Call::CoreReboot { .. }
         | Call::SetControl { .. }
         | Call::SetCoreActive { .. }
         | Call::SetCoreColor { .. }

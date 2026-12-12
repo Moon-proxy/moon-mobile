@@ -491,20 +491,22 @@ fn wallet_assets(session: &SessionManager, members: &[&Member], kind: &str) -> V
         return assets;
     }
     if kind != "futures" {
-        for row in &data.assets.rows {
-            let amount = row.qty_full.abs().max(row.qty.abs());
-            let coin = row.coin.trim().to_ascii_uppercase();
-            if coin.is_empty() || coin == base || row.is_quote_asset || !(amount > 0.0) || assets.iter().any(|a| a.coin == coin) {
-                continue;
+        // The coins are the spot cores' to state: in a wallet spot and futures share, the core
+        // counted may be the futures one, whose rows and orders are positions, not holdings.
+        // A core that has not said what it trades is taken at the wallet's word.
+        let spot: Vec<CoreId> = members
+            .iter()
+            .map(|member| member.id)
+            .filter(|id| resolved_kind(session, *id) == Some(MarketKind::Spot))
+            .collect();
+        let of = if spot.is_empty() && resolved_kind(session, members[0].id).is_none() { vec![members[0].id] } else { spot };
+        for id in of {
+            let Some(data) = store.core(id) else { continue };
+            for coin in spot_coins(&data.assets, &data.orders) {
+                if coin.coin != base {
+                    keep_larger(&mut assets, coin);
+                }
             }
-            assets.push(line(&coin, &base, amount, row.value_usdt));
-        }
-        for held in held_in_orders(data.orders.iter().filter_map(order_holding)) {
-            if held.coin == base {
-                continue;
-            }
-            let value = held.value.or_else(|| row_value(&data.assets.rows, &held.coin, held.amount));
-            keep_larger(&mut assets, line(&held.coin, &base, held.amount, value.unwrap_or(0.0)));
         }
     }
     // The account's own currency: free and held in orders, without the open positions' result.
@@ -606,22 +608,52 @@ struct Held {
     value: Option<f64>,
 }
 
-/// What an open order holds. A long order whose entry is filled holds its remaining size as
-/// coins until it sells them — free in the wallet, or standing in its sell order. An emulated
-/// order holds nothing, and neither does a short.
+/// What an open order of a spot core holds in coins.
+///
+/// A long order whose entry is filled holds its remaining size until it sells it — free in the
+/// wallet, or standing in its sell order. A short on spot sells first and buys back after
+/// (MoonShot's sale with a take to buy back): until that sale fills, the coins it is to sell
+/// stand in its order, and once it has filled there are none — the order then holds the money
+/// to buy them back with. An emulated order holds nothing.
 fn order_holding(order: &OrderRow) -> Option<Holding> {
-    let holds = order.filled
-        && !order.emulator
-        && !order.job_is_done
-        && !order.is_short
-        && order.remaining_size.is_finite()
-        && order.remaining_size > 0.0;
-    holds.then(|| Holding {
+    if order.emulator || order.job_is_done {
+        return None;
+    }
+    let amount = held_amount(
+        order.is_short,
+        order.filled,
+        &order.status,
+        order.fill_pct,
+        order.size,
+        order.remaining_size,
+    );
+    (amount > 0.0).then(|| Holding {
         coin: order.coin.trim().to_ascii_uppercase(),
         quote: order.quote.trim().to_ascii_uppercase(),
-        amount: order.remaining_size,
+        amount,
         price: f64::from(order.price),
     })
+}
+
+/// How many coins an open spot order holds ([`order_holding`]); 0 for none.
+///
+/// Args:
+///     status: The core's word for the order's phase: `None` (not on the exchange yet) and
+///         `BuySet` (placed) are the entry, of a short as of a long.
+///     fill_pct: How much of the entry has filled.
+///     size: The entry's size in coins.
+///     remaining_size: What is left to exit with, in coins.
+fn held_amount(short: bool, filled: bool, status: &str, fill_pct: f32, size: f64, remaining_size: f64) -> f64 {
+    let amount = if short {
+        let entry_stands = matches!(status, "None" | "BuySet");
+        let left = 1.0 - f64::from(fill_pct.clamp(0.0, 100.0)) / 100.0;
+        if entry_stands { size * left } else { 0.0 }
+    } else if filled {
+        remaining_size
+    } else {
+        0.0
+    };
+    if amount.is_finite() && amount > 0.0 { amount } else { 0.0 }
 }
 
 /// One core's holdings through its orders, summed by coin.
@@ -677,7 +709,26 @@ fn ask_wallets(session: &SessionManager, core: CoreId) {
 
 #[cfg(test)]
 mod tests {
-    use super::{held_in_orders, keep_larger, stable_hash, worth_of, AssetDto, CoinsWorth, Holding};
+    use super::{held_amount, held_in_orders, keep_larger, stable_hash, worth_of, AssetDto, CoinsWorth, Holding};
+
+    #[test]
+    fn a_spot_short_holds_its_coins_until_its_sale_fills() {
+        // A long: nothing until the entry fills, then what is left to sell.
+        assert_eq!(held_amount(false, false, "BuySet", 0.0, 100.0, 100.0), 0.0);
+        assert_eq!(held_amount(false, true, "SellSet", 100.0, 100.0, 60.0), 60.0);
+        // A short (a sale with a take to buy back): the coins stand in the sale while it
+        // waits, on the exchange or not yet.
+        assert_eq!(held_amount(true, false, "BuySet", 0.0, 250.0, 250.0), 250.0);
+        assert_eq!(held_amount(true, false, "None", 0.0, 250.0, 250.0), 250.0);
+        // Partly sold: what is still to sell.
+        assert_eq!(held_amount(true, true, "BuySet", 40.0, 250.0, 100.0), 150.0);
+        // Sold: the order now waits to buy back, with money, not coins.
+        assert_eq!(held_amount(true, true, "BuyDone", 100.0, 250.0, 250.0), 0.0);
+        assert_eq!(held_amount(true, true, "SellSet", 100.0, 250.0, 250.0), 0.0);
+        // Figures that are not numbers hold nothing.
+        assert_eq!(held_amount(true, false, "BuySet", 0.0, f64::NAN, 1.0), 0.0);
+        assert_eq!(held_amount(false, true, "SellSet", 100.0, 1.0, f64::INFINITY), 0.0);
+    }
 
     #[test]
     fn a_cores_coins_are_worth_what_has_a_price() {

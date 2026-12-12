@@ -430,7 +430,10 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                             }
                             body {
                                 Note(
-                                    "Переключатель — подключается ли приложение к ядру, срабатывает сразу; выключенное " +
+                                    "Круглая стрелка — перезагрузить ядро: стратегии останавливаются, " +
+                                        "неисполненные входы снимаются, ядро перезапускается и стратегии " +
+                                        "запускаются снова. Переключатель — подключается ли приложение к ядру, " +
+                                        "срабатывает сразу; выключенное " +
                                         "ядро остаётся в списке. Квадрат — цвет ядра. ✕ — удалить ядро" +
                                         if (appState.viaStation) " со станции." else " из приложения.",
                                 )
@@ -1428,7 +1431,7 @@ private val coreColors = listOf(
     "#8f6ae5", "#d95fc0", "#c8c8c8", "#8a8f99",
 )
 
-/** One core: its colour, which a tap changes, its switch, and its removal. */
+/** One core: its colour, which a tap changes, its restart, its switch, and its removal. */
 @Composable
 private fun CoreRow(
     core: Core,
@@ -1437,6 +1440,7 @@ private fun CoreRow(
     onChange: (AppPrefs.CoreOverride) -> Unit,
 ) {
     var picking by remember { mutableStateOf(false) }
+    var rebooting by remember { mutableStateOf(false) }
     val color = override?.color ?: core.color
     val on = override?.active ?: core.enabled
     Row(
@@ -1469,6 +1473,31 @@ private fun CoreRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            // A restart under way, step by step, and for a few minutes what it came to.
+            val stage = when (core.reboot) {
+                "cancelling" -> "перезагрузка: стратегии остановлены, снимаю входы…"
+                "restarting" -> "перезагрузка: жду, пока ядро вернётся…"
+                "starting" -> "перезагрузка: ядро вернулось, запускаю стратегии…"
+                else -> ""
+            }
+            if (stage.isNotEmpty()) {
+                Text(stage, style = MaterialTheme.typography.labelSmall, color = Palette.accent)
+            } else if (core.rebootNote.isNotEmpty()) {
+                Text(core.rebootNote, style = MaterialTheme.typography.labelSmall, color = Palette.textDim)
+            }
+        }
+        // The restart, to the left of the switch. Dim where it cannot be asked for now; the
+        // press then says why.
+        if (onRemove != null) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .clickable { rebooting = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                RestartGlyph(if (core.rebootOffered) Palette.accent else Palette.textDim.copy(alpha = 0.5f))
+            }
         }
         Switch(
             checked = on,
@@ -1478,6 +1507,9 @@ private fun CoreRow(
         if (onRemove != null) {
             TextButton(onClick = onRemove) { Text("✕", color = Palette.red) }
         }
+    }
+    if (rebooting) {
+        RebootDialog(core) { rebooting = false }
     }
     if (picking) {
         MoonDialog(
@@ -1512,6 +1544,106 @@ private fun CoreRow(
             dismissButton = { TextButton(onClick = { picking = false }) { Text("Отмена") } },
         )
     }
+}
+
+/** A round arrow: restart. Drawn, as the fold arrow is, so it looks the same on every phone. */
+@Composable
+private fun RestartGlyph(color: Color) {
+    androidx.compose.foundation.Canvas(Modifier.size(20.dp)) {
+        val stroke = size.width * 0.11f
+        val head = size.width * 0.30f
+        val radius = size.width / 2 - head / 2
+        val centre = androidx.compose.ui.geometry.Offset(size.width / 2, size.height / 2)
+        // Most of a circle, clockwise from the upper right round to the top; angles in degrees
+        // from three o'clock, clockwise.
+        val from = -40f
+        val sweep = 290f
+        drawArc(
+            color = color,
+            startAngle = from,
+            sweepAngle = sweep,
+            useCenter = false,
+            topLeft = androidx.compose.ui.geometry.Offset(centre.x - radius, centre.y - radius),
+            size = androidx.compose.ui.geometry.Size(radius * 2, radius * 2),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+        )
+        // The head at the arc's end, pointing the way the arc runs.
+        val end = (from + sweep) * kotlin.math.PI / 180.0
+        val outX = kotlin.math.cos(end).toFloat()
+        val outY = kotlin.math.sin(end).toFloat()
+        val alongX = -outY
+        val alongY = outX
+        val atX = centre.x + radius * outX
+        val atY = centre.y + radius * outY
+        val arrow = androidx.compose.ui.graphics.Path().apply {
+            moveTo(atX + alongX * head * 0.75f, atY + alongY * head * 0.75f)
+            lineTo(atX - alongX * head * 0.25f + outX * head * 0.6f, atY - alongY * head * 0.25f + outY * head * 0.6f)
+            lineTo(atX - alongX * head * 0.25f - outX * head * 0.6f, atY - alongY * head * 0.25f - outY * head * 0.6f)
+            close()
+        }
+        drawPath(arrow, color)
+    }
+}
+
+/**
+ * Restarting a core's process: says what will be done, in order, and asks. Where the restart
+ * cannot be asked for now, says why instead.
+ */
+@Composable
+private fun RebootDialog(core: Core, onClose: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val refusal = when {
+        core.reboot.isNotEmpty() -> "Ядро уже перезагружается."
+        core.status != "ready" -> "Ядро сейчас не подключено: перезагрузить его отсюда нельзя."
+        !core.rebootOffered ->
+            "Эта сборка ядра не перезапускается по запросу: нужен MoonBot 7.73 N10 или новее."
+        else -> null
+    }
+    MoonDialog(
+        onDismissRequest = onClose,
+        title = { Text("Перезагрузить ядро «${core.name}»?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (refusal != null) {
+                    Text(refusal)
+                } else {
+                    Text(
+                        "Приложение по порядку:\n" +
+                            "1. остановит стратегии;\n" +
+                            "2. снимет неисполненные входы. Позиции и их ордера на выход останутся;\n" +
+                            "3. перезапустит ядро;\n" +
+                            "4. когда ядро вернётся, снова запустит стратегии, если они работали.",
+                    )
+                    Text(
+                        "Сейчас у ядра: ордеров ${core.orders}, из них позиций ${core.positions}. " +
+                            "Обычно это занимает несколько минут. Если ядро не вернётся за 11 минут, " +
+                            "стратегии останутся остановленными.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Palette.textDim,
+                    )
+                }
+                error?.let { Text(it, color = Palette.red, style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirmButton = {
+            if (refusal == null) {
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        busy = true
+                        scope.launch {
+                            val reply = Session.call(JSONObject().put("op", "core_reboot").put("core", core.id))
+                            busy = false
+                            if (reply.ok) onClose() else error = Session.describeError(reply)
+                        }
+                    },
+                ) { Text("Перезагрузить", color = Palette.red) }
+            }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text(if (refusal == null) "Отмена" else "Понятно") } },
+    )
 }
 
 /** `#rrggbb` as a colour. */

@@ -484,6 +484,9 @@ mod tests {
             health: HealthDto::default(),
             control: "",
             report_sync: None,
+            reboot: "",
+            reboot_offered: false,
+            reboot_note: None,
         }
     }
 

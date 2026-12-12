@@ -92,6 +92,16 @@ data class Core(
      * percent done; `null` when nothing is being caught up.
      */
     val reportSync: Pair<Long, Int?>? = null,
+    /**
+     * A restart of the core's process asked from the app: `cancelling` (strategies stopped,
+     * unfilled entries leaving), `restarting` (the core is away), `starting` (back, strategies
+     * being started); empty when none is under way.
+     */
+    val reboot: String = "",
+    /** The core can be asked to restart now: connected, MoonBot 7.73 N10 or later, not restarting. */
+    val rebootOffered: Boolean = false,
+    /** What the last restart came to, for a few minutes after it. */
+    val rebootNote: String = "",
 )
 
 data class Order(
@@ -459,6 +469,9 @@ private fun parseCore(o: JSONObject, linkMs: Int): Core {
         reportSync = o.optJSONObject("report_sync")?.let { r ->
             r.optLong("rows") to (if (r.isNull("percent")) null else r.optInt("percent"))
         },
+        reboot = o.optString("reboot"),
+        rebootOffered = o.optBoolean("reboot_offered", false),
+        rebootNote = if (o.isNull("reboot_note")) "" else o.optString("reboot_note"),
     )
 }
 

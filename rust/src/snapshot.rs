@@ -135,6 +135,17 @@ pub struct CoreDto {
     /// how many trades arrived and how far along it is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub report_sync: Option<ReportSyncDto>,
+    /// A restart of the core's process asked from the phone (`Call::CoreReboot`): `cancelling`
+    /// (strategies stopped, unfilled entries leaving), `restarting` (the core is away),
+    /// `starting` (back, its strategies being started); empty when none is under way.
+    #[serde(skip_serializing_if = "str::is_empty")]
+    pub reboot: &'static str,
+    /// The core can be asked to restart now: connected, on a build that takes the request
+    /// (MoonBot 7.73 N10 and later), not already restarting.
+    pub reboot_offered: bool,
+    /// What the last restart came to, for a few minutes after it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reboot_note: Option<String>,
 }
 
 /// A running catch-up of a core's report.
@@ -265,6 +276,7 @@ pub fn build(
     events: Vec<EventDto>,
     adding: Option<AddingDto>,
     mine: &std::collections::HashSet<(CoreId, u64)>,
+    reboots: &crate::reboot::Reboots,
 ) -> Snapshot {
     let store = session.store();
     let venues = session.core_venues();
@@ -390,6 +402,9 @@ pub fn build(
                 .filter(|d| d.status == ConnStatus::Ready)
                 .and_then(|d| d.report_sync)
                 .map(|p| ReportSyncDto { rows: p.rows, percent: p.percent() }),
+            reboot: reboots.phase(id),
+            reboot_offered: !server.synthetic && reboots.phase(id).is_empty() && crate::reboot::offered(session, id),
+            reboot_note: reboots.note(id).map(str::to_string),
         });
 
         // A position's liquidation and mark price, read once per market.

@@ -22,7 +22,9 @@ use std::io::{Read, Write};
 /// at `HELLO`, and the phone offers to update the gateway.
 ///
 /// 2: a chart is sent as its data and drawn on the phone; 1 sent the drawn picture.
-pub const PROTOCOL: u32 = 2;
+/// 3: a core's restart (`Call::CoreReboot`) and its state on the core's row; a gateway without
+///    it would refuse the call and show the restart as not offered.
+pub const PROTOCOL: u32 = 3;
 
 /// Where the gateway's binary lives on the server.
 pub const BINARY: &str = "/opt/moonmobile/bin/moonmobile-gateway";
