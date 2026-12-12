@@ -686,7 +686,14 @@ pub fn adopt(server: &Server, fingerprint: String, admin: String) -> ApiResult<V
             other => anyhow::anyhow!("{other}"),
         })?;
         say(Progress::Text("Вход на станцию по ключу телефона выполнен.".into()));
-        let out = conn.run("test -f /etc/moon-station/station.toml && echo station", b"", std::time::Duration::from_secs(30))?;
+        // The station's folder is closed to everyone but root and the station's own group, and the
+        // administrator is in neither: asked plainly, the file is "not there". Through sudo, as
+        // every other station command goes; plainly first, for a root login on a server without it.
+        let out = conn.run(
+            "{ test -f /etc/moon-station/station.toml || sudo -n test -f /etc/moon-station/station.toml; } && echo station",
+            b"",
+            std::time::Duration::from_secs(30),
+        )?;
         anyhow::ensure!(out.stdout_text().contains("station"), "на этом сервере нет станции MoonTerminal");
         let path = Hosts::path();
         if let Some(dir) = path.parent() {

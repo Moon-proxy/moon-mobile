@@ -257,7 +257,12 @@ private fun TerminalImport(job: StationJob, onAdopted: (Address) -> Unit) {
             "из папки MoonTerminal на компьютере (подпапка remote) — в нём только адрес станции и отпечаток " +
             "её ключа, паролей и ключей там нет. Или впишите адрес станции.",
     )
-    OutlinedButton(onClick = { pickHosts.launch(arrayOf("*/*")) }, enabled = !job.running) { Text("Выбрать hosts.toml…") }
+    // No trailing dots here: next to a file name they read as a name cut short.
+    OutlinedButton(
+        onClick = { pickHosts.launch(arrayOf("*/*")) },
+        enabled = !job.running,
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text("Выбрать файл hosts.toml") }
     OutlinedTextField(
         value = addressText,
         onValueChange = {
@@ -305,25 +310,27 @@ private fun TerminalImport(job: StationJob, onAdopted: (Address) -> Unit) {
             "или в SSH-терминале под администратором $admin. Пароли при этом не меняются.",
     )
     Text(command, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(command)) }) {
-            Text("Скопировать")
-        }
-        Button(
-            onClick = {
-                scope.launch {
-                    val done = follow(job, "Станция перенесена в приложение.") {
-                        StationClient.start("station_adopt", address) {
-                            put("fingerprint", fingerprint)
-                            put("admin", admin)
-                        }
+    // One under the other, each as wide as the card: side by side the longer label broke in two
+    // lines at a large font and the pair looked lopsided.
+    OutlinedButton(
+        onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(command)) },
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text("Скопировать команду", textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
+    Button(
+        onClick = {
+            scope.launch {
+                val done = follow(job, "Станция перенесена в приложение.") {
+                    StationClient.start("station_adopt", address) {
+                        put("fingerprint", fingerprint)
+                        put("admin", admin)
                     }
-                    if (done != null) onAdopted(address)
                 }
-            },
-            enabled = !job.running,
-        ) { Text("Проверить и перенести") }
-    }
+                if (done != null) onAdopted(address)
+            }
+        },
+        enabled = !job.running,
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text("Проверить и перенести", textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
 }
 
 @Composable
