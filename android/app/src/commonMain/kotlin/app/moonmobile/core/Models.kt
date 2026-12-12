@@ -278,11 +278,24 @@ fun parseReply(text: String): Reply {
 fun errorReply(code: String, message: String): Reply =
     Reply(false, code, message, JSONObject())
 
-fun parseSnapshot(json: JSONObject): Snapshot = Snapshot(
+/**
+ * The snapshot as the screens use it.
+ *
+ * Through the station a core's ping is measured from the station, often a millisecond away from
+ * the core. `link_ms`, which the bridge puts into such a snapshot, is the phone's ping to the
+ * station: it is added to every core's ping, so the figure is the whole road from the phone to
+ * the core, as it is when connected directly.
+ */
+fun parseSnapshot(json: JSONObject): Snapshot {
+    val linkMs = if (json.has("link_ms") && !json.isNull("link_ms")) json.optInt("link_ms", 0) else 0
+    return parseSnapshot(json, linkMs)
+}
+
+private fun parseSnapshot(json: JSONObject, linkMs: Int): Snapshot = Snapshot(
     rev = json.optLong("rev", 0L),
     marketData = json.optString("market_data", "none"),
     total = parseTotal(json.optJSONObject("total")),
-    cores = json.optJSONArray("cores").mapObjects(::parseCore),
+    cores = json.optJSONArray("cores").mapObjects { parseCore(it, linkMs) },
     orders = json.optJSONArray("orders").mapObjects(::parseOrder),
     detects = json.optJSONArray("detects").mapObjects(::parseDetect),
     cards = json.optJSONArray("cards").mapObjects(::parseCard),
@@ -382,7 +395,7 @@ fun parseStrategyDetails(o: JSONObject): StrategyDetails = StrategyDetails(
     },
 )
 
-private fun parseCore(o: JSONObject): Core {
+private fun parseCore(o: JSONObject, linkMs: Int): Core {
     val run = o.optJSONObject("run") ?: JSONObject()
     val balance = o.optJSONObject("balance")
     val health = o.optJSONObject("health") ?: JSONObject()
@@ -425,7 +438,7 @@ private fun parseCore(o: JSONObject): Core {
             )
         },
         health = Health(
-            pingMs = health.intOrNull("ping_ms"),
+            pingMs = health.intOrNull("ping_ms")?.plus(linkMs),
             exchangeMs = health.intOrNull("exchange_ms"),
             cpuPct = health.intOrNull("cpu_pct"),
             memMb = health.intOrNull("mem_mb"),

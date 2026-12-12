@@ -6,7 +6,7 @@
 //! A lost link is rebuilt on the next request, at most once every few seconds; until then the
 //! requests answer `station_lost`, which the app shows as "нет связи со станцией".
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{sync_channel, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex};
@@ -96,7 +96,13 @@ pub struct Client {
     held: Mutex<Vec<Held>>,
     /// What the gateway said at `HELLO`.
     hello: Mutex<Value>,
+    /// How long the last few snapshot round trips took, in milliseconds: the phone's ping to
+    /// the station is the shortest of them.
+    rounds: Mutex<VecDeque<u32>>,
 }
+
+/// How many snapshot round trips the link's ping is taken over.
+const ROUNDS_KEPT: usize = 10;
 
 /// Checks the host key against the pin the station's setup confirmed.
 struct Pin {
@@ -142,6 +148,7 @@ impl Client {
             open: open.to_string().into_bytes(),
             held: Mutex::new(Vec::new()),
             hello: Mutex::new(Value::Null),
+            rounds: Mutex::new(VecDeque::with_capacity(ROUNDS_KEPT)),
         };
         // The first login says plainly what is wrong; later ones only that the link is down.
         let link = client.dial()?;
@@ -351,7 +358,27 @@ impl Client {
 
     /// The gateway's latest snapshot, as the local engine's `snapshot` would give it.
     pub fn snapshot(&self, since: i64) -> String {
-        render_text(self.ask(SNAPSHOT, &since.to_be_bytes(), Duration::from_secs(10)).and_then(reply_json))
+        let asked = Instant::now();
+        let reply = self.ask(SNAPSHOT, &since.to_be_bytes(), Duration::from_secs(10)).and_then(reply_json);
+        match reply {
+            Ok(text) => {
+                let took = u32::try_from(asked.elapsed().as_millis()).unwrap_or(u32::MAX);
+                with_link_ms(text, self.link_ms(took))
+            }
+            Err(e) => e.to_json().to_string(),
+        }
+    }
+
+    /// Note one snapshot round trip and return the phone's ping to the station: the shortest of
+    /// the last few. A round trip that carried a changed snapshot also carried its building and
+    /// its bytes; one that carried "nothing changed" is the road alone, and it is the shortest.
+    fn link_ms(&self, took: u32) -> u32 {
+        let mut rounds = self.rounds.lock().unwrap_or_else(|e| e.into_inner());
+        if rounds.len() == ROUNDS_KEPT {
+            rounds.pop_front();
+        }
+        rounds.push_back(took);
+        rounds.iter().copied().min().unwrap_or(took)
     }
 
     /// One call, as the local engine's `call` would answer it. The report export comes back as
@@ -496,9 +523,38 @@ fn reply_json(reply: Reply) -> ApiResult<String> {
     super::json_text(&reply.body).map_err(|e| ApiError::new("internal", format!("reply: {e}")))
 }
 
+/// A snapshot reply with the phone's ping to the station in it, as `link_ms`.
+///
+/// The gateway measures a core's ping from the station, often a millisecond away from it; the
+/// app adds this, so the figure on screen is the whole road from the phone to the core. Written
+/// into the text as it is: a snapshot is tens of kilobytes, not worth parsing for one number.
+fn with_link_ms(text: String, ms: u32) -> String {
+    match text.strip_prefix('{') {
+        Some(rest) if rest.trim_start().starts_with('"') => format!("{{\"link_ms\":{ms},{rest}"),
+        _ => text,
+    }
+}
+
 fn render_text(result: ApiResult<String>) -> String {
     match result {
         Ok(text) => text,
         Err(e) => e.to_json().to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::with_link_ms;
+
+    #[test]
+    fn link_ms_goes_into_a_snapshot_reply() {
+        let out = with_link_ms(r#"{"ok":true,"changed":false}"#.to_owned(), 142);
+        let value: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(value["link_ms"], 142);
+        assert_eq!(value["ok"], true);
+        assert_eq!(value["changed"], false);
+        // Nothing to add a field to: left as it came.
+        assert_eq!(with_link_ms("{}".to_owned(), 5), "{}");
+        assert_eq!(with_link_ms("[]".to_owned(), 5), "[]");
     }
 }
