@@ -55,6 +55,12 @@ data class ChartLayers(
     val gridLevel: Int = 1,
     /** The chart's background: [BACKGROUND_THEME] or one of the greys, whatever the theme. */
     val background: String = BACKGROUND_THEME,
+    /**
+     * Two working areas on a tablet held upright: the chart above, and below it a second chart
+     * or the app's other sections. Not a layer of the picture, but kept with them: it is set in
+     * the same place.
+     */
+    val twoAreas: Boolean = false,
 )
 
 /** The grid's brightness steps, dimmest first. */
@@ -92,6 +98,7 @@ object ChartPrefs {
                 background = prefs.getString("background", BACKGROUND_THEME)
                     ?.takeIf { it in listOf(BACKGROUND_THEME, BACKGROUND_DARK_GRAY, BACKGROUND_LIGHT_GRAY) }
                     ?: BACKGROUND_THEME,
+                twoAreas = prefs.getBoolean("two_areas", false),
             )
             layersRead = true
         }
@@ -117,6 +124,8 @@ object ChartPrefs {
     fun setBackground(context: Context, background: String) =
         setLayers(context, layers(context).value.copy(background = background))
 
+    fun setTwoAreas(context: Context, on: Boolean) = setLayers(context, layers(context).value.copy(twoAreas = on))
+
     private fun setLayers(context: Context, layers: ChartLayers) {
         prefsOf(context, FILE).edit()
             .putBoolean("mark_line", layers.markLine)
@@ -127,6 +136,7 @@ object ChartPrefs {
             .putBoolean("grid_static", layers.gridStatic)
             .putInt("grid_level", layers.gridLevel)
             .putString("background", layers.background)
+            .putBoolean("two_areas", layers.twoAreas)
             .apply()
         layersFlow.value = layers
     }
@@ -165,36 +175,49 @@ object ChartPrefs {
     const val STOP_MIN = 0.1
     const val STOP_MAX = 20.0
 
-    fun load(context: Context): ChartSettings {
+    /**
+     * The settings of the chart in [area]: 0 is the chart, 1 the second working area's chart on
+     * a tablet. The second keeps its own — its order size and take, its scale, its mode — so a
+     * choice made in one area never changes what the other one trades with; until it has been
+     * changed it starts from the first one's.
+     */
+    fun load(context: Context, area: Int = 0): ChartSettings {
         val prefs = prefsOf(context, FILE)
+        val own = if (area > 0 && prefs.getBoolean("${AREA_PREFIX}set", false)) AREA_PREFIX else ""
         return ChartSettings(
-            sizes = six(prefs.getString("sizes", null), defaultSizes),
-            sizeSel = prefs.getInt("size_sel", 2).coerceIn(0, 5),
-            takes = six(prefs.getString("takes", null), defaultTakes),
-            takeSel = prefs.getInt("take_sel", 1).coerceIn(0, 5),
-            scalePct = prefs.getFloat("scale_pct", 0f).toDouble().coerceAtLeast(0.0),
-            spanMs = prefs.getLong("span_ms", DEFAULT_SPAN_MS),
-            cursorMode = prefs.getBoolean("cursor_mode", false),
-            spotSingleTap = prefs.getBoolean("spot_single_tap", false),
-            stopOn = prefs.getBoolean("stop_on", false),
-            stopPct = prefs.getFloat("stop_pct", 2f).toDouble().coerceIn(STOP_MIN, STOP_MAX),
+            sizes = six(prefs.getString("${own}sizes", null), defaultSizes),
+            sizeSel = prefs.getInt("${own}size_sel", 2).coerceIn(0, 5),
+            takes = six(prefs.getString("${own}takes", null), defaultTakes),
+            takeSel = prefs.getInt("${own}take_sel", 1).coerceIn(0, 5),
+            scalePct = prefs.getFloat("${own}scale_pct", 0f).toDouble().coerceAtLeast(0.0),
+            spanMs = prefs.getLong("${own}span_ms", DEFAULT_SPAN_MS),
+            cursorMode = prefs.getBoolean("${own}cursor_mode", false),
+            spotSingleTap = prefs.getBoolean("${own}spot_single_tap", false),
+            stopOn = prefs.getBoolean("${own}stop_on", false),
+            stopPct = prefs.getFloat("${own}stop_pct", 2f).toDouble().coerceIn(STOP_MIN, STOP_MAX),
         )
     }
 
-    fun save(context: Context, settings: ChartSettings) {
-        prefsOf(context, FILE).edit()
-            .putString("sizes", settings.sizes.joinToString(";"))
-            .putInt("size_sel", settings.sizeSel)
-            .putString("takes", settings.takes.joinToString(";"))
-            .putInt("take_sel", settings.takeSel)
-            .putFloat("scale_pct", settings.scalePct.toFloat())
-            .putLong("span_ms", settings.spanMs)
-            .putBoolean("cursor_mode", settings.cursorMode)
-            .putBoolean("spot_single_tap", settings.spotSingleTap)
-            .putBoolean("stop_on", settings.stopOn)
-            .putFloat("stop_pct", settings.stopPct.toFloat())
+    fun save(context: Context, settings: ChartSettings, area: Int = 0) {
+        val own = if (area > 0) AREA_PREFIX else ""
+        val edit = prefsOf(context, FILE).edit()
+        if (area > 0) edit.putBoolean("${AREA_PREFIX}set", true)
+        edit
+            .putString("${own}sizes", settings.sizes.joinToString(";"))
+            .putInt("${own}size_sel", settings.sizeSel)
+            .putString("${own}takes", settings.takes.joinToString(";"))
+            .putInt("${own}take_sel", settings.takeSel)
+            .putFloat("${own}scale_pct", settings.scalePct.toFloat())
+            .putLong("${own}span_ms", settings.spanMs)
+            .putBoolean("${own}cursor_mode", settings.cursorMode)
+            .putBoolean("${own}spot_single_tap", settings.spotSingleTap)
+            .putBoolean("${own}stop_on", settings.stopOn)
+            .putFloat("${own}stop_pct", settings.stopPct.toFloat())
             .apply()
     }
+
+    /** Before the keys of the second working area's chart. */
+    private const val AREA_PREFIX = "area2_"
 
     /**
      * A take profit on the grid the core keeps: 0.02% steps up to 2%, whole percents up to 100%,

@@ -691,6 +691,30 @@ fn stretch(ask: &ChartAsk) -> (i64, i64) {
     (from, end)
 }
 
+/// One asking per chart out of what its areas wanted: a market shown in two areas is asked for
+/// once, over a stretch that holds both, with every part either of them draws. In the order of
+/// the charts.
+fn together(wanted: impl Iterator<Item = (ChartKey, ChartAsk)>) -> Vec<(ChartKey, ChartAsk)> {
+    let mut asks: Vec<(ChartKey, ChartAsk)> = Vec::new();
+    for (key, ask) in wanted {
+        let Some((_, whole)) = asks.iter_mut().find(|(seen, _)| *seen == key) else {
+            asks.push((key, ask));
+            continue;
+        };
+        let (from, end) = stretch(whole);
+        let (other_from, other_end) = stretch(&ask);
+        whole.from_ms = whole.from_ms.min(ask.from_ms);
+        whole.to_ms = whole.to_ms.max(ask.to_ms);
+        whole.lead_ms = whole.from_ms.saturating_sub(from.min(other_from));
+        whole.ahead_ms = end.max(other_end).saturating_sub(1).saturating_sub(whole.to_ms).max(0);
+        whole.session_from_ms = whole.session_from_ms.or(ask.session_from_ms);
+        whole.mark_line |= ask.mark_line;
+        whole.liquidations |= ask.liquidations;
+    }
+    asks.sort_by(|a, b| a.0.cmp(&b.0));
+    asks
+}
+
 /// The books last sent on one phone's link, by chart: what the next book is told apart from.
 #[derive(Default)]
 pub struct Books(HashMap<ChartKey, (u64, Vec<BookLevel>)>);
@@ -921,8 +945,8 @@ const IDLE_WAIT: Duration = Duration::from_millis(500);
 pub struct Charts {
     frames: Frames,
     held: Mutex<HashMap<ChartKey, Held>>,
-    /// The stretch each chart's last frame wanted, and when it was asked.
-    wanted: Mutex<HashMap<ChartKey, (Instant, ChartAsk)>>,
+    /// The stretch the last frame of each chart area wanted, and when it was asked.
+    wanted: Mutex<HashMap<(ChartKey, u8), (Instant, ChartAsk)>>,
     /// Set when a frame is asked for: wakes the poller.
     woken: Mutex<bool>,
     wake: Condvar,
@@ -961,7 +985,8 @@ impl Charts {
             mark_line: request.mark_line,
             liquidations: request.liquidations,
         };
-        self.wanted.lock().unwrap_or_else(|e| e.into_inner()).insert(key.clone(), (Instant::now(), ask));
+        let area = (key.clone(), request.pane);
+        self.wanted.lock().unwrap_or_else(|e| e.into_inner()).insert(area, (Instant::now(), ask));
         self.wake();
 
         let (mut data, beside) = {
@@ -1023,9 +1048,7 @@ impl Charts {
         let asks: Vec<(ChartKey, ChartAsk)> = {
             let mut wanted = self.wanted.lock().unwrap_or_else(|e| e.into_inner());
             wanted.retain(|_, (asked, _)| asked.elapsed() < WANTED_FOR);
-            let mut asks: Vec<_> = wanted.iter().map(|(key, (_, ask))| (key.clone(), ask.clone())).collect();
-            asks.sort_by(|a, b| a.0.cmp(&b.0));
-            asks
+            together(wanted.iter().map(|((key, _), (_, ask))| (key.clone(), ask.clone())))
         };
         if asks.is_empty() {
             self.forget_old();
@@ -1093,6 +1116,43 @@ mod tests {
     use super::*;
     use crate::chart;
     use crate::engine::Floors;
+
+    #[test]
+    fn a_market_in_two_areas_is_asked_for_once_over_both_stretches() {
+        let ask = |market: &str, from_ms: i64, lead_ms: i64, to_ms: i64, ahead_ms: i64| ChartAsk {
+            core: 1,
+            market: market.to_string(),
+            from_ms,
+            lead_ms,
+            to_ms,
+            ahead_ms,
+            session_from_ms: None,
+            mark_line: false,
+            liquidations: false,
+        };
+        let key = |market: &str| (1u64, market.to_string());
+        // The upper area follows the present over ten minutes; the lower one holds an hour in
+        // the past, with room to slide, and draws the mark line.
+        let live = ask("BTCUSDT", 9_400, 60, 10_000, 0);
+        let mut held = ask("BTCUSDT", 2_000, 30, 5_600, 1_800);
+        held.mark_line = true;
+        held.session_from_ms = Some(77);
+        let other = ask("ETHUSDT", 9_000, 10, 10_000, 0);
+        let asks = together(
+            [(key("ETHUSDT"), other.clone()), (key("BTCUSDT"), live.clone()), (key("BTCUSDT"), held.clone())]
+                .into_iter(),
+        );
+        assert_eq!(asks.len(), 2, "one asking per chart");
+        assert_eq!(asks[1], (key("ETHUSDT"), other), "a chart in one area is asked for as it was");
+        let whole = &asks[0].1;
+        let (from, end) = stretch(whole);
+        assert_eq!(from, stretch(&held).0, "from the earliest trade either area wants");
+        assert_eq!(end, stretch(&live).1, "to the latest");
+        assert!(stretch(&held).1 <= end && stretch(&live).0 >= from);
+        assert_eq!((whole.from_ms, whole.to_ms), (2_000, 10_000));
+        assert!(whole.mark_line && !whole.liquidations);
+        assert_eq!(whole.session_from_ms, Some(77));
+    }
 
     fn tick(t_ms: i64, price: f32) -> TickPoint {
         TickPoint { t_ms, price, qty: 1.0, buy: t_ms % 2 == 0 }

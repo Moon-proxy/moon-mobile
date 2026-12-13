@@ -93,6 +93,7 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
     val uiScale by AppPrefs.uiScale.collectAsState()
     // What the app picks by itself; the platform's density lies under the app's scaled one.
     val autoScale = autoUiScale(smallestScreenWidthDp())
+    val tablet = isTablet()
     val notify by AppPrefs.notify.collectAsState()
     var allowed by remember { mutableStateOf(Notifier.allowed(context)) }
     val ask = rememberNotificationPermission { allowed = Notifier.allowed(context) }
@@ -515,6 +516,20 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                         body(key = "chart-join-split") {
                             Check("Разделение и объединение ордеров", chartPrefs.joinSplit) {
                                 ChartPrefs.setJoinSplit(context, it)
+                            }
+                        }
+                        // A phone has no room for two areas: the box is a tablet's.
+                        if (tablet) {
+                            body(key = "chart-two-areas") {
+                                Check(
+                                    "2 рабочие области",
+                                    chartPrefs.twoAreas,
+                                    hint = "На планшете в вертикальном положении раздел «График» делится пополам: " +
+                                        "сверху график, снизу второй график либо остальные разделы и настройки. " +
+                                        "У второго графика свои вкладки, объёмы, тейки и масштаб. «←» в нижнем " +
+                                        "графике открывает разделы, вкладка «График» в них возвращает его. " +
+                                        "В горизонтальном положении — один график на весь экран.",
+                                ) { ChartPrefs.setTwoAreas(context, it) }
                             }
                         }
                         body(key = "chart-grid") { SubHeading("Сетка") }

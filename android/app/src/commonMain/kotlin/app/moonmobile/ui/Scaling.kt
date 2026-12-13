@@ -27,6 +27,15 @@ import androidx.compose.ui.unit.Density
 /** The platform's density under the app's scaled one, where it has to be told apart (iOS). */
 internal val LocalBaseDensity = staticCompositionLocalOf<Density?> { null }
 
+/** How much larger than the platform's density the screens are laid out here: the app's scale. */
+internal val LocalUiScale = staticCompositionLocalOf { 1f }
+
+/**
+ * True inside a frame that has padded for the system bars and the keyboard itself (a tablet's
+ * two working areas): a screen shown inside pads for none of them again.
+ */
+internal val LocalInsetsTaken = staticCompositionLocalOf { false }
+
 /** A tablet: the screen's shorter side, in the platform's own points, from 600. */
 @Composable
 internal fun isTablet(): Boolean = smallestScreenWidthDp() >= TABLET_FROM_DP
@@ -39,6 +48,7 @@ internal val uiScaleSteps = listOf(0.85f, 1f, 1.15f, 1.3f, 1.45f, 1.6f, 1.8f, 2f
 /** Padding for the system bars, the cutout and the keyboard, as `safeDrawingPadding()`. */
 @Composable
 internal fun Modifier.safeDrawingPaddingScaled(): Modifier {
+    if (LocalInsetsTaken.current) return this
     val base = LocalBaseDensity.current ?: return windowInsetsPadding(WindowInsets.safeDrawing)
     val app = LocalDensity.current
     val insets = WindowInsets.safeDrawing

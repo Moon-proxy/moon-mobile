@@ -62,7 +62,7 @@ pub struct Beside {
 /// and each core's clock lead.
 #[derive(Default)]
 pub struct Frames {
-    windows: Mutex<HashMap<ChartKey, (PriceWindow, Instant)>>,
+    windows: Mutex<HashMap<(ChartKey, u8), (PriceWindow, Instant)>>,
     leads: Mutex<HashMap<u64, (f64, Instant)>>,
 }
 
@@ -141,7 +141,8 @@ impl Frames {
         pixels: &mut [u8],
     ) -> ApiResult<Value> {
         let (width, height) = (request.width, request.height);
-        let key: ChartKey = (request.core, request.market.trim().to_string());
+        // One market shown in two areas has a price window in each.
+        let key: (ChartKey, u8) = ((request.core, request.market.trim().to_string()), request.pane);
         if let Some(drag) = &request.drag {
             let tick = data.captions.price_tick;
             if let Some(line) = data.lines.iter_mut().find(|line| line.uid == drag.uid.0 && line.role == drag.role) {

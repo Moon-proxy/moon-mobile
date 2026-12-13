@@ -470,6 +470,11 @@ pub struct ChartRequest {
     /// The grid's lie and brightness and the background (Settings → График).
     #[serde(default)]
     pub grid: crate::chart::GridLook,
+    /// Which of the screen's chart areas the frame is for: a tablet may show two charts at once,
+    /// and the same market in both. Each area keeps its own price window and asks for its own
+    /// stretch of time.
+    #[serde(default)]
+    pub pane: u8,
 }
 
 /// An own line being dragged.
