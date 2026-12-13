@@ -114,6 +114,18 @@ final class Host: NSObject, IosHost {
         LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
     }
 
+    /// The sensor this device has, set up or not: "face" (Face ID), "finger" (Touch ID), "" for none.
+    func biometryKind() -> String {
+        let context = LAContext()
+        // The type is known only once the policy has been asked about, whatever the answer.
+        _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+        switch context.biometryType {
+        case .none: return ""
+        case .touchID: return "finger"
+        default: return "face"
+        }
+    }
+
     func askBiometrics(reason: String, done: @escaping (KotlinBoolean) -> Void) {
         LAContext().evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { ok, _ in
             DispatchQueue.main.async { done(KotlinBoolean(value: ok)) }

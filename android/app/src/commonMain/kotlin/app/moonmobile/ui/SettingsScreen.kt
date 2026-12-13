@@ -828,26 +828,30 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                         val kinds = AppLock.kinds(context)
                         val opens = AppLock.opensWith(lock, kinds)
                         val together = kinds.finger && kinds.face
-                        body {
+                        // A kind the prompt does not take keeps its box, disabled and saying why,
+                        // unless the device has no sensor for it at all: then there is no box.
+                        val noFinger = if (kinds.finger) null else biometricAbsentHint(context, face = false)
+                        val noFace = if (kinds.face) null else biometricAbsentHint(context, face = true)
+                        if (kinds.finger || noFinger != null) body {
                             Check(
                                 "Вход по отпечатку пальца",
                                 opens.finger,
                                 hint = when {
                                     !lock.passwordSet -> "Сначала задайте пароль на вход: без него отпечаток не включить."
-                                    !kinds.finger -> "На телефоне нет сохранённого отпечатка: добавьте его в настройках Android."
+                                    noFinger != null -> noFinger
                                     together -> "Вместо пароля; пароль остаётся запасным способом. На этом телефоне Android сам выбирает между отпечатком и лицом, поэтому они включаются и выключаются вместе."
                                     else -> "Вместо пароля; пароль остаётся запасным способом."
                                 },
                                 enabled = lock.passwordSet && kinds.finger,
                             ) { on -> AppLock.setBiometrics(context, on, if (together) on else lock.face && kinds.face) }
                         }
-                        body {
+                        if (kinds.face || noFace != null) body {
                             Check(
                                 "Вход по лицу",
                                 opens.face,
                                 hint = when {
                                     !lock.passwordSet -> "Сначала задайте пароль на вход: без него лицо не включить."
-                                    !kinds.face -> "На этом телефоне недоступно. Android даёт приложениям только надёжное распознавание лица (3D-датчик): лицо через обычную камеру можно обмануть фотографией."
+                                    noFace != null -> noFace
                                     together -> "Включается и выключается вместе с отпечатком. Лицо Android предложит, только если распознавание надёжное (3D-датчик)."
                                     else -> "Вместо пароля; пароль остаётся запасным способом."
                                 },

@@ -133,5 +133,14 @@ expect fun canAskBiometrics(): Boolean
 /** Shows the fingerprint or face prompt; [onOk] runs once it recognised the owner. */
 expect fun askBiometrics(context: PlatformContext, onOk: () -> Unit)
 
+/**
+ * What the security settings say under the box of a biometric kind the device's own prompt does
+ * not take here — why, and what the owner can do about it. Null leaves the box out: the device
+ * has no sensor of that kind at all (an iPad with Face ID has no fingerprint to offer).
+ *
+ * @param face The face box; false is the fingerprint's.
+ */
+expect fun biometricAbsentHint(context: PlatformContext, face: Boolean): String?
+
 /** Closes the app's screen, as Back on the main screen does. */
 expect fun closeScreen(context: PlatformContext)

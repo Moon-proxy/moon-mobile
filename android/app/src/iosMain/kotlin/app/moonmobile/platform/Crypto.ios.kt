@@ -44,9 +44,13 @@ actual object Crypto {
 
     actual fun biometricsAvailable(context: PlatformContext, strong: Boolean): Boolean = Ios.host.biometricsAvailable()
 
-    /** An iPhone has Touch ID or Face ID, and iOS asks for the one it has: both, as one. */
+    /**
+     * An iPhone or iPad has one sensor — Face ID or Touch ID — and iOS asks for that one: the
+     * kind the device has, once it is set up, and never the other.
+     */
     actual fun biometricKinds(context: PlatformContext): BioKinds {
-        val has = Ios.host.biometricsAvailable()
-        return BioKinds(finger = has, face = has)
+        val ready = Ios.host.biometricsAvailable()
+        val sensor = Ios.host.biometryKind()
+        return BioKinds(finger = ready && sensor == "finger", face = ready && sensor == "face")
     }
 }
