@@ -312,6 +312,9 @@ pub enum Call {
     /// The phone's language ("ru", "en", "es", "uk"): what the bridge draws on the phone speaks
     /// it. Answered on the phone, never sent to a station.
     Lang { lang: String },
+    /// The accounts the user tied cores of unknown account to, core name → account key
+    /// (`accounts::set_links`). Kept here and, through a station, on the station too.
+    AccountLinks { links: std::collections::HashMap<String, String> },
     /// The markets whose trades are kept around the clock, so their charts open on ticks, with
     /// how much each holds and the host's memory (`watch`). Read-only; served off the owner.
     Watch,

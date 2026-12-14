@@ -184,6 +184,15 @@ pub fn call(request: &str) -> String {
         crate::i18n::set(lang);
         return render(Ok(json!({ "lang": crate::i18n::current() })));
     }
+    // The user's ties of cores to accounts: here for a direct connection, and on the station,
+    // whose gateway lists the accounts, when the cores are reached through it.
+    if let Call::AccountLinks { links } = &call {
+        crate::accounts::set_links(links.clone());
+        if let Some(remote) = remote() {
+            return remote.call(request, None);
+        }
+        return render(Ok(json!({ "links": links.len() })));
+    }
     let slot = ENGINE.read().unwrap_or_else(|e| e.into_inner());
     // The station's upkeep is SSH from this phone, whatever the cores are reached by.
     if let Some(reply) = station_call(&call, slot.as_ref()) {

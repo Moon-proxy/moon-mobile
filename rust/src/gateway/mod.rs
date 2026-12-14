@@ -33,7 +33,9 @@ use std::io::{Read, Write};
 ///    gateway before this would leave the app's memory figures empty.
 /// 7: the report file is written in the phone's language (`ReportFile::lang`); one before this
 ///    writes it in Russian whatever the phone speaks.
-pub const PROTOCOL: u32 = 7;
+/// 8: `account_links`, the user's ties of cores of unknown account to accounts, and the accounts'
+///    `linked`; a gateway before this counts such a core's wallet again.
+pub const PROTOCOL: u32 = 8;
 
 /// Where the gateway's binary lives on the server.
 pub const BINARY: &str = "/opt/moonmobile/bin/moonmobile-gateway";

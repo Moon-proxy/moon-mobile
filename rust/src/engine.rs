@@ -2932,6 +2932,7 @@ fn handle(
         Call::Rank { .. }
         | Call::Keep { .. }
         | Call::Lang { .. }
+        | Call::AccountLinks { .. }
         | Call::Watch
         | Call::WatchSet { .. }
         | Call::Figures { .. }

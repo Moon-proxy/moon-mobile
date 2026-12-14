@@ -988,3 +988,11 @@ SSH защищён: вход только по ключу, без root.	SSH prot
 без ключа на станции: {0}	sin clave en la estación: {0}
 На станции нет ядер.	La estación no tiene núcleos.
 Это делается в приложении, не на станции.	Esto se hace en la app, no en la estación.
+Аккаунт не определён: ядро не сообщило номер аккаунта, и его деньги могут быть посчитаны второй раз. Удерживайте его, чтобы указать, чей это счёт.	Cuenta sin identificar: el núcleo no indicó su número de cuenta, así que su dinero puede contarse dos veces. Mantenla pulsada para indicar de quién es la cuenta.
+Ядро {0} привязано сюда вручную	Núcleo {0} vinculado aquí a mano
+Отвязать	Desvincular
+Чей это счёт?	¿De quién es esta cuenta?
+Ядро {0} не сообщило номер аккаунта {1}. Выберите аккаунт, на котором оно торгует: его кошелёк войдёт туда и не будет посчитан второй раз.	El núcleo {0} no indicó su número de cuenta de {1}. Elige la cuenta en la que opera: su monedero pasará a esa cuenta y no se contará dos veces.
+Других аккаунтов {0} в списке нет.	No hay otras cuentas de {0} en la lista.
+Если это отдельный аккаунт, ничего не выбирайте. Отвязать можно в раскрытом аккаунте.	Si es una cuenta aparte, no elijas nada. El vínculo se deshace en la cuenta desplegada.
+Назвать	Nombrar

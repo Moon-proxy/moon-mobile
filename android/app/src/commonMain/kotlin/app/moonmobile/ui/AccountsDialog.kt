@@ -2,6 +2,7 @@ package app.moonmobile.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -30,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.moonmobile.core.AccountLinks
 import app.moonmobile.core.AppPrefs
 import app.moonmobile.core.Session
 import app.moonmobile.json.JSONArray
@@ -71,7 +73,12 @@ internal data class ExchangeAccount(
     val known: Boolean,
     val total: Double?,
     val wallets: List<Wallet>,
-)
+    /** Cores of unknown account the user tied to this one. */
+    val linked: List<String> = emptyList(),
+) {
+    /** For an unknown account: the core it is, which did not state its account. */
+    val core: String get() = wallets.firstOrNull()?.cores?.firstOrNull().orEmpty()
+}
 
 internal data class Accounts(
     val total: Double?,
@@ -116,6 +123,7 @@ internal fun parseAccounts(json: JSONObject): Accounts {
                     smallUsdt = w.num("small_usdt") ?: 0.0,
                 )
             },
+            linked = a.optJSONArray("linked").strings(),
         )
     }
     return Accounts(json.num("total"), accounts, json.optJSONArray("excluded").strings())
@@ -137,6 +145,8 @@ private fun accountTitle(account: ExchangeAccount, name: String): String {
     val exchange = account.exchange.ifBlank { exchangeTitle(account.brand) }.ifBlank { tr("Биржа") }
     val second = when {
         name.isNotBlank() -> name
+        // Which core it is: the one to look at in Moonbot.
+        !account.known && account.core.isNotBlank() -> account.core
         !account.known -> tr("аккаунт не определён")
         account.number > 0 -> tr("аккаунт {0}", account.number)
         else -> ""
@@ -162,6 +172,7 @@ internal fun AccountsDialog(hidden: Boolean, onDismiss: () -> Unit) {
     val open = remember { mutableStateMapOf<String, Boolean>() }
     val names = remember { mutableStateMapOf<String, String>() }
     var renaming by remember { mutableStateOf<ExchangeAccount?>(null) }
+    var tying by remember { mutableStateOf<ExchangeAccount?>(null) }
     LaunchedEffect(Unit) {
         var refresh = true
         while (true) {
@@ -216,7 +227,9 @@ internal fun AccountsDialog(hidden: Boolean, onDismiss: () -> Unit) {
                                 hidden = hidden,
                                 money = ::money,
                                 onToggle = { open[account.key] = open[account.key] != true },
-                                onRename = { renaming = account },
+                                // An unknown account is first of all to be told whose it is.
+                                onRename = { if (account.known) renaming = account else tying = account },
+                                onUntie = { core -> AccountLinks.set(context, core, null) },
                             )
                         }
                         if (data.excluded.isNotEmpty()) {
@@ -231,11 +244,36 @@ internal fun AccountsDialog(hidden: Boolean, onDismiss: () -> Unit) {
                             style = MaterialTheme.typography.labelSmall,
                             color = Palette.textDim,
                         )
+                        if (data.accounts.any { !it.known }) {
+                            Text(
+                                tr("Аккаунт не определён: ядро не сообщило номер аккаунта, и его деньги могут быть посчитаны второй раз. Удерживайте его, чтобы указать, чей это счёт."),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Palette.amber,
+                            )
+                        }
                     }
                 }
             }
         },
     )
+    tying?.let { account ->
+        val data = accounts
+        TieAccountDialog(
+            account = account,
+            candidates = data?.accounts.orEmpty().filter { it.known && it.exchange == account.exchange },
+            title = { accountTitle(it, names[it.key].orEmpty()) },
+            money = ::money,
+            onDismiss = { tying = null },
+            onTie = { target ->
+                tying = null
+                AccountLinks.set(context, account.core, target.key)
+            },
+            onRename = {
+                tying = null
+                renaming = account
+            },
+        )
+    }
     renaming?.let { account ->
         RenameAccountDialog(
             current = names[account.key].orEmpty(),
@@ -260,6 +298,7 @@ private fun AccountBlock(
     money: (Double?) -> String,
     onToggle: () -> Unit,
     onRename: () -> Unit,
+    onUntie: (String) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -289,12 +328,31 @@ private fun AccountBlock(
                 fontWeight = FontWeight.SemiBold,
             )
         }
+        if (!account.known) {
+            Text(
+                tr("аккаунт не определён"),
+                style = MaterialTheme.typography.labelSmall,
+                color = Palette.amber,
+                modifier = Modifier.padding(start = 34.dp, end = 10.dp, bottom = 8.dp),
+            )
+        }
         if (expanded) {
             Column(
                 modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 for (wallet in account.wallets) WalletBlock(wallet, hidden, money)
+                for (core in account.linked) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            tr("Ядро {0} привязано сюда вручную", core),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Palette.textDim,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { onUntie(core) }) { Text(tr("Отвязать")) }
+                    }
+                }
             }
         }
     }
@@ -361,6 +419,68 @@ private fun AssetLine(asset: WalletAsset, hidden: Boolean, money: (Double?) -> S
             style = MaterialTheme.typography.bodyMedium,
         )
     }
+}
+
+/**
+ * Whose account a core of unknown account trades: the user picks one of the exchange's accounts,
+ * and the core's wallet joins it, counted once. Naming the block stays one button away.
+ */
+@Composable
+private fun TieAccountDialog(
+    account: ExchangeAccount,
+    candidates: List<ExchangeAccount>,
+    title: (ExchangeAccount) -> String,
+    money: (Double?) -> String,
+    onDismiss: () -> Unit,
+    onTie: (ExchangeAccount) -> Unit,
+    onRename: () -> Unit,
+) {
+    MoonDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr("Чей это счёт?")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    tr("Ядро {0} не сообщило номер аккаунта {1}. Выберите аккаунт, на котором оно торгует: его кошелёк войдёт туда и не будет посчитан второй раз.", account.core, account.exchange),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                if (candidates.isEmpty()) {
+                    Text(
+                        tr("Других аккаунтов {0} в списке нет.", account.exchange),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Palette.textDim,
+                    )
+                }
+                for (candidate in candidates) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Palette.surfaceHigh, RoundedCornerShape(8.dp))
+                            .clickable { onTie(candidate) }
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                    ) {
+                        Text(
+                            title(candidate),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text("${money(candidate.total)} USDT", style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                Text(
+                    tr("Если это отдельный аккаунт, ничего не выбирайте. Отвязать можно в раскрытом аккаунте."),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Palette.textDim,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(tr("Отмена")) } },
+        dismissButton = { TextButton(onClick = onRename) { Text(tr("Назвать")) } },
+    )
 }
 
 @Composable
