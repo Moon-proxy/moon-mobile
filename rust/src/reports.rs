@@ -76,6 +76,9 @@ const ROW_FIELDS: &[&str] = &[
     "volume_usdt",
     "reason",
     "sellreason",
+    // What the trade went in with, in its own currency; with the result it gives what it came
+    // out with. Last, so a reader of columns by position keeps its layout.
+    "spent_native",
 ];
 
 /// Figures over the whole period, however many rows are listed.
@@ -360,6 +363,8 @@ pub(crate) fn report(
         map.remove("text_is_data");
         // The note that comes with the record id, which the page no longer carries.
         map.remove("identity");
+        // The note that comes with a column read from the core's own row (what was spent).
+        map.remove("source_fields");
     }
     Ok(page)
 }
