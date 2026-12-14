@@ -30,6 +30,10 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+      # Every text the app shows has its English, Spanish and Ukrainian line, and the
+      # translated changelogs keep in step with the Russian one.
+      - name: Languages
+        run: python3 scripts/i18n/check.py
       # Compiling needs no bridge: a placeholder passes the APK's own check for it.
       - name: Placeholder bridge library
         run: |

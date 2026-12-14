@@ -1,0 +1,260 @@
+v1.51b
++ Languages: English, Spanish and Ukrainian. The app speaks the phone's language: Russian if the phone is set to Russian, Belarusian, Kazakh, Kyrgyz or Tajik, English if the phone's language is none of these; another language can be chosen in Settings → "Language". Translated: the screens, the messages from cores, the station and the gateway, notifications, chart captions, report export, the widget, the iOS dialogs and this changelog. Via the station the app will ask to update the gateway: without it the report file is exported in Russian.
+~ iPhone and iPad: built with Xcode 26 (iOS 26 SDK), as the App Store requires of new uploads. The app still runs from iOS 16 and installs the same way, via Sideloadly.
+~ Main screen: the line "via the station · N of N online" under the MoonMobile title is gone. The line appears only when something needs attention: no connection to the station, connecting, or demo mode. How the app is connected is shown in Settings.
+
+v1.50b
++ Tablets: "2 workspaces" (Settings → Chart). Held upright, the "Chart" section splits in two: the chart on top, and below either a second full chart — with its own market, tabs, volumes, takes, scale, buttons and detects — or the app's other sections and settings. "←" in the lower chart opens the sections; the "Chart" tab there brings it back. Held sideways, one chart stays on the whole screen. The same market can be open in both areas.
++ Station coins (via the station): the chart of a coin in the list opens with ticks right away instead of candles. A core gives the past only as candles, and ticks exist only while the trade stream is on; the station runs around the clock, keeps the stream on for the chosen coins and holds the last hour of ticks (no more than 200k per coin). The list is in Settings → Chart → "Station coins": there is a search to add a coin, and for each coin how many ticks have built up; a coin can also be added with ☆ next to the name on the chart. Up to 30 coins. Ticks build up from the moment a coin is added. Station server memory: one coin — up to 5 MB, all 30 — up to 152 MB; the same place shows how much the coins take now and how much memory is free, the figures refresh every 10 seconds. When less than 64 MB is free, the station shortens the history itself. The app will ask to update the gateway on the station.
++ Report held sideways: the trade row gains the entry and exit prices and the amounts — how much currency was put in and how much came out at the exit (put in plus the trade's result, fees already taken off). Held upright, the row is as before.
+! iPhone and iPad: "Security" now has one box — for the sensor the device has (Face ID or Touch ID). Before, both were shown and turned on together, though a device with Face ID has no fingerprint. Until the sensor is set up in the system, the box is disabled and says so.
+
+v1.49b
+~ MoonTerminal v0.70.4 (was v0.70.2): correct order profit on coin-margined markets at the moment of entry; the trade feed moves to another ready core if its source falls silent; a strategy number is no longer reused; reports — the trade window and volume scale.
+! Moving the station from MoonTerminal: the app answered "there is no station on this server" when the station's administrator is not root (the usual case, moon). Now the station is found.
+~ "Station" section: each button is on its own full-width row, its label centred and on one line; the main action is filled, a normal one outlined, a rare one plain text, removal red. Ellipses were removed from the buttons: they read as a cut-off label.
+~ Station: the app understands the station's new messages about a Linux update on the server, an unfinished installation and a removed station; gateway errors name the needed button.
+! Accounts and total balance: a coin bought on spot and sitting in a sell order is counted in full. For each coin the largest of three is taken: the exchange's wallet list, the spot core's own accounting and what the core's open orders hold (this is how Hyperliquid is counted, where the core reports only the free remainder).
+! Via the station: the chart is drawn by the phone, as with a direct connection. Before, the station drew every frame and sent it as a picture, so the chart jerked and lagged behind the finger. Now the station sends only what is new several times a second (trades, changed order book levels, lines), and moving and stretching the chart does not wait for the network. After installing this version the app will ask to update the gateway: "Station" → "Install / update the gateway".
+~ Via the station: a core's ping is the path from the phone to the core (phone → station → core), in the core list and in the chart's corner. Before, only the ping from the station to the core was shown, often 1 ms.
+! Report: funding credited to an account that several cores work with is shown and counted once. Before, every core of the account recorded it, and the row and the sum were doubled. The row stays with the core whose position was open; cores of different accounts are not merged. The same in the totals, the strategy list, the export and the session result on the chart.
+~ Chart: while you hold a buy order's line, its caption shows only the amount and the order number, without the price (the price is on the scale).
++ Strategy: settings sections fold with a tap on the header, like strategy folders. A folded section stays folded in all strategies and after a restart.
+~ The folding arrow is the same everywhere: a drawn triangle instead of a font glyph, slightly larger than before. Core groups, the core list and folders on the "Strategies" tab, strategy sections, accounts. Strategy section headers no longer show the number of fields.
+! Security: fingerprint sign-in that is turned off no longer works. Android has one prompt for all biometrics: the app cannot ask it for only the face or only the fingerprint and does not learn what opened it. Before, with "face" on, the prompt was shown and the phone accepted a fingerprint in it even if its box was unticked. Now the prompt is shown only if everything the phone can accept in it is turned on. A box that cannot work on this phone (face without a 3D sensor) is disabled and explains why; where the phone accepts both fingerprint and face, they are turned on and off together. The "Security" row in the settings shows what actually opens the app.
++ Settings → "Cores and connection" → core list: reboot a core with the round arrow left of the switch. The app stops the strategies, cancels unfilled entries (positions and their exit orders stay), restarts the core and, once it is back, starts the strategies again if they were running. The progress shows in the core's row. MoonBot 7.73 N10 or newer is needed; on an older core the arrow is pale and a tap explains why. Via the station the app will ask to update the gateway.
+! Balance: spot-short coins are counted. A strategy that sells first and buys back later (a sell MoonShot with a buy-back take) keeps the coins in a sell order until it fills; the Hyperliquid core does not show them in the balance, and the app skipped such orders entirely. Now these coins are seen in "Accounts", in the total balance and in the "In coins" row on the core card.
++ Settings: it is clear at once how the app is connected. The "Cores and connection" card starts with "via the station" or "direct", the "Station" card says whether the app is connected through it, and inside "Cores and connection" the first row is the mark "● Now: via station …" or "● Now: directly to the cores".
++ Spot core card: under the balance, an "In coins" row — what the core's coins are worth, free and in sell orders. "Balance" on the card counts only the account currency (USDT, USDC), so a coin bought and put up for sale was not in it. Via the station the row appears after the gateway update.
+! Accounts and total balance, Hyperliquid: spot coins (USOL, UETH…) are now seen. Hyperliquid has one account for spot and futures, and the app took the wallet list from one core of the account — usually the futures one, which does not list spot coins or does not know their price, so they disappeared or went to "small" ones. Now the list is asked for and read from one core of each market (spot, futures): a coin is taken with the price from the core that knows it, and the same amount is not counted twice. Via the station the app will ask to update the gateway.
+! Accounts: a coin held by a spot core's order is counted even when the core did not name the market, its currency or its price. Hyperliquid names spot markets by numbers ("@151"), and the core sends the coin's name separately; without it the order was left without a coin and a price, and its coin was lost among the "small" ones. Now it goes on its own row: under the name from the core's balance for the same market, or, without a name, under the market number; the price is the market one, and without it the order's own price, in the core's currency. A coin held by an order is shown even without a price. Via the station — after the gateway update: "Station" → "Install / update the gateway".
+~ "Orders" tab and chart: the name of a numbered market is asked of the core again while it is missing (before — once, and the number could stay on the screen).
+~ Settings → core list: the core's row shows only the exchange; the core group was removed.
+
+v1.48b
+# iPhone: reports, the log, settings and servers.enc are no longer visible in "Files" or from a computer and do not go into the phone's backup; "Files" keeps only the "Export" folder with what you save yourself. Files from earlier versions move by themselves at the first launch.
+! Fingerprint or face sign-in resets the wrong-password counter: someone else's mistakes before it no longer make you wait.
+! Face sign-in — only secure recognition (a 3D sensor, Android class 3). A face through an ordinary front camera can be fooled with a photo, and the app no longer accepts it: on such phones sign-in is by fingerprint or password.
+
+v1.46b
+~ Static grid: exactly 10 cells high, a cell is a tenth of the chart's scale (20% — 2% each, 10% — 1% each).
+# Build: the signing key is opened in only two steps and does not stay on the machine; third-party GitHub actions are pinned by commit; the build token is not visible to the code being built.
+# Checking new MoonTerminal versions: third-party code is built without write access to the repository; a separate job writes the branch.
+# MoonTerminal is pinned by commit: a moved tag will stop the build.
+# Over-the-air updates come from MoonMobile releases on GitHub, not from a separate server: the app no longer holds that server's address.
+# Over-the-air update: the APK only from the same place as the version description, and only with a matching checksum.
+# App password: after 5 mistakes in a row — a wait from 30 s to 30 min; a new password — 6 characters or more.
+# With a password the app's screen is not visible in the recent apps list (Android 13+).
+# The app's data does not go to the cloud backup or when moving to a new phone.
+# Station: the administrator's name is checked before it goes into a command for the server.
+# Gateway: the station's reply is not unpacked beyond the allowed size.
+
+v1.45b
++ Reports: an "Exchanges" filter — all or only the ticked ones.
++ Settings → Chart: dynamic or static grid, 4 brightness levels (brighter than before by default), chart background — as in the theme, dark grey or light grey.
++ Appearance: a "By light sensor" theme (on iPhone — by screen brightness).
++ Exit prompt: a "Don't warn again" box. To bring it back — Settings → Notifications → "Warn on exit".
+~ It warns about a watcher that is off only if it was turned off from the phone.
+~ Moved to MoonTerminal v0.70.2: deeper chart history (the core's ChartServer, MoonBot 7.73 N6 and newer), restarting a core does not erase the history on charts, the market provider does not change on a short drop.
+~ "What's new": a coloured mark on each item, shorter text.
+! Chart: an order caption at the top edge no longer slides left — it stays at its line above the labels.
+
+v1.44b
+! Chart: Δ1h and Δ24h — the price change over an hour and a day, as on the exchange, from the chart's candles. Before, the rise was much understated on a sharp move.
+
+v1.43b
++ Strategies: folders fold and unfold (▾ / ▸), with the number of strategies next to them.
+~ Chart: close order captions overlap on the right instead of spreading to the left.
+! Chart: Δ1h and Δ24h no longer show +0.00% on cores that do not give candles.
+
+v1.42b
++ Connection via the station: the cores' keys are only on the server; the phone gets in through the gateway over the station's SSH.
++ Station: moving from MoonTerminal — hosts.toml or the IP and one command on the server.
++ Cores: turning on and off without reconnecting, removal with ✕ (optionally from the station too).
++ Strategies: an "All / On / Off" filter.
++ Take on the order book moves several entry orders at once.
+~ Moved to MoonTerminal v0.69.5.
+~ The alert card on the chart stays 30 s, as in the terminal.
+~ Station: a hint if fail2ban has temporarily closed SSH sign-in.
+! Report: funding is labelled "Funding" with the position's strategy, not "Manual"; it is not in trades and win rate, it is in profit.
+
+v1.41b
+~ Report: totals in an even grid; upright — without "Plus / minus" and "Win rate".
+~ Report: "Manual" and "Strategy N" instead of "#0@2".
+~ Hyperliquid spot: markets by coin ("USOL/USDC"), not "@156".
+
+v1.40b
++ A "Reports" tab on the main screen: it turns with the phone; a tap on a trade opens the chart.
+~ "Chart" moved between "Orders" and "Detects".
+
+v1.39b
+! Chart: Short, Split, Take, Join and Long stand evenly and do not run into each other.
+
+v1.38b
+~ Chart: Split and Join are visible only when the market has a position.
+~ A simpler start screen.
+
+v1.37b
+~ "Total balance" equals "Total" in "Exchange balances" — by the exchange's wallets.
+~ Wallets refresh in the background, no more than once every 30 s per core.
+
+v1.36b
+~ Exchange balances: Gate and HTX cores of one account are one block, without double counting.
+
+v1.35b
+~ Exchange balances: the wallet shows coins with amount and value; the list comes from the exchange itself.
+~ Orders and positions are not shown separately; USDC counts as $1.
+
+v1.34b
++ Exchange balances: each account is its own block; a tap expands wallets and orders, a hold sets its own name.
+
+v1.33b
++ "Total balance" opens "Exchange balances": accounts with the sum, free funds, PnL, coins and positions.
+~ Cores of one account are one account; small coins on one row.
+
+v1.32b
+! The app no longer closes when the report is opened (a v1.31b bug).
+
+v1.31b
+! Report, markets, detects and orders: identical rows no longer close the app.
+
+v1.30b
++ After a crash the next launch shows the reason and writes it to the log.
+~ Join and Split work while the finger holds a take.
+! Log: the app's own lines are no longer lost.
+# The source is open: the signing key and access to the update server moved to build secrets.
+
+v1.29b
++ Position card: Entry, Mark, PNL, Liq. price.
++ Join and Split of takes (Settings → Chart).
+~ Order lines start at the placement cross; an entry is pale until filled, with a fill dot.
+~ The "P" button and its list were reworked; take captions overlap instead of shifting.
+! Ticks do not flicker when dragging, order book captions do not overlap, holding a line without moving does not move the order.
+
+v1.28b
++ The mouse wheel zooms the chart.
++ "Ses:" — the result of closed trades on the coin; reset in Settings → Chart.
++ The screen does not dim while the app is open.
+~ Scale on opening — by the price movement over an hour; the middle of the chart does not jump.
+~ Orders: size in the market's currency, unrealized profit in % and amount.
+~ Notifications of one kind are gathered into one; prices without extra digits.
+! Moving a take from another terminal no longer says "order not found".
+! iPad: a crash when dragging a limit order.
+
+v1.27b
++ iPhone and iPad: a Home Screen widget (trial).
+~ Tablets: cores, orders, detects and strategies in two columns.
+~ The update button is framed and blinks smoothly; the last trade on the chart comes with a percentage.
+
+v1.26b
++ Android: a home screen widget — cores online, positions, trades over 24 hours.
++ Chart: choosing a take % shows where it will stand.
++ Market search: "Liquidity" removes markets with turnover below 5,000 USDT per hour.
+~ Ping is green up to 250 ms (Hyperliquid — up to 1000 ms), red above.
+~ Android: with two fingers the chart stretches in time and price at once.
+! iPhone and iPad: Face ID is no longer asked for over and over.
+
+v1.25b
++ Settings → Station: installing the MoonTerminal station on your own Linux server from the phone.
++ Station: state, sending cores, Telegram bot, trade feed, auto-update, removal.
+# Station: after installation sign-in is by key only; password and root over SSH are closed.
+
+v1.24b
++ Appearance: "Interface scale" from 85% to 200%.
++ Orders: a "✋ Manual" button.
+~ Wide screen: lists in two columns.
+~ The chart opens with a scale by the price movement; a manual scale holds while the chart is open.
+~ The eye also hides server IPs; all chart tabs get trades without gaps.
+! iPhone and iPad: buttons in dialogs, the keyboard in search, chart rotation.
+
+v1.23b
+~ All screens moved to code shared with iOS.
+
+v1.22b
+~ Connection, session, settings and notifications — in code shared with iOS.
+
+v1.21b
+~ The project was rebuilt for code shared with iOS (Kotlin Multiplatform).
+
+v1.20b
+~ Report export to Excel and CSV is done by the bridge — shared by Android and iOS.
+
+v1.19b
+~ Notifications and detect sounds are decided by the bridge — shared by Android and iOS.
+
+v1.18b
++ Settings → Chart: full or compact detects.
+~ Detect card: the whole coin, seconds under the percentage; volatility to tenths.
+~ Mark price — from the chart's opening, from the core's data.
+
+v1.17b
++ Mark price on futures — an orange line, as in Moonbot.
++ Settings by groups; the "Chart" group: mark price, liquidations, trade stream.
+~ Liquidations — as yellow dots.
+
+v1.16b
+! The line on futures is again the mark price from the core, not the spot price.
+
+v1.15b
++ Market search: rating over the chosen interval, an "Exchanges" filter.
++ Report: a hint for an empty period, an "Emulator" button.
++ Detects header: volatility over 3h, 1h and 15m.
+~ Push: strategies by exchange; updates are checked when returning to the app and every hour.
+! Volumes at the bottom of the chart no longer disappear.
+
+v1.14b
++ Detect cards: change since the detect, strategy and text.
++ "What's new?" in the settings.
+~ "Close" instead of "Disconnect": it closes the connections and the app.
+~ The log — in Settings → Log.
+
+v1.13b
++ Report: filters by coin and strategy, export to Excel and CSV, loading trades from cores.
+~ Start page and the servers.enc password in the style of the sign-in screen.
+
+v1.12b
++ Over-the-air updates.
+
+v1.11b
++ The liquidation line of your own position.
+~ The chart moves smoothly.
+
+v1.10b
++ Trade report, as in MoonTerminal; the last trade by the chart tabs.
++ Entry and exit points on the chart, log in files, your own detect sounds.
+~ Sign-in screen in the logo's style; no pushes about manual trading.
+
+v1.09b
++ Start page: your own list of cores or a transfer from MoonTerminal.
+# App password, fingerprint and face.
+
+v1.08b
++ Tablets and foldable phones.
+! Detect sounds are audible; balance in the margin currency.
+
+v1.07b
++ Stop/Start in the positions panel; mark price and liquidations on the chart.
+~ Core ping every 5 s; Order app unticked — all orders.
+
+v1.06b
++ Your own orders in the positions panel, control of the bot's orders (watcher), exit warning, detect sounds.
+
+v1.05b
++ Free balance above the detects; cancelling placed orders with a cross.
+
+v1.04b
++ Balance by the chart tabs; warnings about API limits.
+
+v1.03b
++ A warning about the HyperLiquid quota.
+! The chart's top bar works again.
+
+v1.02b
++ Cores by server and exchange, adding a core by its key.
+! Settings export.
+
+v1.01b
+~ Description and controls in the README.
+
+v1.0b
++ First version: cores, strategies, orders, detects, chart, trading from the chart.
