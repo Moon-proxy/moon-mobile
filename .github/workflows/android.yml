@@ -204,7 +204,11 @@ jobs:
           apk="out/MoonMobile-v${MM_VERSION_NAME}.apk"
           # What is new: the changelog's first block, without its version line, each line's mark
           # (+ new, ~ changed, ! fixed, # security) as the coloured circle the app also reads.
+          # The same in the app's other languages: the phone shows the one it speaks.
           notes=$(bash scripts/changelog-notes.sh | head -c 3000)
+          notes_en=$(bash scripts/changelog-notes.sh en | head -c 3000)
+          notes_es=$(bash scripts/changelog-notes.sh es | head -c 3000)
+          notes_uk=$(bash scripts/changelog-notes.sh uk | head -c 3000)
           jq -n \
             --arg version "$MM_VERSION_NAME" \
             --argjson code "$MM_VERSION_CODE" \
@@ -212,7 +216,10 @@ jobs:
             --arg sha256 "$(sha256sum "$apk" | cut -d' ' -f1)" \
             --argjson size "$(stat -c %s "$apk")" \
             --arg notes "$notes" \
-            '{version: $version, code: $code, apk: $apk, sha256: $sha256, size: $size, notes: $notes}' \
+            --arg notes_en "$notes_en" \
+            --arg notes_es "$notes_es" \
+            --arg notes_uk "$notes_uk" \
+            '{version: $version, code: $code, apk: $apk, sha256: $sha256, size: $size, notes: $notes, notes_en: $notes_en, notes_es: $notes_es, notes_uk: $notes_uk}' \
             > out/version.json
           cp out/version.json "out/MoonMobile-v${MM_VERSION_NAME}.version.json"
           cat out/version.json

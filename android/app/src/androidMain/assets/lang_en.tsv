@@ -1,0 +1,990 @@
+# MoonMobile texts in en: the Russian text, a tab, its translation. \n, \t, \\ stand for a line break, a tab, a backslash; {0}, {1}… for values.
+, поток «{0}»	, thread “{0}”
+Исключение:\n{0}	Exception:\n{0}
+Прошлый процесс: 	Previous process: 
+ (код {0})	 (code {0})
+Процесс завершён 	Process ended 
+. Состояние: 	. State: 
+, память PSS {0} МБ, RSS {1} МБ	, memory PSS {0} MB, RSS {1} MB
+ошибка в коде приложения	error in the app’s code
+ошибка в нативном коде (мост, графика)	error in native code (bridge, graphics)
+приложение не отвечало (ANR)	the app was not responding (ANR)
+система освобождала память	the system was freeing memory
+остановлен сигналом {0}	stopped by signal {0}
+система сочла, что в фоне слишком много работы	the system found too much background work
+не запустился	did not start
+завершился связанный процесс	a linked process ended
+закрыт системой	closed by the system
+остановлен принудительно (настройки или очистка памяти телефона)	force-stopped (settings or the phone’s memory cleanup)
+закрыт самим приложением	closed by the app itself
+обновление приложения	app update
+заморожен системой	frozen by the system
+причина {0}	reason {0}
+на экране	on screen
+свёрнут, со службой подключения	minimized, with the connection service
+свёрнут, заметен	minimized, visible
+свёрнут, служба	minimized, service
+свёрнут, в кэше ({0})	minimized, cached ({0})
+Подключение к ядрам	Connection to the cores
+MoonMobile подключён	MoonMobile is connected
+Ядра на связи. Нажмите, чтобы открыть.	Cores online. Tap to open.
+Отключить	Disconnect
+На Android: долгое нажатие на рабочем столе → Виджеты → MoonMobile, широкий или квадратный. Рамка красная, если хоть одно ядро без связи. Нажатие на виджет открывает приложение.	On Android: long-press the home screen → Widgets → MoonMobile, wide or square. The frame turns red if any core is offline. Tapping the widget opens the app.
+Откройте приложение и подключитесь к ядрам	Open the app and connect to the cores
+Позиции: есть ({0})	Positions: open ({0})
+Позиций нет	No positions
+Нет подключения к ядрам	Not connected to the cores
+Нет связи: {0}	Offline: {0}
+Ядра {0}/{1}	Cores {0}/{1}
+Ядра {0}/{1} на связи	Cores {0}/{1} online
+Сделки за сутки: {0}	Trades in 24 h: {0}
+Сделки: {0}	Trades: {0}
+нужен файл wav, mp3, ogg, m4a, aac или flac	a wav, mp3, ogg, m4a, aac or flac file is needed
+файл не открылся	the file did not open
+Обновления не настроены в этой сборке	Updates are not set up in this build
+version.json без номера сборки	version.json without a build number
+version.json: странное имя файла	version.json: odd file name
+version.json без контрольной суммы	version.json without a checksum
+Не удалось проверить: {0}	Could not check: {0}
+сервер ответил {0}	the server replied {0}
+контрольная сумма не совпала — файл повреждён	checksum mismatch — the file is damaged
+Не удалось скачать: {0}	Could not download: {0}
+Не удалось открыть выбранный файл	Could not open the chosen file
+Выбранный файл пуст	The chosen file is empty
+Не удалось сохранить файл	Could not save the file
+Уведомления ядер	Core notifications
+и ещё {0}	and {0} more
+Почему MoonMobile закрылся в прошлый раз	Why MoonMobile closed last time
+Нажми «Скопировать» и пришли текст, или сделай снимок экрана.	Tap “Copy” and send the text, or take a screenshot.
+Скопировано	Copied
+Скопировать	Copy
+Продолжить	Continue
+не удалось создать {0} в выбранной папке	could not create {0} in the chosen folder
+не удалось записать {0}	could not write {0}
+Не удалось сохранить: {0}	Could not save: {0}
+Не удалось отправить: {0}	Could not send: {0}
+Обновление по воздуху выключено в этой сборке: она подписана не ключом выпусков.	Over-the-air updates are off in this build: it is not signed with the release key.
+Доступна v{0}.	v{0} is available.
+Проверяю…	Checking…
+Установлена последняя версия.	The latest version is installed.
+Приложение проверяет обновления при запуске, при возвращении в него (не чаще раза в 10 минут) и каждый час.	The app checks for updates at launch, when you return to it (at most once every 10 minutes) and every hour.
+Установить v{0}	Install v{0}
+Проверить	Check
+На этом телефоне недоступно. Android даёт приложениям только надёжное распознавание лица (3D-датчик): лицо через обычную камеру можно обмануть фотографией.	Not available on this phone. Android offers apps only secure face recognition (a 3D sensor): a face seen through an ordinary camera can be fooled with a photo.
+На телефоне нет сохранённого отпечатка: добавьте его в настройках Android.	There is no fingerprint saved on the phone: add one in Android settings.
+Вход в MoonMobile	Sign in to MoonMobile
+Отпечаток или лицо	Fingerprint or face
+Распознавание лица	Face recognition
+Отпечаток пальца	Fingerprint
+Пароль	Password
+Тёмная в темноте, светлая при ярком свете: решает датчик освещённости телефона. Меняется, когда новый свет держится несколько секунд. Пока датчик не ответил — как в системе.	Dark in the dark, light in bright light: the phone’s light sensor decides. It switches once the new light has held for a few seconds. Until the sensor answers, it follows the system.
+Доступна v{0}	v{0} available
+Обновление	Update
+ · {0} МБ	 · {0} MB
+Сейчас: v{0}{1}	Now: v{0}{1}
+Android спросит подтверждение установки. Данные и настройки приложения сохранятся; подключение к ядрам переоткроется после установки.	Android will ask you to confirm the installation. The app’s data and settings are kept; the connection to the cores reopens after installation.
+Сначала разрешите MoonMobile устанавливать приложения: кнопка «Разрешить» откроет нужный экран Android, включите переключатель и вернитесь.	First allow MoonMobile to install apps: the “Allow” button opens the Android screen for it — turn the switch on and come back.
+Скачано {0} из {1} МБ	Downloaded {0} of {1} MB
+Разрешить	Allow
+Скачиваю…	Downloading…
+Обновить	Update
+Позже	Later
+Как в системе	System default
+Тёмная	Dark
+Светлая	Light
+По датчику освещённости	By light sensor
+Тусклая	Dim
+Обычная	Normal
+Яркая	Bright
+Контрастная	High contrast
+Ядро 	Core 
+ потеряло связь	 lost connection
+Потеряли связь ядер: {0}	Cores lost connection: {0}
+Уведомления: {0}	Notifications: {0}
+Нечего экспортировать: servers.enc не загружен	Nothing to export: servers.enc is not loaded
+Не удалось собрать settings.toml: {0}	Could not build settings.toml: {0}
+Файл загружен, но настройки приложения из него не прочитались: {0}	The file is loaded, but the app’s settings in it could not be read: {0}
+Не удалось прочитать файл: {0}	Could not read the file: {0}
+Пароль — не короче 6 символов	The password must be at least 6 characters
+servers.enc уже есть на телефоне	servers.enc is already on the phone
+Станция не настроена на этом телефоне: настройте её или перенесите из MoonTerminal.	The station is not set up on this phone: set it up or transfer it from MoonTerminal.
+Сохранённый пароль недоступен — введите его заново	The saved password is unavailable — enter it again
+Нет связи со станцией	No connection to the station
+, память {0} МБ	, memory {0} MB
+За этот период в журнале ничего нет	The log has nothing for this period
+Неверный пароль шифрования	Wrong encryption password
+В этом servers.enc нет пароля шифрования. Задайте его в терминале на ПК (Настройки → Безопасность → Шифрование файла подключений), сохраните и скопируйте файл заново.	This servers.enc has no encryption password. Set one in the terminal on the PC (Settings → Security → Connections file encryption), save, and copy the file again.
+Сначала выберите файл servers.enc	Choose the servers.enc file first
+Файл servers.enc повреждён или от более новой версии терминала	The servers.enc file is damaged or comes from a newer terminal version
+Ядро не подключено — команда не отправлена	The core is not connected — the command was not sent
+Не найдено: возможно, ордер уже закрыт	Not found: the order may already be closed
+Ядро не приняло команду	The core did not accept the command
+Эта сборка ядра не перезапускается по запросу: нужен MoonBot 7.73 N10 или новее	This core build does not restart on request: MoonBot 7.73 N10 or newer is needed
+Ядро уже перезагружается	The core is already rebooting
+У станции уже 30 монет из 30	The station already has 30 coins of 30
+Станция не смогла сохранить список монет — {0}	The station could not save the coin list — {0}
+Недопустимое значение — {0}	Invalid value — {0}
+У стратегии нет такого поля — {0}	The strategy has no such field — {0}
+Графики выключены при подключении	Charts are turned off for this connection
+На спотовом рынке шорт невозможен	A short is not possible on the spot market
+Счёт ядра в другой валюте, чем этот рынок — {0}	The core’s account is in a different currency than this market — {0}
+Данные рынка ещё не пришли — попробуйте через пару секунд	Market data has not arrived yet — try again in a couple of seconds
+Сумма меньше минимального ордера — {0}	The amount is below the minimum order — {0}
+Курс валюты счёта ещё неизвестен — попробуйте через пару секунд	The account currency rate is not known yet — try again in a couple of seconds
+Выше максимального плеча — {0}	Above the maximum leverage — {0}
+Нет ответа от движка	No reply from the engine
+Соединение закрыто	Connection closed
+Уже подключено	Already connected
+На станции не установлен шлюз MoonMobile. Нажмите «Установить шлюз на станцию».	The MoonMobile gateway is not installed on the station. Tap “Install the gateway on the station”.
+Шлюз MoonMobile на станции не запущен. Нажмите «Обновить шлюз на станции»: он установится заново.	The MoonMobile gateway on the station is not running. Tap “Update the gateway on the station”: it will be installed again.
+Шлюз на станции другой версии. Нажмите «Обновить шлюз на станции».	The gateway on the station is a different version. Tap “Update the gateway on the station”.
+Ошибка: {0}	Error: {0}
+Не удалось сохранить ключ станции в защищённом хранилище телефона.	Could not save the station key in the phone’s secure storage.
+{0} убрана из монет станции	{0} removed from the station’s coins
+У станции уже {0} монет из {1}. Уберите лишнюю: Настройки → График → Монеты станции.	The station already has {0} coins of {1}. Remove one: Settings → Chart → Station coins.
+Станция копит тики по {0}: через час график будет открываться с часом тиков	The station is collecting ticks for {0}: in an hour the chart will open with an hour of ticks
+Спот	Spot
+Фьючерсы	Futures
+Фьючерсы COIN-M	COIN-M futures
+Единый счёт	Unified account
+Счёт	Account
+Биржа	Exchange
+аккаунт не определён	account not identified
+аккаунт {0}	account {0}
+Нет ответа	No reply
+Балансы бирж	Exchange balances
+Закрыть	Close
+Загружаю…	Loading…
+Ядра ещё не прислали балансы.	The cores have not sent their balances yet.
+Всего	Total
+Не входят в сумму: {0}	Not included in the total: {0}
+Нажмите на аккаунт, чтобы раскрыть; удерживайте, чтобы назвать.	Tap an account to expand it; hold it to name it.
+данные до потери связи	data from before the connection was lost
+ждём баланс	waiting for the balance
+нет курса к USDT	no USDT rate
+Пусто	Empty
+ на {0} USDT	 worth {0} USDT
+ещё мелких монет: {0}{1}	more small coins: {0}{1}
+без цены	no price
+Название аккаунта	Account name
+Сохранить	Save
+Как было	As it was
+Отмена	Cancel
+Новое	New
+Изменено	Changed
+Исправлено	Fixed
+Безопасность	Security
+Удерживайте тейк на стакане и нажмите {0}	Hold a take on the order book and tap {0}
+Тейк один — объединять нечего	There is one take — nothing to merge
+Ордера Long и Short вместе — Take их не двигает	Long and Short orders together — Take does not move them
+Нет ордеров, которые можно переставить	No orders that can be moved
+Ядра: все ▾	Cores: all ▾
+Ядра: {0} ▾	Cores: {0} ▾
+Графики выключены. Отключитесь, поставьте галочку «Графики» на экране подключения и подключитесь заново.	Charts are off. Disconnect, tick “Charts” on the connection screen and connect again.
+Ядра для поиска рынков	Cores to search markets on
+Объём ордера {0}, USD	Order size {0}, USD
+Тейк {0}, % от цены входа	Take {0}, % of the entry price
+П	P
+Авто	Auto
+Стоп-лосс	Stop-loss
+Только для ордеров, выставленных с графика. Выключено — стоп как в настройках ядра.	Only for orders placed from the chart. Off — the stop is as in the core’s settings.
+ Сенсор	 Sensor
+Ордер: удерживайте Short или Long и нажмите на стакан.	Order: hold Short or Long and tap the order book.
+ Курсор	 Cursor
+Подключите мышку или используйте тачпад в качестве мышки.	Connect a mouse or use the touchpad as a mouse.
+Мышь: левая кнопка на стакане — Long, правая — Short. Палец: двойное касание — Long у курсора, касание двумя пальцами — Short.	Mouse: left button on the order book — Long, right — Short. Finger: double tap — Long at the cursor, two-finger tap — Short.
+Ордер одним нажатием на стакан ✓ (спот и мышка)	Order with one tap on the order book ✓ (spot and mouse)
+Ордер двойным нажатием на стакан ✓ (спот и мышка)	Order with a double tap on the order book ✓ (spot and mouse)
+На споте нет Short	No Short on spot
+Удерживайте Short или Long и нажмите на стакан	Hold Short or Long and tap the order book
+Держите Take и нажмите на стакан — переставит выход или ордера	Hold Take and tap the order book — it moves the exit or the orders
+Держите {0} и нажмите на стакан	Hold {0} and tap the order book
+Детектов пока нет — карточка появится, когда сработает ядро	No detects yet — a card appears when a core fires
+график…	chart…
+1ч	1h
+24ч	24h
+Стратегия: {0}	Strategy: {0}
+Ядро не прислало текст детекта.	The core did not send the detect’s text.
+Ядро: {0}	Core: {0}
+Открыть график	Open the chart
+1м	1m
+5м	5m
+15м	15m
+1д	1d
+Поиск рынка: BTC, ETHUSDT…	Search a market: BTC, ETHUSDT…
+Отчёт	Report
+Открытых позиций нет	No open positions
+ручной	manual
+Ордера с телефона: {0}	Orders from the phone: {0}
+Ордера: {0}	Orders: {0}
+Выставленных ордеров нет	No orders placed
+ · ждёт	 · waiting
+по {0}	at {0}
+Отменить	Cancel
+Ликвидность	Liquidity
+Недавние	Recent
+Найдено	Found
+Выберите ядра кнопкой «Ядра».	Choose cores with the “Cores” button.
+Ищу…	Searching…
+Наберите монету — например, BTC.	Type a coin — for example, BTC.
+Ничего не найдено.	Nothing found.
+Волатильность	Volatility
+Объём	Volume
+Считаю…	Counting…
+Ядра ещё не прислали список рынков.	The cores have not sent the market list yet.
+Биржи {0}	Exchanges {0}
+Биржи	Exchanges
+Все биржи	All exchanges
+Ядра не выбраны	No cores chosen
+{0}: нет связи	{0}: offline
+Остановка стратегий	Stopping strategies
+Остановлено: {0}	Stopped: {0}
+Ядра: {0} из {1} ▾	Cores: {0} of {1} ▾
+Ядра для остановки стратегий	Cores to stop strategies on
+Биржа не известна	Exchange unknown
+Все	All
+Слишком много неверных попыток. Подождите {0}.	Too many wrong attempts. Wait {0}.
+Приложение заблокировано	The app is locked
+Пароль на вход	App password
+Неверный пароль	Wrong password
+Войти	Sign in
+Забыли пароль?	Forgot the password?
+Забыли пароль на вход	Forgot the app password
+Введите пароль servers.enc. Пароль на вход и вход по отпечатку и лицу будут сняты — задайте их заново в «Настройки → Безопасность».	Enter the servers.enc password. The app password and fingerprint and face sign-in will be removed — set them again in “Settings → Security”.
+Пароль servers.enc	servers.enc password
+Не тот пароль	Wrong password
+Снять блокировку	Unlock
+{0} с	{0} s
+{0} мин {1} с	{0} min {1} s
+Ядра	Cores
+Ордера	Orders
+График	Chart
+Детекты	Detects
+Стратегии	Strategies
+Отчёты	Reports
+✋ Ручные	✋ Manual
+Подключаюсь к ядрам…	Connecting to the cores…
+Назад	Back
+Выключить терминал?	Turn the terminal off?
+Соединения с ядрами закроются. Ядра продолжат торговать как обычно.	The connections to the cores will close. The cores will keep trading as usual.
+Больше не предупреждать	Don’t warn again
+Вернуть: Настройки → Уведомления → «Предупреждать при выходе».	To bring it back: Settings → Notifications → “Warn on exit”.
+Да	Yes
+Нет	No
+Терминал остаётся включён	The terminal stays on
+Соединения с ядрами сохранятся: приложение будет работать в фоне и присылать уведомления. Закрыть приложение или остаться?	The connections to the cores are kept: the app will work in the background and send notifications. Close the app or stay?
+Закрыть приложение	Close the app
+Остаться	Stay
+Закрыть приложение?	Close the app?
+Соединения с ядрами закроются, приложение закроется, в фоне ничего не останется. Ядра продолжат торговать как обычно, а сделки этого времени придут в отчёт при следующем запуске.	The connections to the cores will close, the app will close, and nothing will be left in the background. The cores will keep trading as usual, and the trades made meanwhile will reach the report at the next launch.
+У вас остались ордера: {0}	You still have orders: {0}
+У вас остались позиции: {0}	You still have positions: {0}
+У вас выключен контроль слежуном: {0}	Watcher control is off: {0}
+нет связи со станцией · переподключаюсь	no connection to the station · reconnecting
+подключение…	connecting…
+демо	demo
+Уже в этом состоянии	Already in this state
+Переподключаю…	Reconnecting…
+Отправлено: снять бай-ордеров — {0}	Sent: cancel buy orders — {0}
+Команда отправлена	Command sent
+В списке пока нет ни одного ядра. Добавьте ядро по его ключу из MoonBot.	There are no cores in the list yet. Add a core with its key from MoonBot.
+Добавить ядро	Add a core
+Биржа ещё не известна	Exchange not known yet
+Сервера	Servers
+Нажмите — по биржам	Tap — by exchange
+Нажмите — по серверам	Tap — by server
+нет связи	offline
+своб. RAM {0}	free RAM {0}
+%.1f ГБ	%.1f GB
+{0} МБ	{0} MB
+пинг 	ping 
+мс	ms
+ядер	cores
+ядро	core
+ядра	cores
+Название сервера	Server name
+Как адрес	As the address
+Общий баланс	Total balance
+свободно {0}	free {0}
+устарело ядер: {0}	stale cores: {0}
+без данных: {0}	no data: {0}
+Баланс {0}	Balance {0}
+Баланс {0} {1}	Balance {0} {1}
+ · без цены: {0}	 · no price: {0}
+В монетах {0}	In coins {0}
+В монетах {0} USDT{1}	In coins {0} USDT{1}
+Позиции {0} · Ордера {1} · Стратегии {2}/{3}	Positions {0} · Orders {1} · Strategies {2}/{3}
+Остановить стратегии?	Stop the strategies?
+Ядро «{0}» перестанет открывать новые сделки по стратегиям. Открытые позиции останутся.	Core “{0}” will stop opening new trades by strategy. Open positions stay.
+Стоп	Stop
+Запустить стратегии?	Start the strategies?
+Ядро «{0}» начнёт торговать по отмеченным стратегиям ({1}).	Core “{0}” will start trading by the ticked strategies ({1}).
+Старт	Start
+Снять бай-ордера?	Cancel buy orders?
+Ядро «{0}»: будут сняты все покупки, которые ещё ждут исполнения. Позиции и их селлы останутся.	Core “{0}”: every buy still waiting to fill will be cancelled. Positions and their sells stay.
+Снять	Cancel
+Снять ордера	Cancel orders
+Рестарт ядра?	Restart the core?
+Штатный «Старт / Рестарт» Moonbot на ядре «{0}»: перезапускает рыночный модуль, выводит из пассивного режима и запускает отмеченные стратегии. Открытые позиции остаются.	Moonbot’s own “Start / Restart” on core “{0}”: restarts the market module, leaves passive mode and starts the ticked strategies. Open positions stay.
+Рестарт	Restart
+Переподключить	Reconnect
+Подключено · стратегии запущены	Connected · strategies running
+Подключено · стратегии остановлены	Connected · strategies stopped
+Подключено	Connected
+Подключение…	Connecting…
+Подключение: {0}	Connecting: {0}
+Отключено	Disconnected
+Выключено в настройках терминала	Turned off in the terminal’s settings
+Ядро {0}	Core {0}
+Все ядра	All cores
+Ордеров и позиций, выставленных вручную из MoonMobile или MoonTerminal, нет.	There are no orders or positions placed manually from MoonMobile or MoonTerminal.
+Открытых ордеров и позиций нет.	No open orders or positions.
+Ордер уже закрыт.	The order is already closed.
+Снять Panic Sell?	Remove Panic Sell?
+Позиция {0} будет закрываться по рынку, цена селла пойдёт за стаканом.	Position {0} will be closing at market, the sell price will follow the order book.
+Panic Sell по {0} будет выключен.	Panic Sell on {0} will be turned off.
+Снять Panic Sell	Remove Panic Sell
+Отменить ордер?	Cancel the order?
+Ордер на покупку {0} будет отменён.	The buy order for {0} will be cancelled.
+Отменить ордер	Cancel the order
+эмулятор	emulator
+Вход {0} → TP {1}	Entry {0} → TP {1}
+Текущая {0}	Current {0}
+Ядро	Core
+Стратегия	Strategy
+вручную	manually
+Состояние	State
+Размер	Size
+Цена TP	TP price
+Тейк-профит	Take profit
+позиция	position
+ждёт условия	waiting for the condition
+ждёт покупки	waiting to buy
+Детектов пока нет. Они появятся здесь, как только ядро их пришлёт.	No detects yet. They will appear here as soon as a core sends them.
+алерт	alert
+В файле нет ни одного ядра.	The file has no cores.
+Нет связи с ядром	No connection to the core
+Стратегий нет	No strategies
+ · запущены	 · running
+ · остановлены	 · stopped
+Отмечено {0} из {1}{2}	Ticked {0} of {1}{2}
+‹ Ядра	‹ Cores
+Все {0}	All {0}
+Включённые {0}	On {0}
+Выключенные {0}	Off {0}
+Включённых стратегий нет.	No strategies are on.
+Выключенных стратегий нет.	No strategies are off.
+У этого ядра нет стратегий.	This core has no strategies.
+Стратегии появятся, когда ядро подключится и пришлёт их список.	Strategies appear once the core connects and sends their list.
+Без папки	No folder
+Журнал	Log
+Читаю…	Reading…
+Записей нет.	No entries.
+Сенсор	Sensor
+Не удалось выгрузить: {0}	Could not export: {0}
+За этот период сделок нет — выгружать нечего	No trades in this period — nothing to export
+Выгружено сделок: {0}	Trades exported: {0}
+Сохранено	Saved
+Выгрузить отчёт	Export the report
+Период: {0}. Фильтры по монете, стратегии и ядру — как сейчас на экране.	Period: {0}. Filters by coin, strategy and core — as on the screen now.
+Отчёт MoonMobile	MoonMobile report
+Отправить	Send
+Сегодня	Today
+24 ч	24 h
+7 дней	7 days
+30 дней	30 days
+Год	Year
+Ядро графика	Chart core
+Биржи: все ▾	Exchanges: all ▾
+Биржа: {0} ▾	Exchange: {0} ▾
+Биржи: {0} ▾	Exchanges: {0} ▾
+Стратегия: все ▾	Strategy: all ▾
+Стратегия: {0} ▾	Strategy: {0} ▾
+Все стратегии	All strategies
+ручные	manual
+Эмулятор	Emulator
+Выгрузить	Export
+Догружаю сделки с ядер: 	Loading trades from the cores: 
+Показать ещё	Show more
+За этот период закрытых сделок нет (с {0}).	No closed trades in this period (since {0}).
+Последняя сделка на телефоне: {0}	Last trade on the phone: {0}
+За 30 дней на телефоне сделок: {0} — выберите «7 дней» или «30 дней».	Trades on the phone over 30 days: {0} — choose “7 days” or “30 days”.
+Сделок с ядер на телефоне пока нет: история приходит в фоне после подключения, строка «Догружаю сделки» показывает ход.	No trades from the cores on the phone yet: the history arrives in the background after connecting; the “Loading trades” line shows the progress.
+В этом периоде сделок эмулятора: {0} — включите «Эмулятор», чтобы их увидеть.	Emulator trades in this period: {0} — turn on “Emulator” to see them.
+Фандинг	Funding
+Фандинг · {0}	Funding · {0}
+Стратегия {0}	Strategy {0}
+Ручные	Manual
+Ручная	Manual
+Монета	Coin
+Сделок	Trades
+Профит	Profit
+Плюс / минус	Plus / minus
+Винрейт	Win rate
+Средний	Average
+Лучшая	Best
+Худшая	Worst
+Без курса USDT	No USDT rate
+Вход → выход	Entry → exit
+Вложено → получено	Put in → got
+servers.enc заменён. Нажмите «Переподключиться»: если у нового файла другой пароль, приложение его спросит.	servers.enc replaced. Tap “Reconnect”: if the new file has a different password, the app will ask for it.
+settings.toml загружен. Настройки ядер применятся после переподключения.	settings.toml loaded. The cores’ settings apply after reconnecting.
+Сохранено: {0}	Saved: {0}
+Звук «{0}» добавлен	Sound “{0}” added
+Не удалось добавить: {0}	Could not add: {0}
+Добавлен: {0}	Added: {0}
+через станцию	via the station
+напрямую	direct
+{0} · ядра ещё не подключены	{0} · cores not connected yet
+{0} · {1} {2} · на связи 	{0} · {1} {2} · online 
+сутки с {0}	day starts at {0}
+на сервере {0} · 	on server {0} · 
+приложение подключено через неё	the app is connected through it
+приложение подключено напрямую	the app is connected directly
+не установлена	not installed
+марк-прайс	mark price
+ликвидации	liquidations
+вкл	on
+выкл	off
+ · детекты 	 · detects 
+компактные	compact
+полные	full
+ · сетка 	 · grid 
+статическая	static
+динамическая	dynamic
+Android не разрешил уведомления	Android did not allow notifications
+включено {0} из {1}	{0} of {1} on
+выключены	off
+нет в приложении: {0}	missing in the app: {0}
+включены · громкостью медиа	on · at media volume
+включены · громкостью уведомлений	on · at notification volume
+{0} · масштаб {1}	{0} · scale {1}
+как в телефоне	as on the phone
+пароль на вход не задан	no app password set
+пароль	password
+отпечаток	fingerprint
+лицо	face
+ · блок через 	 · locks after 
+10 с	10 s
+1 мин	1 min
+5 мин	5 min
+15 мин	15 min
+settings.toml и servers.enc для другого устройства	settings.toml and servers.enc for another device
+записывается · хранится 10 суток	being written · kept for 10 days
+не записывается	not written
+доступна v{0}	v{0} available
+установлена v{0}	v{0} installed
+← Назад	← Back
+Настройки	Settings
+Сейчас: демо-режим, без ядер	Now: demo mode, no cores
+Сейчас: через станцию {0}	Now: via station {0}
+Сейчас: напрямую к ядрам	Now: directly to the cores
+Подключено через станцию {0}: ключи ядер на сервере, на телефоне их нет. Ядра добавляются на станцию из MoonTerminal или с телефона при подключении напрямую.	Connected via station {0}: the cores’ keys are on the server, not on the phone. Cores are added to the station from MoonTerminal, or from the phone while connected directly.
+Подключаться напрямую	Connect directly
+список ядер, зашифрован паролем	list of cores, encrypted with a password
+Заменить	Replace
+загружен	loaded
+не загружен (необязательно)	not loaded (optional)
+Загрузить	Load
+Можно подключаться через станцию {0}: ключи ядер будут только на сервере.	You can connect via station {0}: the cores’ keys will be only on the server.
+Через станцию	Via the station
+Пароль servers.enc сохранён: приложение подключается само при запуске.	The servers.enc password is saved: the app connects by itself at launch.
+При следующем запуске приложение спросит пароль servers.enc	At the next launch the app will ask for the servers.enc password
+Забыть	Forget
+Переподключиться	Reconnect
+Подключенные ядра к приложению	Cores connected to the app
+Список ядер появится, когда приложение подключится.	The list of cores appears once the app connects.
+Круглая стрелка — перезагрузить ядро: стратегии останавливаются, неисполненные входы снимаются, ядро перезапускается и стратегии запускаются снова. Переключатель — подключается ли приложение к ядру, срабатывает сразу; выключенное ядро остаётся в списке. Квадрат — цвет ядра. ✕ — удалить ядро	Round arrow — reboot the core: strategies stop, unfilled entries are cancelled, the core restarts and the strategies start again. Switch — whether the app connects to the core; takes effect at once; a core switched off stays in the list. Square — the core’s colour. ✕ — remove the core
+ со станции.	 from the station.
+ из приложения.	 from the app.
+Добавить подключение к ядру	Add a core connection
+Марк-прайс	Mark price
+Оранжевая ступенчатая линия на фьючерсах, как в Moonbot: рыночная марк-цена контракта, засечка на каждом обновлении.	Orange stepped line on futures, as in Moonbot: the contract’s market mark price, with a tick at every update.
+Ликвидации	Liquidations
+Жёлтые точки там, где на рынке ликвидировали позиции.	Yellow dots where positions were liquidated on the market.
+Детекты справа от графика	Detects to the right of the chart
+Полные — с графиком дня, изменением за 1ч и 24ч, стратегией	Full — with the day chart, change over 1h and 24h, strategy
+Компактные — монета, изменение, тип, ядро и секунды	Compact — coin, change, type, core and seconds
+Сессия	Session
+Сбрасывать раз в сутки	Reset once a day
+Сбрасывать раз в месяц	Reset once a month
+Не сбрасывать сессию	Don’t reset the session
+Разделение и объединение ордеров	Splitting and merging orders
+2 рабочие области	2 workspaces
+На планшете в вертикальном положении раздел «График» делится пополам: сверху график, снизу второй график либо остальные разделы и настройки. У второго графика свои вкладки, объёмы, тейки и масштаб. «←» в нижнем графике открывает разделы, вкладка «График» в них возвращает его. В горизонтальном положении — один график на весь экран.	On a tablet held upright, the “Chart” section splits in two: the chart on top, and below either a second chart or the other sections and settings. The second chart has its own tabs, volumes, takes and scale. “←” in the lower chart opens the sections; the “Chart” tab there brings it back. Held sideways — one chart over the whole screen.
+Монеты станции	Station coins
+Сетка	Grid
+Динамическая — линии на круглых ценах и времени, едут вместе с графиком	Dynamic — lines at round prices and times, moving with the chart
+Статическая — 10 клеток по высоте, клетка = масштаб / 10 (20% → 2%); линии стоят на месте	Static — 10 cells high, a cell = scale / 10 (20% → 2%); the lines stay in place
+Яркость сетки	Grid brightness
+Фон графика	Chart background
+Как в теме оформления	As in the app theme
+Тёмно-серый — при любой теме	Dark grey — with any theme
+Светло-серый — при любой теме	Light grey — with any theme
+Поток сделок для графиков	Trade stream for charts
+Пока график открыт, ядро шлёт поток сделок биржи — это трафик. Без галочки — только счета, ордера и стратегии. Меняется со следующего подключения.	While a chart is open, the core sends the exchange’s trade stream — that is traffic. Unticked — only accounts, orders and strategies. Takes effect from the next connection.
+Применится после переподключения	Applies after reconnecting
+Android не разрешил приложению показывать уведомления.	Android has not allowed the app to show notifications.
+Приходят, пока приложение подключено к ядрам и не открыто на экране, в том числе с выключенным экраном; одного рода собираются в одно уведомление со списком. На Vivo отключите для MoonMobile ограничение работы в фоне.	They come while the app is connected to the cores and not open on screen, including with the screen off; those of one kind are gathered into one notification with a list. On Vivo, turn off background restrictions for MoonMobile.
+Ядро потеряло связь	A core lost connection
+Сделки	Trades
+Только вход в позицию	Position entry only
+Выключено — также о выставленном ордере на вход	Off — also about an entry order being placed
+Все типы стратегий	All strategy types
+Только выбранные типы стратегий	Only the chosen strategy types
+Список стратегий появится, когда ядра подключатся.	The strategy list appears once the cores connect.
+без имени	unnamed
+{0}: стратегий нет или ядро ещё не прислало их.	{0}: no strategies, or the core has not sent them yet.
+Высокий пинг ядра к бирже	High ping from a core to the exchange
+От 250 мс, у HyperLiquid — от 1000 мс, дольше 10 секунд.	From 250 ms (HyperLiquid — from 1000 ms), for longer than 10 seconds.
+Процессор 90% свыше 1 минуты	CPU at 90% for over a minute
+Одно уведомление на сервер, сколько бы ядер на нём ни было.	One notification per server, however many cores it runs.
+Оперативная память	Memory (RAM)
+Когда на сервере свободно меньше 150 МБ. Одно уведомление на сервер, сколько бы ядер на нём ни было.	When the server has less than 150 MB free. One notification per server, however many cores it runs.
+Превышены лимиты API	API limits exceeded
+Ошибки лимитов API бирж. У HyperLiquid — когда остаток запросов в сутки опускается до 5%.	The exchanges’ API limit errors. On HyperLiquid — when the day’s remaining requests drop to 5%.
+Предупреждать при выходе	Warn on exit
+Окно перед закрытием приложения, если остались ордера или позиции, выставленные с телефона, или слежун выключен с телефона. Выключенный в MoonTerminal или в самом боте слежун не в счёт.	A prompt before the app closes if orders or positions placed from the phone remain, or the watcher was turned off from the phone. A watcher turned off in MoonTerminal or in the bot itself does not count.
+Звук детектов	Detect sound
+Как в MoonTerminal: играет звук, выбранный в стратегии, когда у неё в Moonbot включён звуковой сигнал.	As in MoonTerminal: plays the sound chosen in the strategy when its sound signal is on in Moonbot.
+Громкость детектов	Detect volume
+Громкостью медиа: слышно, даже когда звук уведомлений на телефоне выключен. Без галочки — громкостью уведомлений.	At media volume: audible even when notification sounds are off on the phone. Unticked — at notification volume.
+Нет в приложении	Missing in the app
+Эти звуки выбраны в стратегиях Moonbot, но в приложении их нет — вместо них играет стандартный. Загрузите файл: он сохранится под тем же именем.	These sounds are chosen in Moonbot strategies but are missing in the app — the default one plays instead. Load the file: it is saved under the same name.
+звук из Moonbot	sound from Moonbot
+Добавить свой звук	Add your own sound
+Файл с тем же именем, что звук в Moonbot, заменяет встроенный. Файл «19_Имя.wav» получает номер 19 — его можно выбрать в стратегии по номеру.	A file with the same name as a Moonbot sound replaces the built-in one. A file “19_Name.wav” gets number 19 — it can be chosen in a strategy by number.
+Все звуки	All sounds
+Свои звуки	Your sounds
+Пока нет. Подойдут wav, mp3, ogg, m4a, aac и flac.	None yet. wav, mp3, ogg, m4a, aac and flac will do.
+Звуки Moonbot	Moonbot sounds
+Масштаб интерфейса	Interface scale
+Как в телефоне ({0})	As on the phone ({0})
+задан	set
+не задан	not set
+Сменить	Change
+Задать	Set
+Убрать пароль	Remove the password
+Вход по отпечатку пальца	Fingerprint sign-in
+Сначала задайте пароль на вход: без него отпечаток не включить.	Set an app password first: without it, fingerprint cannot be turned on.
+Вместо пароля; пароль остаётся запасным способом. На этом телефоне Android сам выбирает между отпечатком и лицом, поэтому они включаются и выключаются вместе.	Instead of the password; the password stays as a fallback. On this phone Android itself chooses between fingerprint and face, so they are turned on and off together.
+Вместо пароля; пароль остаётся запасным способом.	Instead of the password; the password stays as a fallback.
+Вход по лицу	Face sign-in
+Сначала задайте пароль на вход: без него лицо не включить.	Set an app password first: without it, face cannot be turned on.
+Включается и выключается вместе с отпечатком. Лицо Android предложит, только если распознавание надёжное (3D-датчик).	Turned on and off together with fingerprint. Android offers the face only if recognition is secure (a 3D sensor).
+Блокировать, если приложение было свёрнуто дольше	Lock if the app was minimized for longer than
+10 секунд	10 seconds
+1 минуты	1 minute
+5 минут	5 minutes
+15 минут	15 minutes
+Один settings.toml несёт настройки ядер из терминала и все настройки приложения; servers.enc — список ядер (зашифрован паролем). На другом устройстве выберите оба файла на стартовой странице («Перенести из MoonTerminal»). Пароль не экспортируется.	One settings.toml carries the cores’ settings from the terminal and all of the app’s settings; servers.enc is the list of cores (encrypted with a password). On another device choose both files on the start page (“Transfer from MoonTerminal”). The password is not exported.
+Сохранить в папку	Save to a folder
+Записывать журнал в файлы	Write the log to files
+Подключения, ошибки, команды ядрам, уведомления и обновления. Файлы старше 10 суток удаляются сами; адреса серверов в журнале скрыты.	Connections, errors, commands to cores, notifications and updates. Files older than 10 days are deleted automatically; server addresses are hidden in the log.
+Выгрузить журнал за	Export the log for
+Журнал MoonMobile	MoonMobile log
+Последние записи	Latest entries
+версия {0}	version {0}
+Что нового?	What’s new?
+Ядра и подключение	Cores and connection
+Станция	Station
+Виджет	Widget
+Уведомления	Notifications
+Звуки детектов	Detect sounds
+Внешний вид	Appearance
+Язык	Language
+Перенос настроек	Settings transfer
+Что нового	What’s new
+ — установлена	 — installed
+Список изменений не найден.	The changelog was not found.
+последний час	last hour
+6 часов	6 hours
+сутки	24 hours
+3 суток	3 days
+10 суток (всё, что хранится)	10 days (all that is kept)
+Сменить пароль на вход	Change the app password
+Убрать пароль на вход	Remove the app password
+Текущий пароль	Current password
+Новый пароль (от {0} символов)	New password ({0}+ characters)
+Новый пароль ещё раз	New password again
+Вход по отпечатку и лицу тоже выключится.	Fingerprint and face sign-in will be turned off too.
+Не короче {0} символов	At least {0} characters
+Пароли не совпадают	The passwords do not match
+Слишком много неверных попыток. Подождите {0} с.	Too many wrong attempts. Wait {0} s.
+Неверный текущий пароль	Wrong current password
+Убрать	Remove
+Удалить	Delete
+Вставьте ключ ядра из Moonbot — тот же, что вставляют в MoonTerminal. Приложение подключится к ядру и сохранит его в servers.enc, только если ядро ответит.	Paste the core’s key from Moonbot — the same one you paste into MoonTerminal. The app connects to the core and saves it in servers.enc only if the core answers.
+Название (необязательно)	Name (optional)
+Ключ ядра	Core key
+Проверяю соединение с ядром «{0}»…	Checking the connection to core “{0}”…
+Ядро «{0}» подключено и сохранено в servers.enc. Оно уже на главном экране.	Core “{0}” is connected and saved in servers.enc. It is already on the main screen.
+Ядро «{0}» подключилось, но записать servers.enc не удалось: {1}. Оно работает до следующего подключения.	Core “{0}” connected, but servers.enc could not be written: {1}. It works until the next connection.
+Ядро не ответило за 45 секунд	The core did not answer within 45 seconds
+. Ничего не сохранено: проверьте ключ и что ядро запущено.	. Nothing was saved: check the key and that the core is running.
+Это не ключ Moonbot, или в нём нет адреса ядра.	This is not a Moonbot key, or it has no core address.
+Ядро с этим ключом уже есть в списке.	A core with this key is already in the list.
+Другое ядро ещё проверяется, подождите.	Another core is still being checked, please wait.
+Ядра добавляются в servers.enc: подключитесь с ним.	Cores are added to servers.enc: connect with it.
+Подтвердить	Confirm
+Готово	Done
+биржа не известна	exchange unknown
+ · выключено в настройках терминала	 · turned off in the terminal’s settings
+перезагрузка: стратегии остановлены, снимаю входы…	reboot: strategies stopped, cancelling entries…
+перезагрузка: жду, пока ядро вернётся…	reboot: waiting for the core to come back…
+перезагрузка: ядро вернулось, запускаю стратегии…	reboot: the core is back, starting strategies…
+Цвет: {0}	Colour: {0}
+Как в терминале	As in the terminal
+Ядро уже перезагружается.	The core is already rebooting.
+Ядро сейчас не подключено: перезагрузить его отсюда нельзя.	The core is not connected now: it cannot be rebooted from here.
+Эта сборка ядра не перезапускается по запросу: нужен MoonBot 7.73 N10 или новее.	This core build does not restart on request: MoonBot 7.73 N10 or newer is needed.
+Перезагрузить ядро «{0}»?	Reboot core “{0}”?
+Приложение по порядку:\n1. остановит стратегии;\n2. снимет неисполненные входы. Позиции и их ордера на выход останутся;\n3. перезапустит ядро;\n4. когда ядро вернётся, снова запустит стратегии, если они работали.	The app will, in order:\n1. stop the strategies;\n2. cancel unfilled entries. Positions and their exit orders stay;\n3. restart the core;\n4. once the core is back, start the strategies again if they were running.
+Сейчас у ядра: ордеров {0}, из них позиций {1}. Обычно это занимает несколько минут. Если ядро не вернётся за 11 минут, стратегии останутся остановленными.	The core now has: orders {0}, of them positions {1}. It usually takes a few minutes. If the core does not come back within 11 minutes, the strategies stay stopped.
+Перезагрузить	Reboot
+Понятно	Got it
+Не удалось экспортировать	Could not export
+Сохранено: servers.enc и settings.toml	Saved: servers.enc and settings.toml
+Настройки MoonMobile	MoonMobile settings
+стратегий пока нет	no strategies yet
+выбрано {0} из {1}	{0} of {1} chosen
+Подбирать по экрану ({0})	Fit to the screen ({0})
+Сутки для сделок начинаются в	The trading day starts at
+−30 мин	−30 min
++30 мин	+30 min
+Удалить ядро со станции?	Remove the core from the station?
+Удалить ядро из приложения?	Remove the core from the app?
+«{0}» будет удалено со станции вместе с его ключом: станция, её бот и приложение перестанут к нему подключаться. Само ядро и MoonTerminal на компьютере не меняются.	“{0}” will be removed from the station together with its key: the station, its bot and the app will stop connecting to it. The core itself and MoonTerminal on the computer do not change.
+«{0}» будет удалено из списка ядер на телефоне вместе с его ключом. Само ядро и MoonTerminal на компьютере не меняются. Вернуть — добавить ядро по ключу заново.	“{0}” will be removed from the list of cores on the phone together with its key. The core itself and MoonTerminal on the computer do not change. To bring it back, add the core by its key again.
+Удалить и со станции {0}	Remove from station {0} too
+Удаляю…	Removing…
+Ядро «{0}» удалено.	Core “{0}” removed.
+Станция не настроена на этом телефоне.	The station is not set up on this phone.
+Со станции не удалилось: {0}	Not removed from the station: {0}
+Создать список ядер	Create a list of cores
+Для тех, у кого нет MoonTerminal: задайте пароль, и приложение заведёт свой зашифрованный servers.enc. Ядра добавляются по их ключам из Moonbot.	For those without MoonTerminal: set a password and the app creates its own encrypted servers.enc. Cores are added by their keys from Moonbot.
+Пароль servers.enc (от 6 символов)	servers.enc password (6+ characters)
+Пароль ещё раз	Password again
+Пароль нужен, чтобы перенести список на другой телефон или в MoonTerminal. Восстановить его нельзя.	The password is needed to move the list to another phone or to MoonTerminal. It cannot be recovered.
+Создать и подключиться	Create and connect
+Перенести из MoonTerminal	Transfer from MoonTerminal
+В MoonTerminal на ПК задайте пароль: Настройки → Безопасность → «Шифрование файла подключений», сохраните. Перенесите на телефон servers.enc.	In MoonTerminal on the PC set a password: Settings → Security → “Connections file encryption”, and save. Move servers.enc to the phone.
+settings.toml (необязательно)	settings.toml (optional)
+Когда servers.enc выбран, приложение спросит его пароль.	Once servers.enc is chosen, the app will ask for its password.
+Пароль servers.enc сохранён на телефоне.	The servers.enc password is saved on the phone.
+Подключиться	Connect
+Ввести пароль заново	Enter the password again
+Выбрать другой servers.enc	Choose another servers.enc
+Ключи ядер остаются на вашем сервере со станцией, на телефоне их нет. Телефон подключается к станции по SSH и показывает то же, что и при прямом подключении.	The cores’ keys stay on your server with the station; the phone has none. The phone connects to the station over SSH and shows the same as with a direct connection.
+Запомнить на этом телефоне	Remember on this phone
+Тогда приложение будет подключаться само, сразу при запуске.	Then the app connects by itself, right at launch.
+не выбран	not chosen
+Выбрать	Choose
+Сначала подключитесь к ядрам: станция получает их ключи из этого телефона.	Connect to the cores first: the station gets their keys from this phone.
+Новая станция	New station
+Станция ещё не настроена на этом телефоне. Перенесите её из MoonTerminal ниже — или установите новую: подключитесь к ядрам напрямую и откройте Настройки → Станция.	The station is not set up on this phone yet. Transfer it from MoonTerminal below — or install a new one: connect to the cores directly and open Settings → Station.
+Станция {0}	Station {0}
+Подключиться через станцию	Connect via the station
+Установить шлюз на станцию	Install the gateway on the station
+Обновить шлюз на станции	Update the gateway on the station
+Забыть эту станцию	Forget this station
+Шлюз — вторая служба рядом со станцией на вашем сервере: на ключах, которые уже хранит станция, он держит подключения к ядрам, а телефон заходит к нему по SSH станции. Новых портов и паролей нет.	The gateway is a second service next to the station on your server: using the keys the station already holds, it keeps the connections to the cores, and the phone reaches it over the station’s SSH. No new ports or passwords.
+В этой сборке приложения нет шлюза для станции.	This app build has no gateway for the station.
+Шлюз установлен на станцию.	The gateway is installed on the station.
+В этом файле нет станции: MoonTerminal не настраивал её.	This file has no station: MoonTerminal did not set one up.
+Если станцию уже установил MoonTerminal, настраивать её заново не нужно. Выберите файл hosts.toml из папки MoonTerminal на компьютере (подпапка remote) — в нём только адрес станции и отпечаток её ключа, паролей и ключей там нет. Или впишите адрес станции.	If MoonTerminal already installed the station, there is no need to set it up again. Choose the hosts.toml file from the MoonTerminal folder on the computer (the remote subfolder) — it holds only the station’s address and its key fingerprint, no passwords or keys. Or type the station’s address.
+Выбрать файл hosts.toml	Choose the hosts.toml file
+IP станции (или IP:порт)	Station IP (or IP:port)
+Проверить сервер	Check the server
+Отпечаток ключа сервера:	Server key fingerprint:
+Сверьте его с отпечатком станции в MoonTerminal или в консоли провайдера.	Compare it with the station’s fingerprint in MoonTerminal or in the provider’s console.
+Готовлю ключ телефона…	Preparing the phone’s key…
+Имя администратора «{0}» не похоже на имя пользователя Linux — проверьте его.	The administrator name “{0}” does not look like a Linux user name — check it.
+Добавьте ключ этого телефона на сервер: выполните одну команду в консоли провайдера (вход root) или в SSH-терминале под администратором {0}. Пароли при этом не меняются.	Add this phone’s key to the server: run one command in the provider’s console (signed in as root) or in an SSH terminal as administrator {0}. No passwords change.
+Скопировать команду	Copy the command
+Проверить и перенести	Check and transfer
+Станция перенесена в приложение.	The station has been transferred to the app.
+ключ выбран	key chosen
+Станция работает на вашем Linux-сервере круглосуточно: Telegram-бот, отчёты и лента сделок — даже когда телефон выключен. Ставится так же, как из MoonTerminal: служба из последнего релиза MoonTerminal (с проверкой SHA-256). Нужен Debian или Ubuntu с systemd 250+; лучше отдельный сервер только под станцию.	The station runs on your Linux server around the clock: the Telegram bot, reports and the trade feed — even when the phone is off. It is installed the same way as from MoonTerminal: the service from MoonTerminal’s latest release (checked by SHA-256). Debian or Ubuntu with systemd 250+ is needed; a separate server just for the station is best.
+IP сервера (или IP:порт)	Server IP (or IP:port)
+Логин	Login
+Вход по SSH-ключу	Sign in with an SSH key
+Выбрать файл ключа	Choose the key file
+Файл ключа не выбран.	No key file chosen.
+Файл ключа: {0}	Key file: {0}
+Пароль ключа (если ключ зашифрован)	Key password (if the key is encrypted)
+Пароль sudo (если вход не под root)	sudo password (if not signing in as root)
+Доступ от провайдера нужен один раз и нигде не сохраняется. После установки вход по паролю и вход root по SSH закрываются; на сервер заходит администратор moon по ключу этого телефона, а если вы вошли своим ключом — и по нему (так же зайдут MobaXterm и MoonTerminal).	The provider’s access is needed once and is not saved anywhere. After installation, password sign-in and root sign-in over SSH are closed; the administrator moon signs in to the server with this phone’s key — and, if you signed in with your own key, with that one too (MobaXterm and MoonTerminal will sign in the same way).
+Если можете, сверьте его с консолью провайдера. Подтвердите — и приложение войдёт на сервер и проверит его, ничего не меняя.	If you can, compare it with the provider’s console. Confirm — and the app signs in to the server and checks it without changing anything.
+Отпечаток верный	The fingerprint is correct
+Что изменится на сервере	What will change on the server
+• Межсетевой экран уже включён: в него добавятся только правила для SSH.	• The firewall is already on: only SSH rules will be added to it.
+• Не удалось перечислить используемые порты: межсетевой экран закроет все входящие порты, кроме SSH.	• Could not list the ports in use: the firewall will close all incoming ports except SSH.
+• Межсетевой экран закроет порты, которые сейчас используются: {0}. Сервисы на них перестанут быть доступны снаружи.	• The firewall will close ports that are in use now: {0}. Services on them will no longer be reachable from outside.
+• Включится межсетевой экран; других открытых портов, кроме SSH, на сервере нет.	• The firewall will be turned on; the server has no other open ports besides SSH.
+• Вход только по ключу; пароль и root по SSH закрываются.	• Sign-in by key only; password and root over SSH are closed.
+• Появится администратор moon и служба станции.	• An administrator moon and the station service will appear.
+Ядра для станции	Cores for the station
+Понимаю: сервер будет закрыт так, как написано выше	I understand: the server will be locked down as described above
+Установить станцию	Install the station
+Станция установлена.	The station is installed.
+остановлена	stopped
+запускается или не отвечает	starting or not responding
+на связи	online
+Состояние: {0}	State: {0}
+Версия службы: {0}	Service version: {0}
+Ядра на связи: {0} из {1}	Cores online: {0} of {1}
+На станции: {0}	On the station: {0}
+Подключение через станцию	Connection via the station
+Сейчас приложение подключено через станцию: ключей ядер на телефоне нет.	The app is connected via the station now: there are no core keys on the phone.
+Сейчас приложение подключено напрямую к ядрам, не через станцию.	The app is connected directly to the cores now, not via the station.
+Установить / обновить шлюз	Install / update the gateway
+Подключаться через станцию	Connect via the station
+Удалить шлюз со станции	Remove the gateway from the station
+Отправить ядра на станцию можно при подключении напрямую: только тогда ключи есть на телефоне.	Cores can be sent to the station while connected directly: only then are the keys on the phone.
+Отправить ядра на станцию	Send the cores to the station
+Отправить выбранные ядра	Send the chosen cores
+Ядра отправлены на станцию.	The cores have been sent to the station.
+Telegram-бот	Telegram bot
+Токен есть, бот ещё не запущен.	There is a token; the bot is not running yet.
+Бота на станции нет.	There is no bot on the station.
+Бот работает, привязано чатов: {0}.	The bot is running, chats linked: {0}.
+Бот ждёт привязки чата.	The bot is waiting for a chat to be linked.
+Бот: {0}.	Bot: {0}.
+Отправьте боту: /pair {0}	Send the bot: /pair {0}
+Токен бота (от @BotFather)	Bot token (from @BotFather)
+Передать токен	Send the token
+Токен передан на станцию.	The token has been sent to the station.
+Снять бота со станции	Remove the bot from the station
+Лента сделок	Trade feed
+Сколько секунд ленты станция хранит вокруг сделки и с какой длительности позиции (в минутах) запись идёт как для долгой.	How many seconds of the feed the station keeps around a trade, and from what position length (in minutes) it records it as a long one.
+Секунд вокруг сделки	Seconds around a trade
+Долгая позиция, мин	Long position, min
+Сохранить окно ленты	Save the feed window
+Окно ленты отправлено.	The feed window has been sent.
+Автообновление службы	Service auto-update
+Обслуживание	Maintenance
+Обновить службу	Update the service
+Запрос обновления выполнен.	The update request is done.
+Забыть станцию	Forget the station
+Удалить станцию с сервера	Remove the station from the server
+Забыть станцию?	Forget the station?
+Приложение перестанет к ней подключаться. Сама станция продолжит работать на сервере.	The app will stop connecting to it. The station itself keeps working on the server.
+Удалить станцию с сервера?	Remove the station from the server?
+Бот и лента сделок на сервере остановятся, их данные будут удалены, шлюз MoonMobile — тоже. Это нельзя отменить.	The bot and the trade feed on the server will stop, their data will be deleted, and so will the MoonMobile gateway. This cannot be undone.
+Станция удалена с сервера.	The station has been removed from the server.
+Удалить шлюз со станции?	Remove the gateway from the station?
+Подключаться через станцию станет нельзя, пока шлюз не установлен снова. Сама станция и её бот продолжат работать.	Connecting via the station will not be possible until the gateway is installed again. The station itself and its bot keep working.
+Шлюз удалён со станции.	The gateway has been removed from the station.
+Снять бота со станции?	Remove the bot from the station?
+Бот на сервере выключится, токен и привязки чатов будут удалены со станции.	The bot on the server will be turned off; the token and chat links will be deleted from the station.
+Бот снят со станции.	The bot has been removed from the station.
+Выполняется…	In progress…
+‹ Стратегии	‹ Strategies
+Читаю стратегию…	Reading the strategy…
+Нет связи с ядром — только просмотр.	No connection to the core — view only.
+Ядро ещё не прислало схему полей — только просмотр.	The core has not sent the field schema yet — view only.
+Правка отправлена, жду подтверждения ядра.	The edit has been sent; waiting for the core to confirm.
+Ядро не подтвердило правку вовремя. Проверьте значения.	The core did not confirm the edit in time. Check the values.
+Сбросить	Reset
+Сохранить ({0})	Save ({0})
+Отправить правки ядру?	Send the edits to the core?
+У ядра уже такие значения.	The core already has these values.
+Отправлено. Значения обновятся, когда ядро подтвердит.	Sent. The values update once the core confirms.
+было: {0}	was: {0}
+ожидает: {0}	pending: {0}
+У ядра сейчас: {0}	The core has now: {0}
+Ядро отдаёт прошлое только свечами: тики есть лишь с момента, когда включён поток сделок, поэтому новый график начинается со свечей. Станция работает круглосуточно — по монетам из этого списка она держит поток включённым и хранит последний час тиков (не больше 200 тыс. на монету: у очень активной монеты это может быть меньше часа), и их график сразу открывается тиками. Тики копятся с момента добавления монеты. До 30 монет.	A core gives the past only as candles: ticks exist only from the moment the trade stream is on, so a new chart starts with candles. The station runs around the clock — for the coins in this list it keeps the stream on and holds the last hour of ticks (no more than 200k per coin: for a very active coin that may be less than an hour), and their chart opens with ticks right away. Ticks build up from the moment a coin is added. Up to 30 coins.
+Список работает при подключении через станцию: напрямую телефон слушает рынок, только пока открыт его график.	The list works when connected via the station: directly, the phone listens to a market only while its chart is open.
+Спрашиваю станцию…	Asking the station…
+Выбрано {0} из {1}	Chosen {0} of {1}
+Память сервера станции. Одна монета — до {0} МБ, выбранные {1} — до {2} МБ, все {3} — до {4} МБ. Сейчас монеты занимают {5} МБ.	Station server memory. One coin — up to {0} MB, the chosen {1} — up to {2} MB, all {3} — up to {4} MB. The coins take {5} MB now.
+Свободно на сервере: {0} из {1} МБ (шлюз занимает {2} МБ).	Free on the server: {0} of {1} MB (the gateway takes {2} MB).
+ Выбранным монетам может не хватить: когда свободной памяти остаётся меньше {0} МБ, станция укорачивает историю тиков.	 The chosen coins may not fit: when free memory drops below {0} MB, the station shortens the tick history.
+Серверу не хватало памяти, и станция укоротила историю тиков. Уберите часть монет.	The server was short of memory, and the station shortened the tick history. Remove some coins.
+Добавить монету: BTC, ETHUSDT…	Add a coin: BTC, ETHUSDT…
+Не найдено	Not found
+этого ядра на станции нет — монета не слушается	this core is not on the station — the coin is not listened to
+тиков пока нет	no ticks yet
+тики за {0} мин · {1} · {2} МБ	ticks for {0} min · {1} · {2} MB
+На iPad и iPhone: долгое нажатие на экране «Домой» → «Изменить» → «Добавить виджет» → MoonMobile, маленький или средний. Рамка красная, если хоть одно ядро без связи; нажатие открывает приложение. iOS не даёт приложению работать в фоне, поэтому виджет обновляется, пока приложение открыто, и показывает время последнего обновления.	On iPad and iPhone: long-press the Home Screen → “Edit” → “Add Widget” → MoonMobile, small or medium. The frame turns red if any core is offline; tapping opens the app. iOS does not let the app run in the background, so the widget updates while the app is open and shows the time of the last update.
+Передача данных виджету: {0}	Data to the widget: {0}
+на iPhone свои звуки пока не поддерживаются	your own sounds are not supported on iPhone yet
+/Экспорт	/Export
+не удалось прочитать {0}	could not read {0}
+На iPhone новая версия ставится из той же программы, которой приложение установлено (Sideloadly или TestFlight).	On iPhone a new version is installed with the same program the app was installed with (Sideloadly or TestFlight).
+На iPhone обновления ставятся через Sideloadly или TestFlight.	On iPhone updates are installed via Sideloadly or TestFlight.
+Face ID не настроен: включите его в настройках устройства.	Face ID is not set up: turn it on in the device settings.
+Touch ID не настроен: добавьте отпечаток в настройках устройства.	Touch ID is not set up: add a fingerprint in the device settings.
+Тёмная в темноте, светлая при ярком свете. iPhone не даёт приложениям датчик освещённости, поэтому тема следует за яркостью экрана: включите «Автояркость» (Настройки → Универсальный доступ → Дисплей и размер текста).	Dark in the dark, light in bright light. iPhone does not give apps the light sensor, so the theme follows the screen brightness: turn on “Auto-Brightness” (Settings → Accessibility → Display & Text Size).
+Ядро {0} потеряло связь	Core {0} lost connection
+Высокий пинг к бирже: {0}	High ping to the exchange: {0}
+От ядра до биржи {0} мс (порог {1} мс)	From the core to the exchange {0} ms (threshold {1} ms)
+Лимит запросов HyperLiquid: {0}	HyperLiquid request limit: {0}
+Осталось {0} запросов — 5% от максимума за сутки ({1})	{0} requests left — 5% of the daily maximum ({1})
+Процессор {0}%: {1}	CPU {0}%: {1}
+Нагрузка выше {0}% дольше минуты. Ядра: {1}	Load above {0}% for over a minute. Cores: {1}
+Мало памяти: {0}	Low memory: {0}
+Свободно {0} МБ оперативной памяти. Ядра: {1}	{0} MB of RAM free. Cores: {1}
+Лимит API: {0}	API limit: {0}
+ по {0}	 at {0}
+Вход в позицию: {0} {1}{2}	Position entry: {0} {1}{2}
+Ордер выставлен: {0} {1}{2}	Order placed: {0} {1}{2}
+Уведомление: {0} — {1}	Notification: {0} — {1}
+Событий: {0}	Events: {0}
+Вход в позицию	Position entry
+Ордер выставлен	Order placed
+Переподключается…	Reconnecting…
+Нет связи	Offline
+Сделок в этом окне нет	No trades in this window
+Жду данные…	Waiting for data…
+Курсор	Cursor
+Δ1ч	Δ1h
+Δ24ч	Δ24h
+Сес	Ses
+Ф	F
+Детект	Detect
+ч	h
+м	m
+с	s
+Запускаюсь…	Starting…
+Подключаю поток сделок…	Connecting the trade stream…
+Ликв. {0}%	Liq. {0}%
+Ликв.	Liq.
+IP заблокирован биржей за превышение лимитов	IP blocked by the exchange for exceeding limits
+Слишком много новых ордеров	Too many new orders
+Слишком много запросов	Too many requests
+Превышен лимит запросов	Request limit exceeded
+Закрыта	Closed
+Открыта	Opened
+Рынок	Market
+Сторона	Side
+Плечо	Leverage
+Цена входа	Entry price
+Цена выхода	Exit price
+Профит %	Profit %
+Профит USDT	Profit USDT
+Профит в валюте	Profit in currency
+Валюта	Currency
+Объём USDT	Volume USDT
+Причина	Reason
+Итого: {0} сделок и {1} фандинг	Total: {0} trades and {1} funding
+Итого: {0} сделок	Total: {0} trades
+Ключи ядер есть только при подключении напрямую.	Core keys exist only with a direct connection.
+MoonMobile — журнал за период (время UTC). Адреса серверов в журнале скрыты.	MoonMobile — log for a period (UTC time). Server addresses are hidden in the log.
+ядро отключилось до перезапуска; стратегии остановлены	the core disconnected before restarting; strategies stopped
+перезапуск не отправлен ядру	the restart was not sent to the core
+ядро отказалось перезапускаться	the core refused to restart
+ядро не вернулось за 11 минут; стратегии остановлены	the core did not come back within 11 minutes; strategies stopped
+ядро перезагружено; стратегии остановлены, как и были	the core rebooted; strategies stopped, as they were
+ядро перезагружено, стратегии работают	the core rebooted, strategies running
+ядро перезагружено, но не сказало, работают ли стратегии: запустите их сами	the core rebooted but did not say whether strategies are running: start them yourself
+ядро перезагружено, но стратегии запустить не удалось: запустите их сами	the core rebooted, but the strategies could not be started: start them yourself
+ядро перезагружено, стратегии запущены	the core rebooted, strategies started
+отчёт недоступен: база отчётов не открылась (подробности в журнале)	the report is unavailable: the report database did not open (details in the log)
+Станция ещё выполняет прошлое действие.	The station is still doing the previous action.
+Выберите хотя бы одно ядро для станции.	Choose at least one core for the station.
+Введите токен бота.	Enter the bot token.
+Вход на сервер выполнен.	Signed in to the server.
+Ключ сервера сохранён.	Server key saved.
+Параметры сервера проверены.	Server parameters checked.
+Доступ администратора по ключу настроен.	Administrator access by key set up.
+Помощник станции установлен.	Station helper installed.
+Служба станции настроена.	Station service set up.
+SSH защищён: вход только по ключу, без root.	SSH secured: sign-in by key only, no root.
+Межсетевой экран настроен.	Firewall set up.
+Дополнительные параметры сервера настроены.	Additional server parameters set up.
+Служба станции установлена.	Station service installed.
+Загрузка службы станции из релиза.	Downloading the station service from the release.
+Окно ленты будет настроено при отправке ядер.	The feed window will be set when the cores are sent.
+Окно ленты сохранено; станция применит его при следующем запуске.	Feed window saved; the station applies it at the next start.
+Окно ленты сохранено, станция перечитывает настройки.	Feed window saved; the station is rereading its settings.
+Станция подтвердила новое окно ленты.	The station confirmed the new feed window.
+Автообновление сохранено; станция применит его при следующем запуске.	Auto-update saved; the station applies it at the next start.
+Станция подтвердила настройку автообновления.	The station confirmed the auto-update setting.
+Токен бота сохранён в шифрованных данных.	Bot token saved in the encrypted data.
+Токен бота удалён со станции.	Bot token removed from the station.
+Привязки чатов бота удалены.	The bot’s chat links removed.
+Ключ ядра сохранён в шифрованных данных.	Core key saved in the encrypted data.
+Ключ исключённого ядра удалён со станции.	The excluded core’s key removed from the station.
+Адрес ядра не отправлен: служба станции его ещё не понимает. Обновите службу и отправьте ядра снова.	Core address not sent: the station service does not understand it yet. Update the service and send the cores again.
+Состояние станции прочитано.	Station state read.
+Запрос обновления службы завершён.	Service update request finished.
+Ничего не установлено: более нового релиза службы нет.	Nothing installed: there is no newer service release.
+Ничего не установлено: сборка станции не из релиза.	Nothing installed: the station build is not from a release.
+Отправка кеша оценки в USDT.	Sending the USDT valuation cache.
+Станция сохранила собственный кеш оценки.	The station kept its own valuation cache.
+Кеш оценки отправлен на станцию.	Valuation cache sent to the station.
+Привязки чатов переданы на станцию.	Chat links passed to the station.
+Станция запущена с ботом.	The station started with the bot.
+Передача не удалась: убираем бота со станции.	Handover failed: removing the bot from the station.
+Бот станции выключен; токен и привязки чатов удалены.	The station bot is off; the token and chat links removed.
+Бот станции готов.	The station bot is ready.
+Проверяем отпечаток нового адреса.	Checking the new address’s fingerprint.
+Читаем ключ сервера.	Reading the server key.
+Проверяем вход с подтверждённым отпечатком.	Checking sign-in with the confirmed fingerprint.
+Останавливаем станцию и удаляем ключи и бота.	Stopping the station and removing the keys and the bot.
+Обновление Linux запущено.	Linux update started.
+Обновления Linux установлены.	Linux updates installed.
+Сервер перезагружается после обновления; станция вернётся через несколько минут.	The server is rebooting after the update; the station will be back in a few minutes.
+Сервер перестал отвечать — скорее всего, перезагружается после обновления.	The server stopped responding — most likely rebooting after the update.
+Обновление ещё идёт; состояние обновится при следующем чтении станции.	The update is still running; the state updates at the next station read.
+Ночная установка сохранена на сервере.	Nightly installation saved on the server.
+Межсетевой экран закроет эти порты, которые сейчас используются: {0}.	The firewall will close these ports that are in use now: {0}.
+Не удалось перечислить используемые сейчас порты; межсетевой экран закроет все входящие порты, кроме SSH.	Could not list the ports in use now; the firewall will close all incoming ports except SSH.
+Введите пароль сервера.	Enter the server password.
+Пароль не должен содержать перенос строки. Введите его заново.	The password must not contain a line break. Enter it again.
+Ядра {0} нет в списке ядер.	Core {0} is not in the list of cores.
+У ядра «{0}» нет ключа.	Core “{0}” has no key.
+Помощник станции устарел. Установите станцию заново.	The station helper is outdated. Install the station again.
+Служба станции устарела. Нажмите «Обновить службу».	The station service is outdated. Tap “Update the service”.
+Станция использует более новую версию API. Обновите MoonMobile.	The station uses a newer API version. Update MoonMobile.
+Сервер не ответил вовремя. Проверьте сеть и состояние сервера, затем повторите действие.	The server did not answer in time. Check the network and the server’s state, then try again.
+Сервер не ответил вовремя. Проверьте сеть и состояние сервера, затем повторите действие.\nЕсли с этого телефона недавно были неудачные входы на сервер по SSH (например, под root), сервер мог заблокировать его адрес на 10 минут (fail2ban) — подождите и повторите.	The server did not answer in time. Check the network and the server’s state, then try again.\nIf this phone recently had failed SSH sign-ins to the server (for example as root), the server may have blocked its address for 10 minutes (fail2ban) — wait and try again.
+На сервере нет systemd. Выберите Linux-сервер с systemd 250 или новее.	The server has no systemd. Choose a Linux server with systemd 250 or newer.
+Версия systemd слишком старая для шифрованных ключей. Обновите ОС сервера до systemd 250 или новее.	The systemd version is too old for encrypted keys. Update the server’s OS to systemd 250 or newer.
+Сервер всё ещё предлагает вход по паролю. Проверьте настройки SSH и повторите установку.	The server still offers password sign-in. Check the SSH settings and repeat the installation.
+Вход по паролю всё ещё работает. Проверьте настройки SSH и повторите установку.	Password sign-in still works. Check the SSH settings and repeat the installation.
+На станции нет токена бота.	The station has no bot token.
+На станции ещё нет настроек. Сначала отправьте ядра.	The station has no settings yet. Send the cores first.
+На станции уже есть бот. Сначала уберите его со станции.	The station already has a bot. Remove it from the station first.
+Станция остановилась после передачи бота. Проверьте её журнал.	The station stopped after the bot handover. Check its log.
+Бот станции не начал опрос вовремя. Проверьте состояние станции.	The station bot did not start polling in time. Check the station’s state.
+Ключ сервера не подтверждён; на сервер ничего не отправлено.	The server key is not confirmed; nothing was sent to the server.
+Система этого сервера не поддерживается: нужен Debian или Ubuntu. Ничего не изменено.	This server’s system is not supported: Debian or Ubuntu is needed. Nothing was changed.
+Настройки SSH на этом сервере устроены необычно, поэтому установка не может безопасно их изменить. Ничего не изменено.	The SSH settings on this server are set up unusually, so the installation cannot change them safely. Nothing was changed.
+Сведения о пакетах сервера устарели: прочитайте состояние станции заново и повторите.	The server’s package information is out of date: read the station’s state again and retry.
+Сервер сейчас занят: идёт обновление или проверка пакетов. Попробуйте через несколько минут.	The server is busy: an update or a package check is running. Try again in a few minutes.
+Устанавливать нечего.	Nothing to install.
+Пакеты этого сервера обновляет ядро MoonBot, а не станция.	This server’s packages are updated by the MoonBot core, not by the station.
+Обновление Linux не удалось.	The Linux update failed.
+Установка станции на этом сервере не закончена. Установите станцию заново: установка поставит службу и отправит ядра.	The station installation on this server is not finished. Install the station again: the installation sets up the service and sends the cores.
+Станция была удалена с этого сервера, здесь или в MoonTerminal. Ключи ядер сюда не возвращаются, сервер не тронут. Поставить станцию снова можно только новой установкой.	The station was removed from this server, here or in MoonTerminal. The cores’ keys do not come back here; the server is untouched. The station can be set up again only by a new installation.
+Сервер отклонил вход. Проверьте логин, пароль или ключ.	The server refused the sign-in. Check the login, password or key.
+Ключ сервера изменился. Если сервер переустановлен, нажмите «Забыть станцию» и установите заново.	The server key has changed. If the server was reinstalled, tap “Forget the station” and install it again.
+Сервер недоступен. Проверьте адрес, порт SSH и сеть. Подробности: {0}	The server is unreachable. Check the address, the SSH port and the network. Details: {0}
+Не удалось выполнить действие на станции. Подробности: {0}	Could not perform the action on the station. Details: {0}
+Этот сервер настроен старой версией MoonTerminal: обновите его настройку из MoonTerminal.	This server was set up by an old version of MoonTerminal: update its setup from MoonTerminal.
+Загружаю график со станции…	Loading the chart from the station…
+Эта станция не настроена с этого телефона.	This station was not set up from this phone.
+Установка станции не была завершена.	The station installation was not finished.
+Ключ сервера изменился: ожидался {0}, сервер показал {1}.	The server key has changed: expected {0}, the server showed {1}.
+Станция {0} недоступна: {1}	Station {0} is unreachable: {1}
+Станция {0} не ответила за 20 с.	Station {0} did not answer within 20 s.
+Вход на станцию: {0}	Signing in to the station: {0}
+Станция не пустила администратора {0} с ключом этого телефона.	The station did not let administrator {0} in with this phone’s key.
+Проверка шлюза: {0}	Gateway check: {0}
+На станции не установлен шлюз MoonMobile.	The MoonMobile gateway is not installed on the station.
+Шлюз MoonMobile на станции не запущен.	The MoonMobile gateway on the station is not running.
+Канал к шлюзу: {0}	Channel to the gateway: {0}
+Запуск шлюза: {0}	Starting the gateway: {0}
+Шлюз на станции другой версии: обновите его.	The gateway on the station is a different version: update it.
+На станции нет ядер. Отправьте их на станцию с телефона (подключение напрямую) или из MoonTerminal.	The station has no cores. Send them to the station from the phone (direct connection) or from MoonTerminal.
+Шлюз на станции не запустил ядра: {0}	The gateway on the station did not start the cores: {0}
+Нет связи со станцией.	No connection to the station.
+Связь со станцией прервалась: {0}	The connection to the station broke: {0}
+Связь со станцией прервалась.	The connection to the station broke.
+Станция не отвечает.	The station is not answering.
+без ключа на станции: {0}	no key on the station: {0}
+На станции нет ядер.	The station has no cores.
+Это делается в приложении, не на станции.	This is done in the app, not on the station.

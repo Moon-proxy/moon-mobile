@@ -47,6 +47,7 @@ import kotlin.math.sin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import app.moonmobile.text.fmt
+import app.moonmobile.text.tr
 
 /** What the new version brings and the way to install it: download, check, hand to Android. */
 @Composable
@@ -67,14 +68,14 @@ actual fun UpdateDialog(onClose: () -> Unit) {
     val next = update
     AlertDialog(
         onDismissRequest = { if (!busy) onClose() },
-        title = { Text(if (next != null) "Доступна v${next.version}" else "Обновление") },
+        title = { Text(if (next != null) tr("Доступна v{0}", next.version) else tr("Обновление")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (next == null) {
-                    Text("Установлена последняя версия.")
+                    Text(tr("Установлена последняя версия."))
                 } else {
-                    val size = if (next.size > 0) " · ${fmt("%.1f", next.size / 1_048_576.0)} МБ" else ""
-                    Text("Сейчас: v${app.moonmobile.core.Session.appVersion(context)}$size", color = Palette.textDim)
+                    val size = if (next.size > 0) tr(" · {0} МБ", fmt("%.1f", next.size / 1_048_576.0)) else ""
+                    Text(tr("Сейчас: v{0}{1}", app.moonmobile.core.Session.appVersion(context), size), color = Palette.textDim)
                     if (next.notes.isNotBlank()) {
                         Column(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -86,15 +87,13 @@ actual fun UpdateDialog(onClose: () -> Unit) {
                         }
                     }
                     Text(
-                        "Android спросит подтверждение установки. Данные и настройки приложения " +
-                            "сохранятся; подключение к ядрам переоткроется после установки.",
+                        tr("Android спросит подтверждение установки. Данные и настройки приложения сохранятся; подключение к ядрам переоткроется после установки."),
                         style = MaterialTheme.typography.labelMedium,
                         color = Palette.textDim,
                     )
                     if (!allowed) {
                         Text(
-                            "Сначала разрешите MoonMobile устанавливать приложения: кнопка «Разрешить» " +
-                                "откроет нужный экран Android, включите переключатель и вернитесь.",
+                            tr("Сначала разрешите MoonMobile устанавливать приложения: кнопка «Разрешить» откроет нужный экран Android, включите переключатель и вернитесь."),
                             style = MaterialTheme.typography.labelMedium,
                             color = Palette.amber,
                         )
@@ -104,7 +103,7 @@ actual fun UpdateDialog(onClose: () -> Unit) {
                     is Updater.Stage.Downloading -> {
                         val part = if (s.total > 0) (s.done.toFloat() / s.total).coerceIn(0f, 1f) else 0f
                         LinearProgressIndicator(progress = { part }, modifier = Modifier.fillMaxWidth())
-                        Text("Скачано ${s.done / 1_048_576} из ${s.total / 1_048_576} МБ", style = MaterialTheme.typography.labelMedium)
+                        Text(tr("Скачано {0} из {1} МБ", s.done / 1_048_576, s.total / 1_048_576), style = MaterialTheme.typography.labelMedium)
                     }
                     is Updater.Stage.Failed -> Text(s.text, color = Palette.red, style = MaterialTheme.typography.labelMedium)
                     else -> {}
@@ -114,7 +113,7 @@ actual fun UpdateDialog(onClose: () -> Unit) {
         confirmButton = {
             if (next != null) {
                 if (!allowed) {
-                    TextButton(onClick = { Updater.askInstallRight(context) }) { Text("Разрешить") }
+                    TextButton(onClick = { Updater.askInstallRight(context) }) { Text(tr("Разрешить")) }
                 } else {
                     TextButton(
                         enabled = !busy,
@@ -125,10 +124,10 @@ actual fun UpdateDialog(onClose: () -> Unit) {
                                 busy = false
                             }
                         },
-                    ) { Text(if (busy) "Скачиваю…" else "Обновить") }
+                    ) { Text(if (busy) tr("Скачиваю…") else tr("Обновить")) }
                 }
             }
         },
-        dismissButton = { TextButton(enabled = !busy, onClick = onClose) { Text("Позже") } },
+        dismissButton = { TextButton(enabled = !busy, onClick = onClose) { Text(tr("Позже")) } },
     )
 }

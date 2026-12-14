@@ -30,6 +30,7 @@ class MainActivity : FragmentActivity() {
         // The screen stays on while the app is on it, as a video player's does; Android lets it
         // dim again the moment the app leaves the screen.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        app.moonmobile.text.I18n.start(this)
         Session.refreshFiles(this)
         AppLock.load(this)
         app.moonmobile.core.Updater.start(this)

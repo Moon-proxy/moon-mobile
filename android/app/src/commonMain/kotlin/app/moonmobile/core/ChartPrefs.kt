@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 import app.moonmobile.platform.prefsOf
 import kotlin.concurrent.Volatile
 import kotlin.math.roundToLong
+import app.moonmobile.text.tr
 
 /**
  * What the chart screen remembers across launches: the six order sizes and the six take-profit
@@ -64,7 +65,7 @@ data class ChartLayers(
 )
 
 /** The grid's brightness steps, dimmest first. */
-val GRID_LEVELS = listOf("Тусклая", "Обычная", "Яркая", "Контрастная")
+val GRID_LEVELS get() = listOf(tr("Тусклая"), tr("Обычная"), tr("Яркая"), tr("Контрастная"))
 
 const val BACKGROUND_THEME = "theme"
 const val BACKGROUND_DARK_GRAY = "dark_gray"

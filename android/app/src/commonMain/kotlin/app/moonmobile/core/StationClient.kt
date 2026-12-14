@@ -2,6 +2,8 @@ package app.moonmobile.core
 
 import app.moonmobile.json.JSONObject
 import app.moonmobile.platform.PlatformContext as Context
+import app.moonmobile.text.trIn
+import app.moonmobile.text.tr
 
 /**
  * The station on a Linux server (Settings → Станция), set up and kept by the bridge with
@@ -56,7 +58,7 @@ object StationClient {
         if (!reply.ok) return reply.message
         val made = reply.json.optString("key", "")
         if (kept == null && made.isNotEmpty() && !SecureStore.put(context, KEY, made)) {
-            return "Не удалось сохранить ключ станции в защищённом хранилище телефона."
+            return tr("Не удалось сохранить ключ станции в защищённом хранилище телефона.")
         }
         return null
     }
@@ -81,7 +83,7 @@ object StationClient {
             kotlinx.coroutines.delay(500L)
             val state = job()
             if (!state.optBoolean("running", false)) {
-                return if (state.has("error")) state.optString("error") else null
+                return if (state.has("error")) trIn(state.optString("error")) else null
             }
         }
     }

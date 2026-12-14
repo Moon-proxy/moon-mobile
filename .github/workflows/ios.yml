@@ -28,8 +28,9 @@ permissions:
 jobs:
   ipa:
     # macOS minutes count ten times against the account's free allowance: only this branch
-    # and manual runs build here.
-    runs-on: macos-15
+    # and manual runs build here. macOS 26 for Xcode 26 and its iOS 26 SDK, which App Store
+    # Connect requires of uploads; the app still runs from iOS 16 (project.yml).
+    runs-on: macos-26
     timeout-minutes: 60
     env:
       # The oldest iOS the app runs on; the Rust library and the app agree on it.
@@ -90,7 +91,8 @@ jobs:
         run: |
           mkdir -p ios/build/bundled/root ios/build/bundled/sounds
           cp android/app/src/androidMain/res/drawable-nodpi/*.png ios/build/bundled/root/
-          cp android/app/src/androidMain/assets/changelog.txt ios/build/bundled/root/
+          cp android/app/src/androidMain/assets/changelog*.txt ios/build/bundled/root/
+          cp android/app/src/androidMain/assets/lang_*.tsv ios/build/bundled/root/
           cp android/app/src/androidMain/assets/sounds/* ios/build/bundled/sounds/
           ls -la ios/build/bundled/root ios/build/bundled/sounds
 

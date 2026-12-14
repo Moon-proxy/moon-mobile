@@ -15,6 +15,7 @@ import platform.UIKit.UIViewController
  */
 fun MainViewController(host: IosHost): UIViewController {
     Ios.host = host
+    app.moonmobile.text.I18n.start(IosContext)
     Session.refreshFiles(IosContext)
     AppLock.load(IosContext)
     Sounds.load(IosContext)

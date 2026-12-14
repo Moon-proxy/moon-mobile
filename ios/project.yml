@@ -69,8 +69,12 @@ targets:
         UIRequiresFullScreen: true
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
-        NSLocalNetworkUsageDescription: MoonMobile подключается к ядрам Moonbot, в том числе в локальной сети.
-        NSFaceIDUsageDescription: Вход в MoonMobile по Face ID вместо пароля приложения.
+        # In English here; each language's own in MoonMobile/<code>.lproj/InfoPlist.strings.
+        NSLocalNetworkUsageDescription: MoonMobile connects to Moonbot cores, including on your local network.
+        NSFaceIDUsageDescription: Sign in to MoonMobile with Face ID instead of the app password.
+        # The languages the app speaks: iOS lists them for the app and picks the prompts' texts.
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en, ru, es, uk]
         CADisableMinimumFrameDurationOnPhone: true
         ITSAppUsesNonExemptEncryption: false
     settings:

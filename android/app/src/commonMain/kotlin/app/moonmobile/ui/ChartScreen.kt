@@ -127,6 +127,7 @@ import kotlin.concurrent.Volatile
 import kotlin.math.roundToLong
 import kotlin.math.roundToInt
 import kotlin.math.pow
+import app.moonmobile.text.tr
 
 /** The narrowest and the widest window a pinch or the wheel can reach. */
 private const val MIN_SPAN_MS = 10_000L
@@ -570,7 +571,7 @@ internal fun ChartScreen(
     val joinOrSplit: (Boolean) -> Unit = { join ->
         val held = view.selected?.takeIf { it.role == "exit" }
         if (held == null) {
-            view.say("Удерживайте тейк на стакане и нажмите ${if (join) "Join" else "Split"}")
+            view.say(tr("Удерживайте тейк на стакане и нажмите {0}", if (join) "Join" else "Split"))
         } else {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             scope.launch {
@@ -582,7 +583,7 @@ internal fun ChartScreen(
                 val reply = Session.call(request)
                 if (!reply.ok) {
                     view.say(
-                        if (reply.code == "nothing_to_join") "Тейк один — объединять нечего" else Session.describeError(reply),
+                        if (reply.code == "nothing_to_join") tr("Тейк один — объединять нечего") else Session.describeError(reply),
                         error = true,
                     )
                 }
@@ -606,8 +607,8 @@ internal fun ChartScreen(
             if (!reply.ok) {
                 view.say(
                     when (reply.code) {
-                        "mixed_sides" -> "Ордера Long и Short вместе — Take их не двигает"
-                        "nothing_to_move" -> "Нет ордеров, которые можно переставить"
+                        "mixed_sides" -> tr("Ордера Long и Short вместе — Take их не двигает")
+                        "nothing_to_move" -> tr("Нет ордеров, которые можно переставить")
                         else -> Session.describeError(reply)
                     },
                     error = true,
@@ -716,7 +717,7 @@ internal fun ChartScreen(
                     SearchBox(query, { query = it }, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(6.dp))
                     BarButton(
-                        if (pickerCores == null) "Ядра: все ▾" else "Ядра: ${searched.size} ▾",
+                        if (pickerCores == null) tr("Ядра: все ▾") else tr("Ядра: {0} ▾", searched.size),
                         onClick = { choosingCores = true },
                     )
                 }
@@ -780,8 +781,7 @@ internal fun ChartScreen(
             ) {
                 when {
                     !available -> Text(
-                        "Графики выключены. Отключитесь, поставьте галочку «Графики» на экране " +
-                            "подключения и подключитесь заново.",
+                        tr("Графики выключены. Отключитесь, поставьте галочку «Графики» на экране подключения и подключитесь заново."),
                         color = Palette.textDim,
                         modifier = Modifier.padding(16.dp),
                     )
@@ -930,7 +930,7 @@ internal fun ChartScreen(
 
     if (choosingCores) {
         CoreSetDialog(
-            title = "Ядра для поиска рынков",
+            title = tr("Ядра для поиска рынков"),
             cores = cores,
             chosen = pickerCores,
             onDismiss = { choosingCores = false },
@@ -947,9 +947,9 @@ internal fun ChartScreen(
         val current = if (edit.sizes) settings.sizes[edit.index] else settings.takes[edit.index]
         ValueDialog(
             title = if (edit.sizes) {
-                "Объём ордера ${edit.index + 1}, USD"
+                tr("Объём ордера {0}, USD", edit.index + 1)
             } else {
-                "Тейк ${edit.index + 1}, % от цены входа"
+                tr("Тейк {0}, % от цены входа", edit.index + 1)
             },
             hint = null,
             initial = trimNumber(current),
@@ -1044,7 +1044,7 @@ private fun PositionsButton(open: Boolean, onClick: () -> Unit, modifier: Modifi
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            "П",
+            tr("П"),
             fontWeight = FontWeight.Bold,
             fontSize = 17.sp,
             lineHeight = 18.sp,
@@ -1233,7 +1233,7 @@ private val scaleTint get() = if (Palette.light) Color(0xFF6A4FB3) else Color(0x
 @Composable
 private fun ScaleButton(scalePct: Double, onChoose: (Double) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    val caption: (Double) -> String = { if (it <= 0.0) "Авто" else "${trimNumber(it)}%" }
+    val caption: (Double) -> String = { if (it <= 0.0) tr("Авто") else "${trimNumber(it)}%" }
     Box {
         ToolButton(tint = scaleTint, lit = false, onClick = { open = true }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1302,7 +1302,7 @@ private fun StopButton(settings: ChartSettings, onChange: (ChartSettings) -> Uni
                         onCheckedChange = { onChange(settings.copy(stopOn = it)) },
                         colors = CheckboxDefaults.colors(checkedColor = red),
                     )
-                    Text("Стоп-лосс", fontWeight = FontWeight.SemiBold, color = Palette.text)
+                    Text(tr("Стоп-лосс"), fontWeight = FontWeight.SemiBold, color = Palette.text)
                     Spacer(Modifier.weight(1f))
                     Text(
                         "−${trimNumber((pct * 10.0).roundToLong() / 10.0)}%",
@@ -1319,7 +1319,7 @@ private fun StopButton(settings: ChartSettings, onChange: (ChartSettings) -> Uni
                     colors = SliderDefaults.colors(thumbColor = red, activeTrackColor = red),
                 )
                 Text(
-                    "Только для ордеров, выставленных с графика. Выключено — стоп как в настройках ядра.",
+                    tr("Только для ордеров, выставленных с графика. Выключено — стоп как в настройках ядра."),
                     style = MaterialTheme.typography.labelSmall,
                     color = Palette.textDim,
                 )
@@ -1346,12 +1346,12 @@ private fun ModeButton(settings: ChartSettings, spot: Boolean, onChange: (ChartS
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             TouchIcon(16.dp, Palette.text)
                             Text(
-                                " Сенсор",
+                                tr(" Сенсор"),
                                 fontWeight = if (!settings.cursorMode) FontWeight.Bold else FontWeight.Normal,
                             )
                         }
                         Text(
-                            "Ордер: удерживайте Short или Long и нажмите на стакан.",
+                            tr("Ордер: удерживайте Short или Long и нажмите на стакан."),
                             style = MaterialTheme.typography.labelSmall,
                             color = Palette.textDim,
                         )
@@ -1368,17 +1368,17 @@ private fun ModeButton(settings: ChartSettings, spot: Boolean, onChange: (ChartS
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             MouseIcon(16.dp, Palette.text)
                             Text(
-                                " Курсор",
+                                tr(" Курсор"),
                                 fontWeight = if (settings.cursorMode) FontWeight.Bold else FontWeight.Normal,
                             )
                         }
                         Text(
-                            "Подключите мышку или используйте тачпад в качестве мышки.",
+                            tr("Подключите мышку или используйте тачпад в качестве мышки."),
                             style = MaterialTheme.typography.labelSmall,
                             color = Palette.textDim,
                         )
                         Text(
-                            "Мышь: левая кнопка на стакане — Long, правая — Short. Палец: двойное касание — Long у курсора, касание двумя пальцами — Short.",
+                            tr("Мышь: левая кнопка на стакане — Long, правая — Short. Палец: двойное касание — Long у курсора, касание двумя пальцами — Short."),
                             style = MaterialTheme.typography.labelSmall,
                             color = Palette.textDim,
                         )
@@ -1395,9 +1395,9 @@ private fun ModeButton(settings: ChartSettings, spot: Boolean, onChange: (ChartS
                     text = {
                         Text(
                             if (settings.spotSingleTap) {
-                                "Ордер одним нажатием на стакан ✓ (спот и мышка)"
+                                tr("Ордер одним нажатием на стакан ✓ (спот и мышка)")
                             } else {
-                                "Ордер двойным нажатием на стакан ✓ (спот и мышка)"
+                                tr("Ордер двойным нажатием на стакан ✓ (спот и мышка)")
                             },
                         )
                     },
@@ -1444,10 +1444,10 @@ private fun ValueDialog(
         },
         confirmButton = {
             TextButton(onClick = { if (value != null && valid) onSave(value) }, enabled = valid) {
-                Text("Сохранить")
+                Text(tr("Сохранить"))
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Отмена")) } },
     )
 }
 
@@ -1851,7 +1851,7 @@ private fun ChartCanvas(
                         val at = view.cursor
                         val atPrice = at?.let { view.priceAt(it.y) }
                         if (at != null && atPrice != null && view.inBook(at.x)) {
-                            if (view.futures) onBookTap(true, atPrice) else onHint("На споте нет Short")
+                            if (view.futures) onBookTap(true, atPrice) else onHint(tr("На споте нет Short"))
                         }
                         return@awaitEachGesture
                     }
@@ -1875,7 +1875,7 @@ private fun ChartCanvas(
                                 when {
                                     !secondary -> onBookTap(false, price)
                                     view.futures -> onBookTap(true, price)
-                                    else -> onHint("На споте нет Short")
+                                    else -> onHint(tr("На споте нет Short"))
                                 }
                             } else if (!onBook && double && !secondary) {
                                 view.followPresent()
@@ -1912,7 +1912,7 @@ private fun ChartCanvas(
                             holdLong.used = true
                             onBookTap(false, price)
                         }
-                        else -> onHint("Удерживайте Short или Long и нажмите на стакан")
+                        else -> onHint(tr("Удерживайте Short или Long и нажмите на стакан"))
                     }
                     } finally {
                         view.selected = null
@@ -2056,7 +2056,7 @@ private fun ChartButtons(
                         label = "Take",
                         color = Color(0xFFB8BCC4),
                         hold = holdTake,
-                        hint = "Держите Take и нажмите на стакан — переставит выход или ордера",
+                        hint = tr("Держите Take и нажмите на стакан — переставит выход или ордера"),
                         onPress = { takeStep = 0 },
                         modifier = Modifier.layoutId(2),
                     )
@@ -2165,7 +2165,7 @@ private fun SideButton(
     color: Color,
     hold: Hold,
     modifier: Modifier = Modifier,
-    hint: String = "Держите $label и нажмите на стакан",
+    hint: String = tr("Держите {0} и нажмите на стакан", label),
     onPress: () -> Unit = {},
 ) {
     var held by remember { mutableStateOf(false) }
@@ -2338,7 +2338,7 @@ private fun DetectPanel(
         Box(modifier = Modifier.fillMaxSize()) {
             if (alive.isEmpty()) {
                 Text(
-                    "Детектов пока нет — карточка появится, когда сработает ядро",
+                    tr("Детектов пока нет — карточка появится, когда сработает ядро"),
                     color = chartLabel,
                     style = MaterialTheme.typography.bodySmall,
                     textAlign = TextAlign.Center,
@@ -2463,15 +2463,15 @@ private fun DetectCard(card: Card, secondsLeft: Long, compact: Boolean, onClick:
                                 modifier = Modifier.fillMaxSize(),
                             )
                         } else {
-                            Text("график…", fontSize = 8.sp, lineHeight = 10.sp, color = Palette.textDim)
+                            Text(tr("график…"), fontSize = 8.sp, lineHeight = 10.sp, color = Palette.textDim)
                         }
                     }
                     Column(
                         modifier = Modifier.padding(start = 4.dp),
                         horizontalAlignment = Alignment.End,
                     ) {
-                        DeltaText("1ч", card.delta1h)
-                        DeltaText("24ч", card.delta24h)
+                        DeltaText(tr("1ч"), card.delta1h)
+                        DeltaText(tr("24ч"), card.delta24h)
                     }
                 }
                 val why = listOf(card.strategy, card.msg).filter { it.isNotBlank() }.distinct()
@@ -2494,10 +2494,10 @@ private fun DetectCard(card: Card, secondsLeft: Long, compact: Boolean, onClick:
             title = { Text("${card.coin} · ${card.badge}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (card.strategy.isNotBlank()) Text("Стратегия: ${card.strategy}")
-                    Text(card.msg.ifBlank { "Ядро не прислало текст детекта." })
+                    if (card.strategy.isNotBlank()) Text(tr("Стратегия: {0}", card.strategy))
+                    Text(card.msg.ifBlank { tr("Ядро не прислало текст детекта.") })
                     Text(
-                        "Ядро: ${card.coreName}",
+                        tr("Ядро: {0}", card.coreName),
                         style = MaterialTheme.typography.bodySmall,
                         color = Palette.textDim,
                     )
@@ -2507,9 +2507,9 @@ private fun DetectCard(card: Card, secondsLeft: Long, compact: Boolean, onClick:
                 TextButton(onClick = {
                     showMsg = false
                     onClick()
-                }) { Text("Открыть график") }
+                }) { Text(tr("Открыть график")) }
             },
-            dismissButton = { TextButton(onClick = { showMsg = false }) { Text("Закрыть") } },
+            dismissButton = { TextButton(onClick = { showMsg = false }) { Text(tr("Закрыть")) } },
         )
     }
 }
@@ -2620,7 +2620,7 @@ private fun parsePickRows(reply: app.moonmobile.core.Reply): List<PickRow>? {
 private const val LIQUID_HOUR_USDT = 5_000.0
 
 /** The ranking's intervals: the key the bridge takes and the button's caption. */
-private val rankIntervals = listOf("1m" to "1м", "5m" to "5м", "15m" to "15м", "1h" to "1ч", "1d" to "1д")
+private val rankIntervals get() = listOf("1m" to tr("1м"), "5m" to tr("5м"), "15m" to tr("15м"), "1h" to tr("1ч"), "1d" to tr("1д"))
 
 /** The search box of the top bar while the picker is open: compact, to leave the room below. */
 @Composable
@@ -2644,7 +2644,7 @@ private fun SearchBox(query: String, onChange: (String) -> Unit, modifier: Modif
         decorationBox = { field ->
             Box {
                 if (query.isEmpty()) {
-                    Text("Поиск рынка: BTC, ETHUSDT…", style = MaterialTheme.typography.bodyMedium, color = Palette.textDim)
+                    Text(tr("Поиск рынка: BTC, ETHUSDT…"), style = MaterialTheme.typography.bodyMedium, color = Palette.textDim)
                 }
                 field()
             }
@@ -2956,7 +2956,7 @@ private fun PositionsPanel(
                     .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("Отчёт", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Palette.accent)
+                Text(tr("Отчёт"), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Palette.accent)
             }
             // Stop: the open chart core's ticked strategies stop; Start runs them again.
             val trading = chartCore?.run?.trading
@@ -3021,7 +3021,7 @@ private fun PositionsPanel(
         }
         if (positions.isEmpty() && placed.isEmpty()) {
             Text(
-                "Открытых позиций нет",
+                tr("Открытых позиций нет"),
                 color = Palette.textDim,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(10.dp),
@@ -3076,7 +3076,7 @@ private fun PositionsPanel(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            listOf(core?.name.orEmpty(), order.strategy.ifEmpty { "ручной" })
+                            listOf(core?.name.orEmpty(), order.strategy.ifEmpty { tr("ручной") })
                                 .filter { it.isNotEmpty() }.joinToString(" · "),
                             fontSize = 10.sp,
                             lineHeight = 12.sp,
@@ -3109,7 +3109,7 @@ private fun PositionsPanel(
             // cancels it: the first tap arms it, the second within a few seconds cancels.
             item(key = "orders-head") {
                 Text(
-                    if (appOnly) "Ордера с телефона: ${placed.size}" else "Ордера: ${placed.size}",
+                    if (appOnly) tr("Ордера с телефона: {0}", placed.size) else tr("Ордера: {0}", placed.size),
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
                     color = Palette.chartStrong,
@@ -3119,7 +3119,7 @@ private fun PositionsPanel(
             if (placed.isEmpty()) {
                 item(key = "orders-none") {
                     Text(
-                        "Выставленных ордеров нет",
+                        tr("Выставленных ордеров нет"),
                         color = Palette.textDim,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
@@ -3158,7 +3158,7 @@ private fun PositionsPanel(
                             buildString {
                                 append(order.coin.ifEmpty { order.market })
                                 append(if (order.short) " Short" else " Long")
-                                if (order.pending) append(" · ждёт")
+                                if (order.pending) append(tr(" · ждёт"))
                             },
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
@@ -3168,7 +3168,7 @@ private fun PositionsPanel(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            listOf(core?.name.orEmpty(), order.strategy.ifEmpty { "ручной" })
+                            listOf(core?.name.orEmpty(), order.strategy.ifEmpty { tr("ручной") })
                                 .filter { it.isNotEmpty() }.joinToString(" · "),
                             fontSize = 10.sp,
                             lineHeight = 12.sp,
@@ -3179,7 +3179,7 @@ private fun PositionsPanel(
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(
-                            "по ${formatPrice(order.buyPrice)}",
+                            tr("по {0}", formatPrice(order.buyPrice)),
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp,
@@ -3214,7 +3214,7 @@ private fun PositionsPanel(
                         Text(
                             when {
                                 isSent -> "…"
-                                isArmed -> "Отменить"
+                                isArmed -> tr("Отменить")
                                 else -> "✕"
                             },
                             fontSize = if (isArmed) 11.sp else 15.sp,
@@ -3433,7 +3433,7 @@ private fun MarketPicker(
                         futures = it
                         AppPrefs.setFlag(context, "pick_futures", it)
                     }
-                    Toggle("Ликвидность", liquid) {
+                    Toggle(tr("Ликвидность"), liquid) {
                         liquid = !liquid
                         AppPrefs.setFlag(context, "pick_liquidity", liquid)
                     }
@@ -3443,7 +3443,7 @@ private fun MarketPicker(
                     }
                 }
                 Text(
-                    if (query.isBlank()) "Недавние" else "Найдено",
+                    if (query.isBlank()) tr("Недавние") else tr("Найдено"),
                     style = MaterialTheme.typography.labelMedium,
                     color = Palette.textDim,
                     maxLines = 1,
@@ -3454,10 +3454,10 @@ private fun MarketPicker(
             // The interval chosen on the right measures these too.
             val rows = leftBase?.map { figures["${it.core}:${it.market}"] ?: it }
             when {
-                searched.isEmpty() -> PickNote("Выберите ядра кнопкой «Ядра».")
-                rows == null -> PickNote("Ищу…")
+                searched.isEmpty() -> PickNote(tr("Выберите ядра кнопкой «Ядра»."))
+                rows == null -> PickNote(tr("Ищу…"))
                 rows.filter(passes).isEmpty() -> PickNote(
-                    if (query.isBlank()) "Наберите монету — например, BTC." else "Ничего не найдено.",
+                    if (query.isBlank()) tr("Наберите монету — например, BTC.") else tr("Ничего не найдено."),
                 )
                 else -> PickGrid(rows.filter(passes), byId, showCore, ranking = null, onPick = pick)
             }
@@ -3468,7 +3468,7 @@ private fun MarketPicker(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.padding(bottom = 3.dp).horizontalScroll(rememberScrollState()),
             ) {
-                Toggle("Волатильность", !byVolume) {
+                Toggle(tr("Волатильность"), !byVolume) {
                     if (byVolume) {
                         byVolume = false
                         refreshing = true
@@ -3477,7 +3477,7 @@ private fun MarketPicker(
                         AppPrefs.setText(context, "rank_by", "volatility")
                     }
                 }
-                Toggle("Объём", byVolume) {
+                Toggle(tr("Объём"), byVolume) {
                     if (!byVolume) {
                         byVolume = true
                         refreshing = true
@@ -3506,8 +3506,8 @@ private fun MarketPicker(
             val rows = ranked
             when {
                 searched.isEmpty() -> {}
-                rows == null -> PickNote("Считаю…")
-                rows.filter(passes).isEmpty() -> PickNote("Ядра ещё не прислали список рынков.")
+                rows == null -> PickNote(tr("Считаю…"))
+                rows.filter(passes).isEmpty() -> PickNote(tr("Ядра ещё не прислали список рынков."))
                 else -> PickGrid(rows.filter(passes), byId, showCore, ranking = !byVolume, onPick = pick)
             }
         }
@@ -3560,7 +3560,7 @@ private fun ExchangeFilter(
     var open by remember { mutableStateOf(false) }
     val active = chosen.isNotEmpty()
     Box {
-        Toggle(if (active) "Биржи ${chosen.size}" else "Биржи", active) { open = true }
+        Toggle(if (active) tr("Биржи {0}", chosen.size) else tr("Биржи"), active) { open = true }
         ExchangeMenu(open, { open = false }, exchanges, chosen, onChange)
     }
 }
@@ -3580,14 +3580,14 @@ internal fun ExchangeMenu(
     val active = chosen.isNotEmpty()
     MoonMenu(expanded = expanded, onDismissRequest = onDismiss) {
         DropdownMenuItem(
-            text = { Text("Все биржи", fontWeight = if (!active) FontWeight.Bold else FontWeight.Normal) },
+            text = { Text(tr("Все биржи"), fontWeight = if (!active) FontWeight.Bold else FontWeight.Normal) },
             onClick = {
                 onChange(emptySet())
                 onDismiss()
             },
         )
         if (exchanges.isEmpty()) {
-            DropdownMenuItem(text = { Text("Ядра не выбраны", color = Palette.textDim) }, onClick = onDismiss)
+            DropdownMenuItem(text = { Text(tr("Ядра не выбраны"), color = Palette.textDim) }, onClick = onDismiss)
         }
         for ((brand, title) in exchanges) {
             val on = brand in chosen

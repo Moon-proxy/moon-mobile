@@ -10,6 +10,7 @@ import platform.Foundation.NSCachesDirectory
 import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSFileSize
+import platform.Foundation.NSLocale
 import platform.Foundation.NSNumber
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
 import platform.Foundation.NSString
@@ -18,7 +19,9 @@ import platform.Foundation.NSURLIsExcludedFromBackupKey
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.NSUserDefaults
 import platform.Foundation.NSUserDomainMask
+import platform.Foundation.preferredLanguages
 import platform.Foundation.stringWithContentsOfFile
+import app.moonmobile.text.tr
 
 actual abstract class PlatformContext
 
@@ -125,15 +128,15 @@ actual object Platform {
 
     actual fun importFile(context: PlatformContext, source: PickedFile, target: String): String? {
         val files = NSFileManager.defaultManager
-        if (!files.fileExistsAtPath(source.path)) return "Не удалось открыть выбранный файл"
+        if (!files.fileExistsAtPath(source.path)) return tr("Не удалось открыть выбранный файл")
         val size = (files.attributesOfItemAtPath(source.path, null)?.get(NSFileSize) as? NSNumber)?.longLongValue ?: 0L
-        if (size == 0L) return "Выбранный файл пуст"
+        if (size == 0L) return tr("Выбранный файл пуст")
         mkdirs(target.substringBeforeLast('/'))
         val temp = "$target.import"
         files.removeItemAtPath(temp, null)
-        if (!files.copyItemAtPath(source.path, temp, null)) return "Не удалось сохранить файл"
+        if (!files.copyItemAtPath(source.path, temp, null)) return tr("Не удалось сохранить файл")
         files.removeItemAtPath(target, null)
-        return if (files.moveItemAtPath(temp, target, null)) null else "Не удалось сохранить файл"
+        return if (files.moveItemAtPath(temp, target, null)) null else tr("Не удалось сохранить файл")
     }
 
     actual fun setEnv(name: String, value: String) {
@@ -144,6 +147,10 @@ actual object Platform {
     actual fun startBackground(context: PlatformContext) {}
 
     actual fun stopBackground(context: PlatformContext) {}
+
+    /** The first of the languages the owner put in iOS's settings. */
+    actual fun systemLanguage(): String =
+        (NSLocale.preferredLanguages.firstOrNull() as? String).orEmpty()
 
     actual fun appVersion(context: PlatformContext): String =
         NSBundle.mainBundle.infoDictionary?.get("MMVersionName") as? String

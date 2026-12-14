@@ -48,10 +48,12 @@ struct CrashView: View {
     let report: String
     let done: () -> Void
 
+    private let lang = Words.appLang
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("MoonMobile закрылся с ошибкой").font(.headline)
-            Text("Нажми «Скопировать» и пришли текст, или сделай снимок экрана.")
+            Text(Words.t("MoonMobile закрылся с ошибкой", lang)).font(.headline)
+            Text(Words.t("Нажми «Скопировать» и пришли текст, или сделай снимок экрана.", lang))
                 .font(.subheadline)
                 .foregroundColor(.secondary)
             ScrollView {
@@ -61,9 +63,9 @@ struct CrashView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack {
-                Button("Скопировать") { UIPasteboard.general.string = report }
+                Button(Words.t("Скопировать", lang)) { UIPasteboard.general.string = report }
                 Spacer()
-                Button("Продолжить") { done() }
+                Button(Words.t("Продолжить", lang)) { done() }
             }
         }
         .padding()

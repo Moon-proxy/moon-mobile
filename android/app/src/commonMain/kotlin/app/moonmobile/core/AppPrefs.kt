@@ -6,14 +6,18 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import app.moonmobile.json.JSONObject
 import app.moonmobile.platform.prefsOf
+import app.moonmobile.text.tr
 
 /** Light, dark, or as the phone is set. */
-enum class ThemeMode(val key: String, val title: String) {
+enum class ThemeMode(val key: String, private val titleRu: String) {
     SYSTEM("system", "Как в системе"),
     DARK("dark", "Тёмная"),
     LIGHT("light", "Светлая"),
     /** Dark in a dark room, light in bright light: the phone's light sensor decides. */
     SENSOR("sensor", "По датчику освещённости"),
+    ;
+
+    val title: String get() = tr(titleRu)
 }
 
 /** Which push notifications the app sends. */

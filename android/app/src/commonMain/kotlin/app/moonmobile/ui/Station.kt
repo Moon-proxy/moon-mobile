@@ -50,6 +50,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import app.moonmobile.text.trIn
+import app.moonmobile.text.tr
 
 /*
  * Settings → Станция: a station on the user's Linux server, set up from the phone the way
@@ -80,11 +82,12 @@ private suspend fun follow(job: StationJob, done: String? = null, start: suspend
     while (true) {
         delay(500L)
         val state = StationClient.job()
-        job.lines = state.optJSONArray("lines")?.strings().orEmpty()
+        // The station's steps are the bridge's words, Russian: in the app's language.
+        job.lines = state.optJSONArray("lines")?.strings().orEmpty().map { trIn(it) }
         if (!state.optBoolean("running", false)) {
             job.running = false
             if (state.has("error")) {
-                job.error = state.optString("error")
+                job.error = trIn(state.optString("error"))
                 return null
             }
             job.done = done
@@ -108,14 +111,14 @@ internal fun StationPanel(snapshot: Snapshot?) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
         val address = saved
         when {
-            snapshot == null -> Hint("Сначала подключитесь к ядрам: станция получает их ключи из этого телефона.")
+            snapshot == null -> Hint(tr("Сначала подключитесь к ядрам: станция получает их ключи из этого телефона."))
             address == null -> {
                 TerminalImport(job) { adopted ->
                     StationClient.save(context, adopted)
                     saved = adopted
                 }
                 HorizontalDivider()
-                SubTitle("Новая станция")
+                SubTitle(tr("Новая станция"))
                 InstallWizard(snapshot, job) { installed ->
                     StationClient.save(context, installed)
                     saved = installed
@@ -147,16 +150,15 @@ internal fun StationConnect(state: AppState, onConnect: () -> Unit) {
         val address = saved
         if (address == null) {
             Hint(
-                "Станция ещё не настроена на этом телефоне. Перенесите её из MoonTerminal ниже — или " +
-                    "установите новую: подключитесь к ядрам напрямую и откройте Настройки → Станция.",
+                tr("Станция ещё не настроена на этом телефоне. Перенесите её из MoonTerminal ниже — или установите новую: подключитесь к ядрам напрямую и откройте Настройки → Станция."),
             )
             TerminalImport(job) { adopted ->
                 StationClient.save(context, adopted)
                 saved = adopted
             }
         } else {
-            Hint("Станция ${address.text}")
-            Action("Подключиться через станцию", Act.Main, enabled = !job.running) {
+            Hint(tr("Станция {0}", address.text))
+            Action(tr("Подключиться через станцию"), Act.Main, enabled = !job.running) {
                 onConnect()
                 Session.autoConnect = true
                 Session.connectStation(context)
@@ -164,7 +166,7 @@ internal fun StationConnect(state: AppState, onConnect: () -> Unit) {
             val code = state.stationCode
             if (code == "no_gateway" || code == "gateway_down" || code == "gateway_old") {
                 Action(
-                    if (code == "no_gateway") "Установить шлюз на станцию" else "Обновить шлюз на станции",
+                    if (code == "no_gateway") tr("Установить шлюз на станцию") else tr("Обновить шлюз на станции"),
                     enabled = !job.running,
                 ) {
                     scope.launch {
@@ -177,7 +179,7 @@ internal fun StationConnect(state: AppState, onConnect: () -> Unit) {
                 }
                 GatewayHint()
             }
-            Action("Забыть эту станцию", Act.Quiet, enabled = !job.running) {
+            Action(tr("Забыть эту станцию"), Act.Quiet, enabled = !job.running) {
                 StationClient.save(context, null)
                 saved = null
             }
@@ -190,8 +192,7 @@ internal fun StationConnect(state: AppState, onConnect: () -> Unit) {
 @Composable
 private fun GatewayHint() {
     Hint(
-        "Шлюз — вторая служба рядом со станцией на вашем сервере: на ключах, которые уже хранит станция, " +
-            "он держит подключения к ядрам, а телефон заходит к нему по SSH станции. Новых портов и паролей нет.",
+        tr("Шлюз — вторая служба рядом со станцией на вашем сервере: на ключах, которые уже хранит станция, он держит подключения к ядрам, а телефон заходит к нему по SSH станции. Новых портов и паролей нет."),
     )
 }
 
@@ -200,10 +201,10 @@ private suspend fun installGateway(context: app.moonmobile.platform.PlatformCont
     val path = Platform.cacheRoot(context) + "/moonmobile-gateway"
     val copied = withContext(Dispatchers.Default) { extractAsset(context, "gateway/moonmobile-gateway-x86_64", path) }
     if (!copied) {
-        job.error = "В этой сборке приложения нет шлюза для станции."
+        job.error = tr("В этой сборке приложения нет шлюза для станции.")
         return false
     }
-    return follow(job, "Шлюз установлен на станцию.") {
+    return follow(job, tr("Шлюз установлен на станцию.")) {
         StationClient.start("station_gateway", address) { put("binary", path) }
     } != null
 }
@@ -237,7 +238,7 @@ private fun TerminalImport(job: StationJob, onAdopted: (Address) -> Unit) {
                 val hosts = reply.json.optJSONArray("hosts")
                 val first = hosts?.optJSONObject(0)
                 if (!reply.ok || first == null) {
-                    job.error = if (reply.ok) "В этом файле нет станции: MoonTerminal не настраивал её." else reply.message
+                    job.error = if (reply.ok) tr("В этом файле нет станции: MoonTerminal не настраивал её.") else reply.message
                     return@launch
                 }
                 val port = first.optInt("port", 22)
@@ -249,13 +250,11 @@ private fun TerminalImport(job: StationJob, onAdopted: (Address) -> Unit) {
             }
         }
     }
-    SubTitle("Перенести из MoonTerminal")
+    SubTitle(tr("Перенести из MoonTerminal"))
     Hint(
-        "Если станцию уже установил MoonTerminal, настраивать её заново не нужно. Выберите файл hosts.toml " +
-            "из папки MoonTerminal на компьютере (подпапка remote) — в нём только адрес станции и отпечаток " +
-            "её ключа, паролей и ключей там нет. Или впишите адрес станции.",
+        tr("Если станцию уже установил MoonTerminal, настраивать её заново не нужно. Выберите файл hosts.toml из папки MoonTerminal на компьютере (подпапка remote) — в нём только адрес станции и отпечаток её ключа, паролей и ключей там нет. Или впишите адрес станции."),
     )
-    Action("Выбрать файл hosts.toml", enabled = !job.running) { pickHosts.launch(arrayOf("*/*")) }
+    Action(tr("Выбрать файл hosts.toml"), enabled = !job.running) { pickHosts.launch(arrayOf("*/*")) }
     OutlinedTextField(
         value = addressText,
         onValueChange = {
@@ -263,14 +262,14 @@ private fun TerminalImport(job: StationJob, onAdopted: (Address) -> Unit) {
             fromFile = false
             fingerprint = ""
         },
-        label = { Text("IP станции (или IP:порт)") },
+        label = { Text(tr("IP станции (или IP:порт)")) },
         singleLine = true,
         enabled = !job.running,
         modifier = Modifier.fillMaxWidth(),
     )
     val address = StationClient.parseAddress(addressText) ?: return
     if (fingerprint.isEmpty()) {
-        Action("Проверить сервер", Act.Main, enabled = !job.running) {
+        Action(tr("Проверить сервер"), Act.Main, enabled = !job.running) {
             scope.launch {
                 follow(job) { StationClient.start("station_probe", address) }
                     ?.optString("fingerprint")?.takeIf { it.isNotEmpty() }?.let { fingerprint = it }
@@ -278,32 +277,31 @@ private fun TerminalImport(job: StationJob, onAdopted: (Address) -> Unit) {
         }
         return
     }
-    Text("Отпечаток ключа сервера:", style = MaterialTheme.typography.bodyMedium)
+    Text(tr("Отпечаток ключа сервера:"), style = MaterialTheme.typography.bodyMedium)
     Text(fingerprint, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
     if (!fromFile) {
-        Hint("Сверьте его с отпечатком станции в MoonTerminal или в консоли провайдера.")
+        Hint(tr("Сверьте его с отпечатком станции в MoonTerminal или в консоли провайдера."))
     }
     LaunchedEffect(Unit) { public = StationClient.publicKey(context) }
     val key = public
     if (key == null) {
-        Hint("Готовлю ключ телефона…")
+        Hint(tr("Готовлю ключ телефона…"))
         return
     }
     // The administrator's name goes into a command for the server: a login name or no command.
     if (!LOGIN_NAME.matches(admin)) {
-        Hint("Имя администратора «$admin» не похоже на имя пользователя Linux — проверьте его.")
+        Hint(tr("Имя администратора «{0}» не похоже на имя пользователя Linux — проверьте его.", admin))
         return
     }
     val command = "echo '$key' | sudo tee -a /home/$admin/.ssh/authorized_keys"
     Hint(
-        "Добавьте ключ этого телефона на сервер: выполните одну команду в консоли провайдера (вход root) " +
-            "или в SSH-терминале под администратором $admin. Пароли при этом не меняются.",
+        tr("Добавьте ключ этого телефона на сервер: выполните одну команду в консоли провайдера (вход root) или в SSH-терминале под администратором {0}. Пароли при этом не меняются.", admin),
     )
     Text(command, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-    Action("Скопировать команду") { clipboard.setText(androidx.compose.ui.text.AnnotatedString(command)) }
-    Action("Проверить и перенести", Act.Main, enabled = !job.running) {
+    Action(tr("Скопировать команду")) { clipboard.setText(androidx.compose.ui.text.AnnotatedString(command)) }
+    Action(tr("Проверить и перенести"), Act.Main, enabled = !job.running) {
         scope.launch {
-            val done = follow(job, "Станция перенесена в приложение.") {
+            val done = follow(job, tr("Станция перенесена в приложение.")) {
                 StationClient.start("station_adopt", address) {
                     put("fingerprint", fingerprint)
                     put("admin", admin)
@@ -339,7 +337,7 @@ private fun InstallWizard(snapshot: Snapshot, job: StationJob, onInstalled: (Add
             val problem = Platform.importFile(context, file, temp)
             if (problem == null) {
                 keyText = runCatching { Platform.readText(temp) }.getOrDefault("")
-                keyName = "ключ выбран"
+                keyName = tr("ключ выбран")
                 runCatching { writeFileText(temp, "") }
             } else {
                 job.error = problem
@@ -362,10 +360,7 @@ private fun InstallWizard(snapshot: Snapshot, job: StationJob, onInstalled: (Add
     }
 
     Hint(
-        "Станция работает на вашем Linux-сервере круглосуточно: Telegram-бот, отчёты и лента сделок — " +
-            "даже когда телефон выключен. Ставится так же, как из MoonTerminal: служба из последнего " +
-            "релиза MoonTerminal (с проверкой SHA-256). Нужен Debian или Ubuntu с systemd 250+; лучше " +
-            "отдельный сервер только под станцию.",
+        tr("Станция работает на вашем Linux-сервере круглосуточно: Telegram-бот, отчёты и лента сделок — даже когда телефон выключен. Ставится так же, как из MoonTerminal: служба из последнего релиза MoonTerminal (с проверкой SHA-256). Нужен Debian или Ubuntu с systemd 250+; лучше отдельный сервер только под станцию."),
     )
     OutlinedTextField(
         value = addressText,
@@ -373,7 +368,7 @@ private fun InstallWizard(snapshot: Snapshot, job: StationJob, onInstalled: (Add
             addressText = it
             reset()
         },
-        label = { Text("IP сервера (или IP:порт)") },
+        label = { Text(tr("IP сервера (или IP:порт)")) },
         singleLine = true,
         enabled = !job.running,
         modifier = Modifier.fillMaxWidth(),
@@ -384,22 +379,22 @@ private fun InstallWizard(snapshot: Snapshot, job: StationJob, onInstalled: (Add
             user = it
             reset()
         },
-        label = { Text("Логин") },
+        label = { Text(tr("Логин")) },
         singleLine = true,
         enabled = !job.running,
         modifier = Modifier.fillMaxWidth(),
     )
-    Tick("Вход по SSH-ключу", byKey, enabled = !job.running) {
+    Tick(tr("Вход по SSH-ключу"), byKey, enabled = !job.running) {
         byKey = it
         reset()
     }
     if (byKey) {
-        Action("Выбрать файл ключа", enabled = !job.running) { pickKey.launch(arrayOf("*/*")) }
-        Hint(if (keyName.isEmpty()) "Файл ключа не выбран." else "Файл ключа: $keyName")
-        Secret("Пароль ключа (если ключ зашифрован)", passphrase, !job.running) { passphrase = it }
+        Action(tr("Выбрать файл ключа"), enabled = !job.running) { pickKey.launch(arrayOf("*/*")) }
+        Hint(if (keyName.isEmpty()) tr("Файл ключа не выбран.") else tr("Файл ключа: {0}", keyName))
+        Secret(tr("Пароль ключа (если ключ зашифрован)"), passphrase, !job.running) { passphrase = it }
     }
     Secret(
-        if (byKey) "Пароль sudo (если вход не под root)" else "Пароль",
+        if (byKey) tr("Пароль sudo (если вход не под root)") else tr("Пароль"),
         password,
         !job.running,
     ) {
@@ -407,9 +402,7 @@ private fun InstallWizard(snapshot: Snapshot, job: StationJob, onInstalled: (Add
         reset()
     }
     Hint(
-        "Доступ от провайдера нужен один раз и нигде не сохраняется. После установки вход по паролю и " +
-            "вход root по SSH закрываются; на сервер заходит администратор moon по ключу этого телефона, " +
-            "а если вы вошли своим ключом — и по нему (так же зайдут MobaXterm и MoonTerminal).",
+        tr("Доступ от провайдера нужен один раз и нигде не сохраняется. После установки вход по паролю и вход root по SSH закрываются; на сервер заходит администратор moon по ключу этого телефона, а если вы вошли своим ключом — и по нему (так же зайдут MobaXterm и MoonTerminal)."),
     )
 
     val address = StationClient.parseAddress(addressText)
@@ -417,7 +410,7 @@ private fun InstallWizard(snapshot: Snapshot, job: StationJob, onInstalled: (Add
         (if (byKey) keyText.isNotBlank() else password.isNotEmpty())
     val seen = probed
     if (seen == null) {
-        Action("Проверить сервер", Act.Main, enabled = ready && !job.running) {
+        Action(tr("Проверить сервер"), Act.Main, enabled = ready && !job.running) {
             val target = address ?: return@Action
             scope.launch {
                 val result = follow(job) { StationClient.start("station_probe", target) }
@@ -427,11 +420,11 @@ private fun InstallWizard(snapshot: Snapshot, job: StationJob, onInstalled: (Add
         return
     }
 
-    Text("Отпечаток ключа сервера:", style = MaterialTheme.typography.bodyMedium)
+    Text(tr("Отпечаток ключа сервера:"), style = MaterialTheme.typography.bodyMedium)
     Text(seen.second, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
     if (!confirmed) {
-        Hint("Если можете, сверьте его с консолью провайдера. Подтвердите — и приложение войдёт на сервер и проверит его, ничего не меняя.")
-        Action("Отпечаток верный", Act.Main, enabled = !job.running) {
+        Hint(tr("Если можете, сверьте его с консолью провайдера. Подтвердите — и приложение войдёт на сервер и проверит его, ничего не меняя."))
+        Action(tr("Отпечаток верный"), Act.Main, enabled = !job.running) {
             confirmed = true
             scope.launch {
                 check = follow(job) {
@@ -442,37 +435,36 @@ private fun InstallWizard(snapshot: Snapshot, job: StationJob, onInstalled: (Add
                 }
             }
         }
-        Action("Отмена", Act.Quiet, enabled = !job.running, onClick = reset)
+        Action(tr("Отмена"), Act.Quiet, enabled = !job.running, onClick = reset)
         return
     }
 
     val found = check ?: return
     HorizontalDivider()
-    Text("Что изменится на сервере", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+    Text(tr("Что изменится на сервере"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
     val ports = found.optJSONArray("ports")?.strings().orEmpty()
     when {
-        found.optBoolean("ufw_active", false) -> Hint("• Межсетевой экран уже включён: в него добавятся только правила для SSH.")
+        found.optBoolean("ufw_active", false) -> Hint(tr("• Межсетевой экран уже включён: в него добавятся только правила для SSH."))
         found.optBoolean("ports_unknown", false) -> Problem(
-            "• Не удалось перечислить используемые порты: межсетевой экран закроет все входящие порты, кроме SSH.",
+            tr("• Не удалось перечислить используемые порты: межсетевой экран закроет все входящие порты, кроме SSH."),
         )
         ports.isNotEmpty() -> Problem(
-            "• Межсетевой экран закроет порты, которые сейчас используются: ${ports.joinToString(", ")}. " +
-                "Сервисы на них перестанут быть доступны снаружи.",
+            tr("• Межсетевой экран закроет порты, которые сейчас используются: {0}. Сервисы на них перестанут быть доступны снаружи.", ports.joinToString(", ")),
         )
-        else -> Hint("• Включится межсетевой экран; других открытых портов, кроме SSH, на сервере нет.")
+        else -> Hint(tr("• Включится межсетевой экран; других открытых портов, кроме SSH, на сервере нет."))
     }
-    Hint("• Вход только по ключу; пароль и root по SSH закрываются.")
-    Hint("• Появится администратор moon и служба станции.")
-    Text("Ядра для станции", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+    Hint(tr("• Вход только по ключу; пароль и root по SSH закрываются."))
+    Hint(tr("• Появится администратор moon и служба станции."))
+    Text(tr("Ядра для станции"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
     for (core in snapshot.cores) {
         Tick(core.name, core.id in picked, enabled = !job.running) { on ->
             picked = if (on) picked + core.id else picked - core.id
         }
     }
-    Tick("Понимаю: сервер будет закрыт так, как написано выше", understood, enabled = !job.running) { understood = it }
-    Action("Установить станцию", Act.Main, enabled = understood && picked.isNotEmpty() && !job.running) {
+    Tick(tr("Понимаю: сервер будет закрыт так, как написано выше"), understood, enabled = !job.running) { understood = it }
+    Action(tr("Установить станцию"), Act.Main, enabled = understood && picked.isNotEmpty() && !job.running) {
         scope.launch {
-            val result = follow(job, done = "Станция установлена.") {
+            val result = follow(job, done = tr("Станция установлена.")) {
                 StationClient.start("station_install", seen.first) {
                     put("login", login())
                     put("fingerprint", seen.second)
@@ -522,56 +514,56 @@ private fun StationView(address: Address, snapshot: Snapshot, viaStation: Boolea
 
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
-            "Станция ${address.text}",
+            tr("Станция {0}", address.text),
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f),
         )
-        TextButton(onClick = refresh, enabled = !job.running) { Text("Обновить") }
+        TextButton(onClick = refresh, enabled = !job.running) { Text(tr("Обновить")) }
     }
     val read = status
     if (read != null) {
         val state = when {
-            !read.optBoolean("running", false) -> "остановлена"
-            !read.optBoolean("answers", false) -> "запускается или не отвечает"
-            else -> "на связи"
+            !read.optBoolean("running", false) -> tr("остановлена")
+            !read.optBoolean("answers", false) -> tr("запускается или не отвечает")
+            else -> tr("на связи")
         }
-        Hint("Состояние: $state")
-        read.optString("version").takeIf { it.isNotEmpty() && it != "null" }?.let { Hint("Версия службы: $it") }
+        Hint(tr("Состояние: {0}", state))
+        read.optString("version").takeIf { it.isNotEmpty() && it != "null" }?.let { Hint(tr("Версия службы: {0}", it)) }
         if (read.has("cores_total") && !read.isNull("cores_total")) {
-            Hint("Ядра на связи: ${read.optInt("cores_ready", 0)} из ${read.optInt("cores_total", 0)}")
+            Hint(tr("Ядра на связи: {0} из {1}", read.optInt("cores_ready", 0), read.optInt("cores_total", 0)))
         }
         read.optJSONArray("cores")?.let { cores ->
             val names = (0 until cores.length()).mapNotNull { cores.optJSONObject(it)?.optString("name") }
-            if (names.isNotEmpty()) Hint("На станции: ${names.joinToString(", ")}")
+            if (names.isNotEmpty()) Hint(tr("На станции: {0}", names.joinToString(", ")))
         }
     }
 
     // «Через станцию»: the gateway beside the station.
-    SubTitle("Подключение через станцию")
+    SubTitle(tr("Подключение через станцию"))
     GatewayHint()
     if (viaStation) {
-        Hint("Сейчас приложение подключено через станцию: ключей ядер на телефоне нет.")
+        Hint(tr("Сейчас приложение подключено через станцию: ключей ядер на телефоне нет."))
     } else {
-        Hint("Сейчас приложение подключено напрямую к ядрам, не через станцию.")
+        Hint(tr("Сейчас приложение подключено напрямую к ядрам, не через станцию."))
     }
-    Action("Установить / обновить шлюз", enabled = !job.running) {
+    Action(tr("Установить / обновить шлюз"), enabled = !job.running) {
         scope.launch { installGateway(context, job, address) }
     }
     if (!viaStation) {
-        Action("Подключаться через станцию", enabled = !job.running) {
+        Action(tr("Подключаться через станцию"), enabled = !job.running) {
             Session.setStationPreferred(context, true)
             Session.reconnect(context)
         }
     }
-    Action("Удалить шлюз со станции", Act.Quiet, enabled = !job.running) { confirm = "gateway_off" }
+    Action(tr("Удалить шлюз со станции"), Act.Quiet, enabled = !job.running) { confirm = "gateway_off" }
 
     // Cores.
-    SubTitle("Ядра")
+    SubTitle(tr("Ядра"))
     if (viaStation) {
-        Hint("Отправить ядра на станцию можно при подключении напрямую: только тогда ключи есть на телефоне.")
+        Hint(tr("Отправить ядра на станцию можно при подключении напрямую: только тогда ключи есть на телефоне."))
     } else if (!sending) {
-        Action("Отправить ядра на станцию", enabled = !job.running) { sending = true }
+        Action(tr("Отправить ядра на станцию"), enabled = !job.running) { sending = true }
     } else {
         var picked by remember(snapshot.cores) { mutableStateOf(snapshot.cores.filter { it.enabled }.map { it.id }.toSet()) }
         for (core in snapshot.cores) {
@@ -579,60 +571,60 @@ private fun StationView(address: Address, snapshot: Snapshot, viaStation: Boolea
                 picked = if (on) picked + core.id else picked - core.id
             }
         }
-        Action("Отправить выбранные ядра", Act.Main, enabled = picked.isNotEmpty() && !job.running) {
+        Action(tr("Отправить выбранные ядра"), Act.Main, enabled = picked.isNotEmpty() && !job.running) {
             sending = false
-            step("station_cores", "Ядра отправлены на станцию.") {
+            step("station_cores", tr("Ядра отправлены на станцию.")) {
                 put("cores", JSONArray().also { list -> snapshot.cores.filter { it.id in picked }.forEach { list.put(it.id) } })
             }
         }
-        Action("Отмена", Act.Quiet) { sending = false }
+        Action(tr("Отмена"), Act.Quiet) { sending = false }
     }
 
     // The Telegram bot.
-    SubTitle("Telegram-бот")
+    SubTitle(tr("Telegram-бот"))
     if (read != null) {
         val bot = read.optJSONObject("bot")
         Hint(
             when {
-                bot == null && read.optBoolean("has_token", false) -> "Токен есть, бот ещё не запущен."
-                bot == null -> "Бота на станции нет."
-                bot.optBoolean("paired", false) -> "Бот работает, привязано чатов: ${bot.optInt("chats", 0)}."
-                bot.optBoolean("polling", false) -> "Бот ждёт привязки чата."
-                else -> "Бот: ${bot.optString("status")}."
+                bot == null && read.optBoolean("has_token", false) -> tr("Токен есть, бот ещё не запущен.")
+                bot == null -> tr("Бота на станции нет.")
+                bot.optBoolean("paired", false) -> tr("Бот работает, привязано чатов: {0}.", bot.optInt("chats", 0))
+                bot.optBoolean("polling", false) -> tr("Бот ждёт привязки чата.")
+                else -> tr("Бот: {0}.", bot.optString("status"))
             },
         )
         read.optString("pairing_code").takeIf { it.isNotEmpty() && it != "null" }?.let { code ->
-            Text("Отправьте боту: /pair $code", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
+            Text(tr("Отправьте боту: /pair {0}", code), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
         }
     }
-    Secret("Токен бота (от @BotFather)", token, !job.running) { token = it }
-    Action("Передать токен", Act.Main, enabled = token.isNotBlank() && !job.running) {
+    Secret(tr("Токен бота (от @BotFather)"), token, !job.running) { token = it }
+    Action(tr("Передать токен"), Act.Main, enabled = token.isNotBlank() && !job.running) {
         val given = token.trim()
         token = ""
-        step("station_bot", "Токен передан на станцию.") { put("token", given) }
+        step("station_bot", tr("Токен передан на станцию.")) { put("token", given) }
     }
-    Action("Снять бота со станции", Act.Quiet, enabled = !job.running && read?.optBoolean("has_token", false) == true) {
+    Action(tr("Снять бота со станции"), Act.Quiet, enabled = !job.running && read?.optBoolean("has_token", false) == true) {
         confirm = "bot_off"
     }
 
     // The trade tape and updates.
-    SubTitle("Лента сделок")
-    Hint("Сколько секунд ленты станция хранит вокруг сделки и с какой длительности позиции (в минутах) запись идёт как для долгой.")
+    SubTitle(tr("Лента сделок"))
+    Hint(tr("Сколько секунд ленты станция хранит вокруг сделки и с какой длительности позиции (в минутах) запись идёт как для долгой."))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Number("Секунд вокруг сделки", margin, !job.running, Modifier.weight(1f)) { margin = it }
-        Number("Долгая позиция, мин", longMin, !job.running, Modifier.weight(1f)) { longMin = it }
+        Number(tr("Секунд вокруг сделки"), margin, !job.running, Modifier.weight(1f)) { margin = it }
+        Number(tr("Долгая позиция, мин"), longMin, !job.running, Modifier.weight(1f)) { longMin = it }
     }
     val marginS = margin.toIntOrNull()
     val longM = longMin.toIntOrNull()
-    Action("Сохранить окно ленты", enabled = marginS != null && longM != null && !job.running) {
-        step("station_tape", "Окно ленты отправлено.") {
+    Action(tr("Сохранить окно ленты"), enabled = marginS != null && longM != null && !job.running) {
+        step("station_tape", tr("Окно ленты отправлено.")) {
             put("margin_s", marginS ?: 0)
             put("long_position_min", longM ?: 0)
         }
     }
     if (read != null && read.has("auto_update") && !read.isNull("auto_update")) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Автообновление службы", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Text(tr("Автообновление службы"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             Switch(
                 checked = read.optBoolean("auto_update", false),
                 onCheckedChange = { on -> step("station_auto_update", null) { put("on", on) } },
@@ -642,15 +634,15 @@ private fun StationView(address: Address, snapshot: Snapshot, viaStation: Boolea
     }
 
     // Upkeep.
-    SubTitle("Обслуживание")
-    Action("Обновить службу", enabled = !job.running) { step("station_update", "Запрос обновления выполнен.") {} }
-    Action("Забыть станцию", Act.Quiet, enabled = !job.running) { confirm = "forget" }
-    Action("Удалить станцию с сервера", Act.Danger, enabled = !job.running) { confirm = "remove" }
+    SubTitle(tr("Обслуживание"))
+    Action(tr("Обновить службу"), enabled = !job.running) { step("station_update", tr("Запрос обновления выполнен.")) {} }
+    Action(tr("Забыть станцию"), Act.Quiet, enabled = !job.running) { confirm = "forget" }
+    Action(tr("Удалить станцию с сервера"), Act.Danger, enabled = !job.running) { confirm = "remove" }
 
     when (confirm) {
         "forget" -> Confirm(
-            "Забыть станцию?",
-            "Приложение перестанет к ней подключаться. Сама станция продолжит работать на сервере.",
+            tr("Забыть станцию?"),
+            tr("Приложение перестанет к ней подключаться. Сама станция продолжит работать на сервере."),
             onDismiss = { confirm = null },
         ) {
             confirm = null
@@ -663,15 +655,15 @@ private fun StationView(address: Address, snapshot: Snapshot, viaStation: Boolea
             }
         }
         "remove" -> Confirm(
-            "Удалить станцию с сервера?",
-            "Бот и лента сделок на сервере остановятся, их данные будут удалены, шлюз MoonMobile — тоже. Это нельзя отменить.",
+            tr("Удалить станцию с сервера?"),
+            tr("Бот и лента сделок на сервере остановятся, их данные будут удалены, шлюз MoonMobile — тоже. Это нельзя отменить."),
             onDismiss = { confirm = null },
         ) {
             confirm = null
             scope.launch {
                 // The gateway first: it lives on the station's keys.
                 follow(job) { StationClient.start("station_gateway", address) { put("remove", true) } }
-                if (follow(job, "Станция удалена с сервера.") { StationClient.start("station_remove", address) } != null) {
+                if (follow(job, tr("Станция удалена с сервера.")) { StationClient.start("station_remove", address) } != null) {
                     Session.setStationPreferred(context, false)
                     onGone()
                     if (viaStation) Session.disconnect(context)
@@ -679,13 +671,13 @@ private fun StationView(address: Address, snapshot: Snapshot, viaStation: Boolea
             }
         }
         "gateway_off" -> Confirm(
-            "Удалить шлюз со станции?",
-            "Подключаться через станцию станет нельзя, пока шлюз не установлен снова. Сама станция и её бот продолжат работать.",
+            tr("Удалить шлюз со станции?"),
+            tr("Подключаться через станцию станет нельзя, пока шлюз не установлен снова. Сама станция и её бот продолжат работать."),
             onDismiss = { confirm = null },
         ) {
             confirm = null
             scope.launch {
-                if (follow(job, "Шлюз удалён со станции.") {
+                if (follow(job, tr("Шлюз удалён со станции.")) {
                         StationClient.start("station_gateway", address) { put("remove", true) }
                     } != null
                 ) {
@@ -695,12 +687,12 @@ private fun StationView(address: Address, snapshot: Snapshot, viaStation: Boolea
             }
         }
         "bot_off" -> Confirm(
-            "Снять бота со станции?",
-            "Бот на сервере выключится, токен и привязки чатов будут удалены со станции.",
+            tr("Снять бота со станции?"),
+            tr("Бот на сервере выключится, токен и привязки чатов будут удалены со станции."),
             onDismiss = { confirm = null },
         ) {
             confirm = null
-            step("station_bot", "Бот снят со станции.") { put("off", true) }
+            step("station_bot", tr("Бот снят со станции.")) { put("off", true) }
         }
     }
 }
@@ -711,7 +703,7 @@ private fun JobLog(job: StationJob) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Palette.accent)
             Spacer(Modifier.width(8.dp))
-            Text("Выполняется…", style = MaterialTheme.typography.labelMedium, color = Palette.textDim)
+            Text(tr("Выполняется…"), style = MaterialTheme.typography.labelMedium, color = Palette.textDim)
         }
     }
     for (line in job.lines.takeLast(12)) {
@@ -815,8 +807,8 @@ private fun Confirm(title: String, text: String, onDismiss: () -> Unit, onYes: (
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { Text(text) },
-        confirmButton = { TextButton(onClick = onYes) { Text("Да") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Нет") } },
+        confirmButton = { TextButton(onClick = onYes) { Text(tr("Да")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Нет")) } },
     )
 }
 

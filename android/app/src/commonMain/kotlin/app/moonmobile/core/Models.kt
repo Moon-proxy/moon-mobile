@@ -2,6 +2,7 @@ package app.moonmobile.core
 
 import app.moonmobile.json.JSONArray
 import app.moonmobile.json.JSONObject
+import app.moonmobile.text.trIn
 
 data class RunState(
     val online: Boolean,
@@ -288,7 +289,8 @@ fun parseReply(text: String): Reply {
     return Reply(
         ok = json.optBoolean("ok", false),
         code = json.optString("error", ""),
-        message = json.optString("message", ""),
+        // The bridge's words are Russian, perhaps from a station: shown in the app's language.
+        message = trIn(json.optString("message", "")),
         json = json,
     )
 }
@@ -328,7 +330,7 @@ private fun parseSnapshot(json: JSONObject, linkMs: Int): Snapshot = Snapshot(
         )
     },
     adding = json.optJSONObject("adding")?.let { o ->
-        Adding(o.optLong("core"), o.optString("name"), o.optString("state"), o.optString("text"))
+        Adding(o.optLong("core"), o.optString("name"), o.optString("state"), trIn(o.optString("text")))
     },
     lastDeal = json.optJSONObject("last_deal")?.let { o ->
         fun num(key: String): Double? = if (o.isNull(key)) null else o.optDouble(key).takeIf { !it.isNaN() }
@@ -425,7 +427,7 @@ private fun parseCore(o: JSONObject, linkMs: Int): Core {
         color = o.optString("color"),
         enabled = o.optBoolean("enabled", true),
         status = o.optString("status"),
-        statusText = o.optString("status_text"),
+        statusText = trIn(o.optString("status_text")),
         exchange = o.optString("exchange"),
         brand = o.optString("brand"),
         host = o.optString("host"),
@@ -471,7 +473,7 @@ private fun parseCore(o: JSONObject, linkMs: Int): Core {
         },
         reboot = o.optString("reboot"),
         rebootOffered = o.optBoolean("reboot_offered", false),
-        rebootNote = if (o.isNull("reboot_note")) "" else o.optString("reboot_note"),
+        rebootNote = if (o.isNull("reboot_note")) "" else trIn(o.optString("reboot_note")),
     )
 }
 

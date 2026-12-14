@@ -5,6 +5,8 @@ import app.moonmobile.json.JSONObject
 import app.moonmobile.platform.Notice
 import app.moonmobile.platform.Platform
 import app.moonmobile.platform.PlatformContext
+import app.moonmobile.text.trIn
+import app.moonmobile.text.tr
 
 /**
  * Shows what the bridge decided to notify about — a core that lost its connection, a trade, a
@@ -49,7 +51,8 @@ object Notifier {
         for ((kind, fresh) in items.groupBy { it.optString("kind").ifEmpty { "server" } }) {
             val lines = recent.getOrPut(kind) { mutableListOf() }
             val before = lines.size
-            for (item in fresh) lines.add(0, line(kind, item.optString("title"), item.optString("text")))
+            // The engine's words are Russian, perhaps from a station: in the app's language.
+            for (item in fresh) lines.add(0, line(kind, trIn(item.optString("title")), trIn(item.optString("text"))))
             while (lines.size > MAX_LINES) lines.removeAt(lines.lastIndex)
             val newest = fresh.last()
             val count = before + fresh.size
@@ -57,8 +60,8 @@ object Notifier {
                 context,
                 Notice(
                     kind = kind,
-                    title = if (count == 1) newest.optString("title") else groupTitle(kind, count),
-                    text = if (count == 1) newest.optString("text") else lines.first(),
+                    title = if (count == 1) trIn(newest.optString("title")) else groupTitle(kind, count),
+                    text = if (count == 1) trIn(newest.optString("text")) else lines.first(),
                     lines = lines.toList(),
                     // A lost core after another: the list grows without a sound for each.
                     quiet = before > 0 && kind == "core_lost",
@@ -75,14 +78,14 @@ object Notifier {
 
     /** A notice as one line of its kind's list. */
     private fun line(kind: String, title: String, text: String): String = when (kind) {
-        "core_lost" -> title.removePrefix("Ядро ").removeSuffix(" потеряло связь") + " — " + text
+        "core_lost" -> title.removePrefix(tr("Ядро ")).removeSuffix(tr(" потеряло связь")) + " — " + text
         else -> if (text.isEmpty()) title else "$title · ${text.lineSequence().first()}"
     }
 
     private fun groupTitle(kind: String, count: Int): String = when (kind) {
-        "core_lost" -> "Потеряли связь ядер: $count"
-        "trade" -> "Сделки: $count"
-        else -> "Уведомления: $count"
+        "core_lost" -> tr("Потеряли связь ядер: {0}", count)
+        "trade" -> tr("Сделки: {0}", count)
+        else -> tr("Уведомления: {0}", count)
     }
 
     private fun configRequest(settings: NotifySettings, names: Map<String, String>): String =

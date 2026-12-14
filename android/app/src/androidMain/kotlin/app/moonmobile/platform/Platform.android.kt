@@ -20,6 +20,7 @@ import app.moonmobile.core.Sounds
 import java.io.File
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import app.moonmobile.text.tr
 
 actual typealias PlatformContext = Context
 
@@ -83,14 +84,14 @@ actual object Platform {
         file.parentFile?.mkdirs()
         val temp = File(file.parentFile, file.name + ".import")
         val input = context.applicationContext.contentResolver.openInputStream(source.uri)
-            ?: return "Не удалось открыть выбранный файл"
+            ?: return tr("Не удалось открыть выбранный файл")
         input.use { from -> temp.outputStream().use { from.copyTo(it) } }
         if (temp.length() == 0L) {
             temp.delete()
-            return "Выбранный файл пуст"
+            return tr("Выбранный файл пуст")
         }
         if (file.exists()) file.delete()
-        return if (temp.renameTo(file)) null else "Не удалось сохранить файл"
+        return if (temp.renameTo(file)) null else tr("Не удалось сохранить файл")
     }
 
     actual fun setEnv(name: String, value: String) {
@@ -104,6 +105,8 @@ actual object Platform {
     actual fun startBackground(context: PlatformContext) = SessionService.start(context)
 
     actual fun stopBackground(context: PlatformContext) = SessionService.stop(context)
+
+    actual fun systemLanguage(): String = java.util.Locale.getDefault().language
 
     actual fun appVersion(context: PlatformContext): String = try {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
@@ -126,7 +129,7 @@ actual object Platform {
         if (!notificationsAllowed(context)) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Уведомления ядер", NotificationManager.IMPORTANCE_HIGH),
+            NotificationChannel(CHANNEL, tr("Уведомления ядер"), NotificationManager.IMPORTANCE_HIGH),
         )
         val open = PendingIntent.getActivity(
             context,
@@ -139,7 +142,7 @@ actual object Platform {
         val style = if (notice.lines.size > 1) {
             Notification.InboxStyle().also { inbox ->
                 notice.lines.take(INBOX_LINES).forEach { inbox.addLine(it) }
-                if (notice.lines.size > INBOX_LINES) inbox.setSummaryText("и ещё ${notice.lines.size - INBOX_LINES}")
+                if (notice.lines.size > INBOX_LINES) inbox.setSummaryText(tr("и ещё {0}", notice.lines.size - INBOX_LINES))
             }
         } else {
             Notification.BigTextStyle().bigText(notice.text)

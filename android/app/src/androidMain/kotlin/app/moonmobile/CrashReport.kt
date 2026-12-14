@@ -7,6 +7,7 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import app.moonmobile.text.DateFormat
 import java.io.File
+import app.moonmobile.text.tr
 
 /**
  * Why the app's process ended last time, for the next launch to show, as iOS does (Crash.swift):
@@ -36,7 +37,7 @@ object CrashReport {
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             try {
                 val head = "MoonMobile ${version(app)}, " + DateFormat("dd.MM.yyyy HH:mm:ss").format(System.currentTimeMillis()) +
-                    ", поток «${thread.name}»"
+                    tr(", поток «{0}»", thread.name)
                 file(app).writeText(head + "\n\n" + error.stackTraceToString())
             } catch (_: Throwable) {
             }
@@ -50,7 +51,7 @@ object CrashReport {
      */
     fun lastReport(context: Context): String? {
         val parts = mutableListOf<String>()
-        file(context).takeIf { it.isFile }?.readText()?.takeIf { it.isNotBlank() }?.let { parts.add("Исключение:\n$it") }
+        file(context).takeIf { it.isFile }?.readText()?.takeIf { it.isNotBlank() }?.let { parts.add(tr("Исключение:\n{0}", it)) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             for (exit in newExits(context)) parts.add(describe(exit, withTrace = true))
         }
@@ -60,7 +61,7 @@ object CrashReport {
     /** Every end since the last report, ordinary ones too, one line each, for the log. */
     fun logLines(context: Context): List<String> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptyList()
-        return newExits(context, all = true).map { "Прошлый процесс: " + describe(it, withTrace = false) + " (код ${it.reason})" }
+        return newExits(context, all = true).map { tr("Прошлый процесс: ") + describe(it, withTrace = false) + tr(" (код {0})", it.reason) }
     }
 
     /** The report was seen: it is not shown again. */
@@ -117,13 +118,13 @@ object CrashReport {
     @RequiresApi(Build.VERSION_CODES.R)
     private fun describe(exit: ApplicationExitInfo, withTrace: Boolean): String {
         val text = StringBuilder()
-        text.append("Процесс завершён ").append(DateFormat("dd.MM.yyyy HH:mm:ss").format(exit.timestamp))
+        text.append(tr("Процесс завершён ")).append(DateFormat("dd.MM.yyyy HH:mm:ss").format(exit.timestamp))
         text.append(": ").append(reasonText(exit))
         exit.description?.takeIf { it.isNotBlank() }?.let { text.append(" — «").append(it).append("»") }
-        text.append(". Состояние: ").append(importanceText(exit.importance))
+        text.append(tr(". Состояние: ")).append(importanceText(exit.importance))
         val pss = exit.pss / 1024
         val rss = exit.rss / 1024
-        if (pss > 0 || rss > 0) text.append(", память PSS $pss МБ, RSS $rss МБ")
+        if (pss > 0 || rss > 0) text.append(tr(", память PSS {0} МБ, RSS {1} МБ", pss, rss))
         text.append('.')
         if (withTrace) trace(exit)?.let { text.append("\n\n").append(it) }
         return text.toString()
@@ -131,28 +132,28 @@ object CrashReport {
 
     @RequiresApi(Build.VERSION_CODES.R)
     private fun reasonText(exit: ApplicationExitInfo): String = when (exit.reason) {
-        ApplicationExitInfo.REASON_CRASH -> "ошибка в коде приложения"
-        ApplicationExitInfo.REASON_CRASH_NATIVE -> "ошибка в нативном коде (мост, графика)"
-        ApplicationExitInfo.REASON_ANR -> "приложение не отвечало (ANR)"
-        ApplicationExitInfo.REASON_LOW_MEMORY -> "система освобождала память"
-        ApplicationExitInfo.REASON_SIGNALED -> "остановлен сигналом ${exit.status}"
-        ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "система сочла, что в фоне слишком много работы"
-        ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "не запустился"
-        ApplicationExitInfo.REASON_DEPENDENCY_DIED -> "завершился связанный процесс"
-        ApplicationExitInfo.REASON_OTHER -> "закрыт системой"
-        ApplicationExitInfo.REASON_USER_REQUESTED -> "остановлен принудительно (настройки или очистка памяти телефона)"
-        ApplicationExitInfo.REASON_EXIT_SELF -> "закрыт самим приложением"
-        16 -> "обновление приложения"
-        14 -> "заморожен системой"
-        else -> "причина ${exit.reason}"
+        ApplicationExitInfo.REASON_CRASH -> tr("ошибка в коде приложения")
+        ApplicationExitInfo.REASON_CRASH_NATIVE -> tr("ошибка в нативном коде (мост, графика)")
+        ApplicationExitInfo.REASON_ANR -> tr("приложение не отвечало (ANR)")
+        ApplicationExitInfo.REASON_LOW_MEMORY -> tr("система освобождала память")
+        ApplicationExitInfo.REASON_SIGNALED -> tr("остановлен сигналом {0}", exit.status)
+        ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> tr("система сочла, что в фоне слишком много работы")
+        ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> tr("не запустился")
+        ApplicationExitInfo.REASON_DEPENDENCY_DIED -> tr("завершился связанный процесс")
+        ApplicationExitInfo.REASON_OTHER -> tr("закрыт системой")
+        ApplicationExitInfo.REASON_USER_REQUESTED -> tr("остановлен принудительно (настройки или очистка памяти телефона)")
+        ApplicationExitInfo.REASON_EXIT_SELF -> tr("закрыт самим приложением")
+        16 -> tr("обновление приложения")
+        14 -> tr("заморожен системой")
+        else -> tr("причина {0}", exit.reason)
     }
 
     private fun importanceText(importance: Int): String = when {
-        importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND -> "на экране"
-        importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE -> "свёрнут, со службой подключения"
-        importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_PERCEPTIBLE -> "свёрнут, заметен"
-        importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE -> "свёрнут, служба"
-        else -> "свёрнут, в кэше ($importance)"
+        importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND -> tr("на экране")
+        importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE -> tr("свёрнут, со службой подключения")
+        importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_PERCEPTIBLE -> tr("свёрнут, заметен")
+        importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE -> tr("свёрнут, служба")
+        else -> tr("свёрнут, в кэше ({0})", importance)
     }
 
     /**

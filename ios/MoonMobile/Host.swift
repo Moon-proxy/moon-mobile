@@ -190,7 +190,9 @@ final class Host: NSObject, IosHost {
         widgetLock.lock()
         let channel = widgetChannel
         widgetLock.unlock()
-        let used = channel.map { "передаётся через: \($0.rawValue)" } ?? "ещё не передавались"
+        let lang = Words.appLang
+        let used = channel.map { Words.t("передаётся через: {0}", lang, Words.t($0.rawValue, lang)) }
+            ?? Words.t("ещё не передавались", lang)
         return "\(used) · \(WidgetStore.describe())"
     }
 

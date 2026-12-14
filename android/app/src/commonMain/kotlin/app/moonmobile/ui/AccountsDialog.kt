@@ -35,6 +35,7 @@ import app.moonmobile.core.Session
 import app.moonmobile.json.JSONArray
 import app.moonmobile.json.JSONObject
 import kotlinx.coroutines.delay
+import app.moonmobile.text.tr
 
 /** One coin of a wallet: its whole amount, what stands in orders included, and its worth. */
 internal data class WalletAsset(
@@ -121,11 +122,11 @@ internal fun parseAccounts(json: JSONObject): Accounts {
 }
 
 private fun walletTitle(kind: String): String = when (kind) {
-    "spot" -> "Спот"
-    "futures" -> "Фьючерсы"
-    "quarterly" -> "Фьючерсы COIN-M"
-    "unified" -> "Единый счёт"
-    else -> "Счёт"
+    "spot" -> tr("Спот")
+    "futures" -> tr("Фьючерсы")
+    "quarterly" -> tr("Фьючерсы COIN-M")
+    "unified" -> tr("Единый счёт")
+    else -> tr("Счёт")
 }
 
 /** Where the names the user gives exchange accounts are kept, by the account's key. */
@@ -133,11 +134,11 @@ private fun nameKey(account: ExchangeAccount) = "account_name:${account.key}"
 
 /** The account as listed: its exchange, then the user's name for it, or its number. */
 private fun accountTitle(account: ExchangeAccount, name: String): String {
-    val exchange = account.exchange.ifBlank { exchangeTitle(account.brand) }.ifBlank { "Биржа" }
+    val exchange = account.exchange.ifBlank { exchangeTitle(account.brand) }.ifBlank { tr("Биржа") }
     val second = when {
         name.isNotBlank() -> name
-        !account.known -> "аккаунт не определён"
-        account.number > 0 -> "аккаунт ${account.number}"
+        !account.known -> tr("аккаунт не определён")
+        account.number > 0 -> tr("аккаунт {0}", account.number)
         else -> ""
     }
     return if (second.isEmpty()) exchange else "$exchange · $second"
@@ -174,7 +175,7 @@ internal fun AccountsDialog(hidden: Boolean, onDismiss: () -> Unit) {
                 accounts = parsed
                 failed = ""
             } else if (accounts == null) {
-                failed = reply.message.ifBlank { "Нет ответа" }
+                failed = reply.message.ifBlank { tr("Нет ответа") }
             }
             delay(3_000L)
         }
@@ -186,8 +187,8 @@ internal fun AccountsDialog(hidden: Boolean, onDismiss: () -> Unit) {
     }
     MoonDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Балансы бирж") },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } },
+        title = { Text(tr("Балансы бирж")) },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(tr("Закрыть")) } },
         text = {
             val data = accounts
             Column(
@@ -196,11 +197,11 @@ internal fun AccountsDialog(hidden: Boolean, onDismiss: () -> Unit) {
             ) {
                 when {
                     data == null && failed.isNotEmpty() -> Text(failed, color = Palette.red)
-                    data == null -> Text("Загружаю…", color = Palette.textDim)
-                    data.accounts.isEmpty() -> Text("Ядра ещё не прислали балансы.", color = Palette.textDim)
+                    data == null -> Text(tr("Загружаю…"), color = Palette.textDim)
+                    data.accounts.isEmpty() -> Text(tr("Ядра ещё не прислали балансы."), color = Palette.textDim)
                     else -> {
                         Row(verticalAlignment = Alignment.Bottom) {
-                            Text("Всего", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                            Text(tr("Всего"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                             Text(
                                 "${money(data.total)} USDT",
                                 style = MaterialTheme.typography.titleMedium,
@@ -220,13 +221,13 @@ internal fun AccountsDialog(hidden: Boolean, onDismiss: () -> Unit) {
                         }
                         if (data.excluded.isNotEmpty()) {
                             Text(
-                                "Не входят в сумму: ${data.excluded.joinToString(", ")}",
+                                tr("Не входят в сумму: {0}", data.excluded.joinToString(", ")),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = Palette.textDim,
                             )
                         }
                         Text(
-                            "Нажмите на аккаунт, чтобы раскрыть; удерживайте, чтобы назвать.",
+                            tr("Нажмите на аккаунт, чтобы раскрыть; удерживайте, чтобы назвать."),
                             style = MaterialTheme.typography.labelSmall,
                             color = Palette.textDim,
                         )
@@ -318,23 +319,23 @@ private fun WalletBlock(wallet: Wallet, hidden: Boolean, money: (Double?) -> Str
             Text("${money(wallet.total)} USDT", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
         }
         when (wallet.state) {
-            "stale" -> "данные до потери связи"
-            "awaiting" -> "ждём баланс"
-            "unpriced" -> "нет курса к USDT"
+            "stale" -> tr("данные до потери связи")
+            "awaiting" -> tr("ждём баланс")
+            "unpriced" -> tr("нет курса к USDT")
             else -> null
         }?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = Palette.amber) }
         if (wallet.assets.isEmpty() && wallet.smallCount == 0) {
             Text(
-                "Пусто",
+                tr("Пусто"),
                 style = MaterialTheme.typography.labelMedium,
                 color = Palette.textDim,
             )
         }
         for (asset in wallet.assets) AssetLine(asset, hidden, money)
         if (wallet.smallCount > 0) {
-            val worth = if (wallet.smallUsdt > 0.0) " на ${money(wallet.smallUsdt)} USDT" else ""
+            val worth = if (wallet.smallUsdt > 0.0) tr(" на {0} USDT", money(wallet.smallUsdt)) else ""
             Text(
-                "ещё мелких монет: ${wallet.smallCount}$worth",
+                tr("ещё мелких монет: {0}{1}", wallet.smallCount, worth),
                 style = MaterialTheme.typography.labelSmall,
                 color = Palette.textDim,
             )
@@ -356,7 +357,7 @@ private fun AssetLine(asset: WalletAsset, hidden: Boolean, money: (Double?) -> S
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            asset.value?.let { "${money(it)} $" } ?: "без цены",
+            asset.value?.let { "${money(it)} $" } ?: tr("без цены"),
             style = MaterialTheme.typography.bodyMedium,
         )
     }
@@ -367,7 +368,7 @@ private fun RenameAccountDialog(current: String, placeholder: String, onDismiss:
     var name by remember { mutableStateOf(current) }
     MoonDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Название аккаунта") },
+        title = { Text(tr("Название аккаунта")) },
         text = {
             OutlinedTextField(
                 value = name,
@@ -377,11 +378,11 @@ private fun RenameAccountDialog(current: String, placeholder: String, onDismiss:
                 modifier = Modifier.fillMaxWidth(),
             )
         },
-        confirmButton = { TextButton(onClick = { onSave(name.trim()) }) { Text("Сохранить") } },
+        confirmButton = { TextButton(onClick = { onSave(name.trim()) }) { Text(tr("Сохранить")) } },
         dismissButton = {
             Row {
-                if (current.isNotEmpty()) TextButton(onClick = { onSave("") }) { Text("Как было") }
-                TextButton(onClick = onDismiss) { Text("Отмена") }
+                if (current.isNotEmpty()) TextButton(onClick = { onSave("") }) { Text(tr("Как было")) }
+                TextButton(onClick = onDismiss) { Text(tr("Отмена")) }
             }
         },
     )

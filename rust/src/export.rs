@@ -10,6 +10,8 @@ use moon_core::session::CoreId;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::i18n::{tr_args, tr_for};
+
 /// The most trades one file takes.
 pub const MAX_ROWS: usize = 100_000;
 /// Trades read from the report per page.
@@ -153,21 +155,21 @@ fn bare_coin(coin: &str) -> String {
 /// A strategy the core gave no name, as the report spells it: `#0@2` is a hand-placed trade of
 /// core 2, `#5@2` that core's strategy 5. The core has a column of its own, so the label leaves it
 /// out: «Ручная», «Стратегия 5». Any other name stays as it is.
-fn strategy_label(name: &str) -> String {
+fn strategy_label(lang: &str, name: &str) -> String {
     let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
     match name.trim().strip_prefix('#').and_then(|rest| rest.split_once('@')) {
         Some((sid, core)) if digits(sid) && digits(core) => {
             if sid.trim_start_matches('0').is_empty() {
-                "Ручная".to_string()
+                tr_for(lang, "Ручная")
             } else {
-                format!("Стратегия {sid}")
+                tr_args(lang, "Стратегия {0}", &[&sid])
             }
         }
         _ => name.to_string(),
     }
 }
 
-fn cells(trade: &Trade, names: &HashMap<CoreId, String>, zone: Tz) -> Vec<Cell> {
+fn cells(lang: &str, trade: &Trade, names: &HashMap<CoreId, String>, zone: Tz) -> Vec<Cell> {
     vec![
         stamp(trade.close_ms, zone),
         stamp(trade.open_ms, zone),
@@ -180,13 +182,14 @@ fn cells(trade: &Trade, names: &HashMap<CoreId, String>, zone: Tz) -> Vec<Cell> 
             // The core files funding without a strategy: not «Ручная», but whose position it was.
             match &trade.position {
                 Some(position) => format!(
-                    "Фандинг · {}",
-                    position.split(", ").map(strategy_label).collect::<Vec<_>>().join(", ")
+                    "{} · {}",
+                    tr_for(lang, "Фандинг"),
+                    position.split(", ").map(|name| strategy_label(lang, name)).collect::<Vec<_>>().join(", ")
                 ),
-                None => "Фандинг".to_string(),
+                None => tr_for(lang, "Фандинг"),
             }
         } else {
-            strategy_label(&trade.strategy)
+            strategy_label(lang, &trade.strategy)
         }),
         number(trade.buy),
         number(trade.sell),
@@ -209,7 +212,7 @@ fn digits(value: f64) -> String {
 }
 
 /// CSV: comma separated, dot decimals, UTF-8 with a BOM so Excel reads the Cyrillic right.
-pub fn csv(trades: &[Trade], names: &HashMap<CoreId, String>, zone: Tz) -> Vec<u8> {
+pub fn csv(lang: &str, trades: &[Trade], names: &HashMap<CoreId, String>, zone: Tz) -> Vec<u8> {
     fn field(cell: &Cell) -> String {
         match cell {
             Cell::Empty => String::new(),
@@ -219,11 +222,11 @@ pub fn csv(trades: &[Trade], names: &HashMap<CoreId, String>, zone: Tz) -> Vec<u
         }
     }
     let mut out = String::from("\u{FEFF}");
-    let header: Vec<String> = HEADER.iter().map(|h| field(&text(*h))).collect();
+    let header: Vec<String> = HEADER.iter().map(|h| field(&text(tr_for(lang, h)))).collect();
     out.push_str(&header.join(","));
     out.push_str("\r\n");
     for trade in trades {
-        let line: Vec<String> = cells(trade, names, zone).iter().map(field).collect();
+        let line: Vec<String> = cells(lang, trade, names, zone).iter().map(field).collect();
         out.push_str(&line.join(","));
         out.push_str("\r\n");
     }
@@ -264,23 +267,23 @@ fn sheet_row(sheet: &mut String, index: usize, values: &[Cell], bold: bool) {
 
 const CONTENT_TYPES: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>"#;
 const ROOT_RELS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#;
-const WORKBOOK: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Отчёт" sheetId="1" r:id="rId1"/></sheets></workbook>"#;
+const WORKBOOK: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="{sheet}" sheetId="1" r:id="rId1"/></sheets></workbook>"#;
 const WORKBOOK_RELS: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>"#;
 const STYLES: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>"#;
 
 /// A one-sheet Excel workbook: the header in bold and frozen, the trades below it, and the sums
 /// of the period's profit and volume under them.
-pub fn xlsx(trades: &[Trade], names: &HashMap<CoreId, String>, zone: Tz) -> Result<Vec<u8>, String> {
+pub fn xlsx(lang: &str, trades: &[Trade], names: &HashMap<CoreId, String>, zone: Tz) -> Result<Vec<u8>, String> {
     let mut sheet = String::new();
     sheet.push_str(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#);
     sheet.push_str(r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">"#);
     sheet.push_str(r#"<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>"#);
     sheet.push_str(r#"<cols><col min="1" max="2" width="20" customWidth="1"/><col min="3" max="8" width="14" customWidth="1"/><col min="9" max="16" width="13" customWidth="1"/></cols>"#);
     sheet.push_str("<sheetData>");
-    let header: Vec<Cell> = HEADER.iter().map(|h| text(*h)).collect();
+    let header: Vec<Cell> = HEADER.iter().map(|h| text(tr_for(lang, h))).collect();
     sheet_row(&mut sheet, 1, &header, true);
     for (at, trade) in trades.iter().enumerate() {
-        sheet_row(&mut sheet, at + 2, &cells(trade, names, zone), false);
+        sheet_row(&mut sheet, at + 2, &cells(lang, trade, names, zone), false);
     }
     let profit: f64 = trades.iter().filter_map(|t| t.usdt).sum();
     let volume: f64 = trades.iter().filter_map(|t| t.volume).sum();
@@ -289,19 +292,22 @@ pub fn xlsx(trades: &[Trade], names: &HashMap<CoreId, String>, zone: Tz) -> Resu
     let deals = trades.iter().filter(|t| !t.funding).count();
     let funding = trades.len() - deals;
     totals[0] = text(if funding > 0 {
-        format!("Итого: {deals} сделок и {funding} фандинг")
+        tr_args(lang, "Итого: {0} сделок и {1} фандинг", &[&deals, &funding])
     } else {
-        format!("Итого: {deals} сделок")
+        tr_args(lang, "Итого: {0} сделок", &[&deals])
     });
     totals[11] = number(Some(profit));
     totals[14] = number(Some(volume));
     sheet_row(&mut sheet, trades.len() + 3, &totals, true);
     sheet.push_str("</sheetData></worksheet>");
 
+    // The sheet's name in the file's language, as Excel allows it: no more than 31 characters.
+    let sheet_name: String = xml(&tr_for(lang, "Отчёт")).chars().take(31).collect();
+    let workbook = WORKBOOK.replace("{sheet}", &sheet_name);
     let files: [(&str, &str); 6] = [
         ("[Content_Types].xml", CONTENT_TYPES),
         ("_rels/.rels", ROOT_RELS),
-        ("xl/workbook.xml", WORKBOOK),
+        ("xl/workbook.xml", &workbook),
         ("xl/_rels/workbook.xml.rels", WORKBOOK_RELS),
         ("xl/styles.xml", STYLES),
         ("xl/worksheets/sheet1.xml", &sheet),
@@ -353,7 +359,7 @@ mod tests {
 
     #[test]
     fn csv_quotes_and_numbers() {
-        let text = String::from_utf8(csv(&trades(&page()), &names(), Tz::UTC)).unwrap();
+        let text = String::from_utf8(csv("ru", &trades(&page()), &names(), Tz::UTC)).unwrap();
         let lines: Vec<&str> = text.split("\r\n").collect();
         assert!(lines[0].starts_with("\u{FEFF}Закрыта,Открыта,Ядро"));
         assert_eq!(
@@ -368,14 +374,14 @@ mod tests {
 
     #[test]
     fn dates_in_the_phones_zone() {
-        let text = String::from_utf8(csv(&trades(&page()), &names(), zone("Europe/Moscow"))).unwrap();
+        let text = String::from_utf8(csv("ru", &trades(&page()), &names(), zone("Europe/Moscow"))).unwrap();
         assert!(text.contains("15.11.2023 01:19:20"));
         assert_eq!(zone("not a zone").name().is_empty(), false);
     }
 
     #[test]
     fn workbook_has_the_sheet_and_totals() {
-        let bytes = xlsx(&trades(&page()), &names(), Tz::UTC).unwrap();
+        let bytes = xlsx("ru", &trades(&page()), &names(), Tz::UTC).unwrap();
         let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
         assert_eq!(archive.len(), 6);
         let mut sheet = String::new();
@@ -407,11 +413,11 @@ mod tests {
         });
         let rows = trades(&page);
         assert!(rows[0].funding && rows[1].funding && !rows[2].funding);
-        let text = String::from_utf8(csv(&rows, &HashMap::new(), Tz::UTC)).unwrap();
+        let text = String::from_utf8(csv("ru", &rows, &HashMap::new(), Tz::UTC)).unwrap();
         assert!(text.contains(",Фандинг · AI - 1,"), "{text}");
         assert!(text.contains(",Фандинг,"), "{text}");
         assert!(!text.contains("Ручная"), "{text}");
-        let bytes = xlsx(&rows, &HashMap::new(), Tz::UTC).unwrap();
+        let bytes = xlsx("ru", &rows, &HashMap::new(), Tz::UTC).unwrap();
         let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
         let mut sheet = String::new();
         std::io::Read::read_to_string(&mut archive.by_name("xl/worksheets/sheet1.xml").unwrap(), &mut sheet).unwrap();
@@ -420,10 +426,10 @@ mod tests {
 
     #[test]
     fn nameless_strategies_read_as_manual_or_numbered() {
-        assert_eq!(strategy_label("#0@2"), "Ручная");
-        assert_eq!(strategy_label("#5@3"), "Стратегия 5");
-        assert_eq!(strategy_label("Drop, 5%"), "Drop, 5%");
-        assert_eq!(strategy_label("#hot@list"), "#hot@list");
+        assert_eq!(strategy_label("ru", "#0@2"), "Ручная");
+        assert_eq!(strategy_label("ru", "#5@3"), "Стратегия 5");
+        assert_eq!(strategy_label("ru", "Drop, 5%"), "Drop, 5%");
+        assert_eq!(strategy_label("ru", "#hot@list"), "#hot@list");
     }
 }
 

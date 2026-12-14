@@ -83,6 +83,8 @@ import app.moonmobile.json.JSONObject
 import app.moonmobile.platform.PlatformContext as Context
 import app.moonmobile.platform.ioDispatcher
 import app.moonmobile.platform.Platform
+import app.moonmobile.text.tr
+import app.moonmobile.text.I18n
 
 /** The gear's screen: the theme and which push notifications come. */
 @Composable
@@ -126,14 +128,13 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
     val pickServers = rememberDocumentPicker { uri ->
         if (uri != null) {
             Session.importServers(context, uri)
-            connectionNote = "servers.enc заменён. Нажмите «Переподключиться»: если у нового файла другой " +
-                "пароль, приложение его спросит."
+            connectionNote = tr("servers.enc заменён. Нажмите «Переподключиться»: если у нового файла другой пароль, приложение его спросит.")
         }
     }
     val pickSettings = rememberDocumentPicker { uri ->
         if (uri != null) {
             Session.importSettings(context, uri)
-            connectionNote = "settings.toml загружен. Настройки ядер применятся после переподключения."
+            connectionNote = tr("settings.toml загружен. Настройки ядер применятся после переподключения.")
         }
     }
     // The user's own detect sounds, re-read after each change.
@@ -155,7 +156,7 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                     onSuccess = { path ->
                         withContext(ioDispatcher) {
                             val name = path.substringAfterLast('/')
-                            writeIntoFolder(context, tree, name, readFileBytes(path), "text/plain") ?: "Сохранено: $name"
+                            writeIntoFolder(context, tree, name, readFileBytes(path), "text/plain") ?: tr("Сохранено: {0}", name)
                         }
                     },
                     onFailure = { it.message },
@@ -171,8 +172,8 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
             scope.launch {
                 val result = withContext(ioDispatcher) { Sounds.importAs(context, uri, name) }
                 soundNote = result.fold(
-                    onSuccess = { "Звук «$name» добавлен" },
-                    onFailure = { "Не удалось добавить: ${it.message}" },
+                    onSuccess = { tr("Звук «{0}» добавлен", name) },
+                    onFailure = { tr("Не удалось добавить: {0}", it.message) },
                 )
                 userSounds = Sounds.userFiles(context)
             }
@@ -183,8 +184,8 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
             scope.launch {
                 val result = withContext(ioDispatcher) { Sounds.import(context, uri) }
                 soundNote = result.fold(
-                    onSuccess = { "Добавлен: $it" },
-                    onFailure = { "Не удалось добавить: ${it.message}" },
+                    onSuccess = { tr("Добавлен: {0}", it) },
+                    onFailure = { tr("Не удалось добавить: {0}", it.message) },
                 )
                 userSounds = Sounds.userFiles(context)
             }
@@ -207,6 +208,8 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
     val chartPrefs by ChartPrefs.layers(context).collectAsState()
     val exitWarnings by AppPrefs.exitWarnings.collectAsState()
     val pendingUpdate = pendingUpdateVersion()
+    // "" while the app follows the phone's language.
+    var langChoice by remember { mutableStateOf(I18n.choice(context)) }
     // One group open at a time, remembered between visits; a tap on the open one folds it.
     var open by remember {
         mutableStateOf(SettingsGroup.entries.firstOrNull { it.name == AppPrefs.text(context, "settings_open", "") })
@@ -227,64 +230,67 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
     // How the app reaches its cores, said first on the cards that are seen without opening
     // anything: the two ways look the same everywhere else.
     val road = when {
-        appState.demo -> "демо"
-        appState.viaStation -> "через станцию"
-        else -> "напрямую"
+        appState.demo -> tr("демо")
+        appState.viaStation -> tr("через станцию")
+        else -> tr("напрямую")
     }
     val summaries = mapOf(
         SettingsGroup.CORES to when {
-            allCores.isEmpty() -> "$road · ядра ещё не подключены"
-            else -> "$road · ${allCores.size} ${plural(allCores.size, "ядро", "ядра", "ядер")} · на связи " +
+            allCores.isEmpty() -> tr("{0} · ядра ещё не подключены", road)
+            else -> tr("{0} · {1} {2} · на связи ", road, allCores.size, plural(allCores.size, tr("ядро"), tr("ядра"), tr("ядер"))) +
                 allCores.count { it.status == "ready" }
         },
-        SettingsGroup.WIDGET to "сутки с ${clockText(WidgetFeed.dayEndMinutes(context))}",
+        SettingsGroup.WIDGET to tr("сутки с {0}", clockText(WidgetFeed.dayEndMinutes(context))),
         SettingsGroup.STATION to (
             StationClient.saved(context)?.let {
-                "на сервере ${it.text} · " +
-                    if (appState.viaStation) "приложение подключено через неё" else "приложение подключено напрямую"
-            } ?: "не установлена"
+                tr("на сервере {0} · ", it.text) +
+                    if (appState.viaStation) tr("приложение подключено через неё") else tr("приложение подключено напрямую")
+            } ?: tr("не установлена")
         ),
         SettingsGroup.CHART to (
             listOf(
-                "марк-прайс" to chartPrefs.markLine,
-                "ликвидации" to chartPrefs.liquidations,
-            ).joinToString(" · ") { (name, on) -> "$name ${if (on) "вкл" else "выкл"}" } +
-                " · детекты " + (if (chartPrefs.compactDetects) "компактные" else "полные") +
-                " · сетка " + (if (chartPrefs.gridStatic) "статическая" else "динамическая")
+                tr("марк-прайс") to chartPrefs.markLine,
+                tr("ликвидации") to chartPrefs.liquidations,
+            ).joinToString(" · ") { (name, on) -> "$name ${if (on) tr("вкл") else tr("выкл")}" } +
+                tr(" · детекты ") + (if (chartPrefs.compactDetects) tr("компактные") else tr("полные")) +
+                tr(" · сетка ") + (if (chartPrefs.gridStatic) tr("статическая") else tr("динамическая"))
             ),
         SettingsGroup.NOTIFY to if (!allowed) {
-            "Android не разрешил уведомления"
+            tr("Android не разрешил уведомления")
         } else {
             val on = listOf(notify.coreLost, notify.trades, notify.ping, notify.cpu, notify.memory, notify.apiLimits)
-            "включено ${on.count { it }} из ${on.size}"
+            tr("включено {0} из {1}", on.count { it }, on.size)
         },
         SettingsGroup.SOUNDS to when {
-            !notify.sounds -> "выключены"
-            missingSounds.isNotEmpty() -> "нет в приложении: ${missingSounds.size}"
-            notify.soundsMedia -> "включены · громкостью медиа"
-            else -> "включены · громкостью уведомлений"
+            !notify.sounds -> tr("выключены")
+            missingSounds.isNotEmpty() -> tr("нет в приложении: {0}", missingSounds.size)
+            notify.soundsMedia -> tr("включены · громкостью медиа")
+            else -> tr("включены · громкостью уведомлений")
         },
-        SettingsGroup.THEME to "${theme.title} · масштаб ${percent(uiScale ?: autoScale)}",
+        SettingsGroup.THEME to tr("{0} · масштаб {1}", theme.title, percent(uiScale ?: autoScale)),
+        // Each language by its own name, so it reads whatever the screen speaks.
+        SettingsGroup.LANGUAGE to (I18n.languages.firstOrNull { it.first == I18n.lang }?.second ?: I18n.lang) +
+            if (langChoice.isEmpty()) " · " + tr("как в телефоне") else "",
         SettingsGroup.SECURITY to when {
-            !lock.passwordSet -> "пароль на вход не задан"
+            !lock.passwordSet -> tr("пароль на вход не задан")
             // What really opens the app, not what is ticked: see `AppLock.opensWith`.
             else -> AppLock.opensWith(lock, AppLock.kinds(context)).let { opens ->
                 listOfNotNull(
-                    "пароль",
-                    "отпечаток".takeIf { opens.finger },
-                    "лицо".takeIf { opens.face },
+                    tr("пароль"),
+                    tr("отпечаток").takeIf { opens.finger },
+                    tr("лицо").takeIf { opens.face },
                 )
-            }.joinToString(" + ") + " · блок через " + when (lock.afterSec) {
-                10 -> "10 с"
-                60 -> "1 мин"
-                300 -> "5 мин"
-                900 -> "15 мин"
-                else -> "${lock.afterSec} с"
+            }.joinToString(" + ") + tr(" · блок через ") + when (lock.afterSec) {
+                10 -> tr("10 с")
+                60 -> tr("1 мин")
+                300 -> tr("5 мин")
+                900 -> tr("15 мин")
+                else -> tr("{0} с", lock.afterSec)
             }
         },
-        SettingsGroup.TRANSFER to "settings.toml и servers.enc для другого устройства",
-        SettingsGroup.LOG to if (logFiles) "записывается · хранится 10 суток" else "не записывается",
-        SettingsGroup.UPDATE to (pendingUpdate?.let { "доступна v$it" } ?: "установлена v${Session.appVersion(context)}"),
+        SettingsGroup.TRANSFER to tr("settings.toml и servers.enc для другого устройства"),
+        SettingsGroup.LOG to if (logFiles) tr("записывается · хранится 10 суток") else tr("не записывается"),
+        SettingsGroup.UPDATE to (pendingUpdate?.let { tr("доступна v{0}", it) } ?: tr("установлена v{0}", Session.appVersion(context))),
     )
     val attention = buildSet {
         if (!allowed) add(SettingsGroup.NOTIFY)
@@ -305,8 +311,8 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                 .padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = onBack) { Text("← Назад") }
-            Text("Настройки", style = MaterialTheme.typography.titleMedium, color = Palette.text)
+            TextButton(onClick = onBack) { Text(tr("← Назад")) }
+            Text(tr("Настройки"), style = MaterialTheme.typography.titleMedium, color = Palette.text)
         }
         LazyColumn(
             state = listState,
@@ -332,18 +338,16 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                         body {
                             RoadMark(
                                 when {
-                                    appState.demo -> "Сейчас: демо-режим, без ядер"
-                                    appState.viaStation -> "Сейчас: через станцию ${station?.text.orEmpty()}".trim()
-                                    else -> "Сейчас: напрямую к ядрам"
+                                    appState.demo -> tr("Сейчас: демо-режим, без ядер")
+                                    appState.viaStation -> tr("Сейчас: через станцию {0}", station?.text.orEmpty()).trim()
+                                    else -> tr("Сейчас: напрямую к ядрам")
                                 },
                             )
                         }
                         if (appState.viaStation) {
                             body {
                                 Note(
-                                    "Подключено через станцию ${station?.text.orEmpty()}: ключи ядер на сервере, " +
-                                        "на телефоне их нет. Ядра добавляются на станцию из MoonTerminal или с телефона " +
-                                        "при подключении напрямую.",
+                                    tr("Подключено через станцию {0}: ключи ядер на сервере, на телефоне их нет. Ядра добавляются на станцию из MoonTerminal или с телефона при подключении напрямую.", station?.text.orEmpty()),
                                 )
                             }
                             if (appState.hasServersFile) {
@@ -352,27 +356,27 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                                         Session.setStationPreferred(context, false)
                                         Session.reconnect(context)
                                         onBack()
-                                    }) { Text("Подключаться напрямую") }
+                                    }) { Text(tr("Подключаться напрямую")) }
                                 }
                             }
                         } else {
                             body {
-                                FileLine("servers.enc", "список ядер, зашифрован паролем", "Заменить") {
+                                FileLine("servers.enc", tr("список ядер, зашифрован паролем"), tr("Заменить")) {
                                     pickServers.launch(arrayOf("*/*"))
                                 }
                             }
                             body {
                                 FileLine(
                                     "settings.toml",
-                                    if (appState.hasSettingsFile) "загружен" else "не загружен (необязательно)",
-                                    if (appState.hasSettingsFile) "Заменить" else "Загрузить",
+                                    if (appState.hasSettingsFile) tr("загружен") else tr("не загружен (необязательно)"),
+                                    if (appState.hasSettingsFile) tr("Заменить") else tr("Загрузить"),
                                 ) { pickSettings.launch(arrayOf("*/*")) }
                             }
                             if (station != null && !appState.demo) {
                                 body {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            "Можно подключаться через станцию ${station.text}: ключи ядер будут только на сервере.",
+                                            tr("Можно подключаться через станцию {0}: ключи ядер будут только на сервере.", station.text),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = Palette.textDim,
                                             modifier = Modifier.weight(1f),
@@ -381,7 +385,7 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                                             Session.setStationPreferred(context, true)
                                             Session.reconnect(context)
                                             onBack()
-                                        }) { Text("Через станцию") }
+                                        }) { Text(tr("Через станцию")) }
                                     }
                                 }
                             }
@@ -390,15 +394,15 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                             body {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        "Пароль servers.enc сохранён: приложение подключается само при запуске.",
+                                        tr("Пароль servers.enc сохранён: приложение подключается само при запуске."),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = Palette.textDim,
                                         modifier = Modifier.weight(1f),
                                     )
                                     TextButton(onClick = {
                                         Session.forgetPassword(context)
-                                        connectionNote = "При следующем запуске приложение спросит пароль servers.enc"
-                                    }) { Text("Забыть") }
+                                        connectionNote = tr("При следующем запуске приложение спросит пароль servers.enc")
+                                    }) { Text(tr("Забыть")) }
                                 }
                             }
                         }
@@ -406,19 +410,19 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                             OutlinedButton(onClick = {
                                 Session.reconnect(context)
                                 onBack()
-                            }) { Text("Переподключиться") }
+                            }) { Text(tr("Переподключиться")) }
                         }
                         connectionNote?.let { body { Note(it) } }
 
                         body {
-                            FoldHeading("Подключенные ядра к приложению", cores.size, coresOpen) {
+                            FoldHeading(tr("Подключенные ядра к приложению"), cores.size, coresOpen) {
                                 coresOpen = !coresOpen
                                 AppPrefs.setFlag(context, "settings_cores_open", coresOpen)
                             }
                         }
                         if (coresOpen) {
                             if (cores.isEmpty()) {
-                                body { Note("Список ядер появится, когда приложение подключится.") }
+                                body { Note(tr("Список ядер появится, когда приложение подключится.")) }
                             }
                             for (core in cores) {
                                 body(key = "core-${core.id}") {
@@ -431,12 +435,8 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                             }
                             body {
                                 Note(
-                                    "Круглая стрелка — перезагрузить ядро: стратегии останавливаются, " +
-                                        "неисполненные входы снимаются, ядро перезапускается и стратегии " +
-                                        "запускаются снова. Переключатель — подключается ли приложение к ядру, " +
-                                        "срабатывает сразу; выключенное " +
-                                        "ядро остаётся в списке. Квадрат — цвет ядра. ✕ — удалить ядро" +
-                                        if (appState.viaStation) " со станции." else " из приложения.",
+                                    tr("Круглая стрелка — перезагрузить ядро: стратегии останавливаются, неисполненные входы снимаются, ядро перезапускается и стратегии запускаются снова. Переключатель — подключается ли приложение к ядру, срабатывает сразу; выключенное ядро остаётся в списке. Квадрат — цвет ядра. ✕ — удалить ядро") +
+                                        if (appState.viaStation) tr(" со станции.") else tr(" из приложения."),
                                 )
                             }
                         }
@@ -446,7 +446,7 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                                     onClick = { addingCore = true },
                                     enabled = snapshot != null,
                                     modifier = Modifier.padding(top = 4.dp),
-                                ) { Text("Добавить подключение к ядру") }
+                                ) { Text(tr("Добавить подключение к ядру")) }
                             }
                         }
                     }
@@ -459,62 +459,61 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                     SettingsGroup.CHART -> {
                         body(key = "chart-mark") {
                             Check(
-                                "Марк-прайс",
+                                tr("Марк-прайс"),
                                 chartPrefs.markLine,
-                                hint = "Оранжевая ступенчатая линия на фьючерсах, как в Moonbot: рыночная марк-цена " +
-                                    "контракта, засечка на каждом обновлении.",
+                                hint = tr("Оранжевая ступенчатая линия на фьючерсах, как в Moonbot: рыночная марк-цена контракта, засечка на каждом обновлении."),
                             ) { ChartPrefs.setMarkLine(context, it) }
                         }
                         body(key = "chart-liq") {
                             Check(
-                                "Ликвидации",
+                                tr("Ликвидации"),
                                 chartPrefs.liquidations,
-                                hint = "Жёлтые точки там, где на рынке ликвидировали позиции.",
+                                hint = tr("Жёлтые точки там, где на рынке ликвидировали позиции."),
                             ) { ChartPrefs.setLiquidations(context, it) }
                         }
                         body(key = "chart-detects") {
                             Text(
-                                "Детекты справа от графика",
+                                tr("Детекты справа от графика"),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = Palette.text,
                                 modifier = Modifier.padding(top = 8.dp),
                             )
                         }
                         body(key = "chart-detects-full") {
-                            Choice("Полные — с графиком дня, изменением за 1ч и 24ч, стратегией", selected = !chartPrefs.compactDetects) {
+                            Choice(tr("Полные — с графиком дня, изменением за 1ч и 24ч, стратегией"), selected = !chartPrefs.compactDetects) {
                                 ChartPrefs.setCompactDetects(context, false)
                             }
                         }
                         body(key = "chart-detects-compact") {
-                            Choice("Компактные — монета, изменение, тип, ядро и секунды", selected = chartPrefs.compactDetects) {
+                            Choice(tr("Компактные — монета, изменение, тип, ядро и секунды"), selected = chartPrefs.compactDetects) {
                                 ChartPrefs.setCompactDetects(context, true)
                             }
                         }
                         body(key = "chart-session") {
                             Text(
-                                "Сессия",
+                                tr("Сессия"),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = Palette.text,
                                 modifier = Modifier.padding(top = 8.dp),
                             )
                         }
                         body(key = "chart-session-day") {
-                            Choice("Сбрасывать раз в сутки", selected = chartPrefs.session == SESSION_DAY) {
+                            Choice(tr("Сбрасывать раз в сутки"), selected = chartPrefs.session == SESSION_DAY) {
                                 ChartPrefs.setSession(context, SESSION_DAY)
                             }
                         }
                         body(key = "chart-session-month") {
-                            Choice("Сбрасывать раз в месяц", selected = chartPrefs.session == SESSION_MONTH) {
+                            Choice(tr("Сбрасывать раз в месяц"), selected = chartPrefs.session == SESSION_MONTH) {
                                 ChartPrefs.setSession(context, SESSION_MONTH)
                             }
                         }
                         body(key = "chart-session-never") {
-                            Choice("Не сбрасывать сессию", selected = chartPrefs.session == SESSION_NEVER) {
+                            Choice(tr("Не сбрасывать сессию"), selected = chartPrefs.session == SESSION_NEVER) {
                                 ChartPrefs.setSession(context, SESSION_NEVER)
                             }
                         }
                         body(key = "chart-join-split") {
-                            Check("Разделение и объединение ордеров", chartPrefs.joinSplit) {
+                            Check(tr("Разделение и объединение ордеров"), chartPrefs.joinSplit) {
                                 ChartPrefs.setJoinSplit(context, it)
                             }
                         }
@@ -522,48 +521,44 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                         if (tablet) {
                             body(key = "chart-two-areas") {
                                 Check(
-                                    "2 рабочие области",
+                                    tr("2 рабочие области"),
                                     chartPrefs.twoAreas,
-                                    hint = "На планшете в вертикальном положении раздел «График» делится пополам: " +
-                                        "сверху график, снизу второй график либо остальные разделы и настройки. " +
-                                        "У второго графика свои вкладки, объёмы, тейки и масштаб. «←» в нижнем " +
-                                        "графике открывает разделы, вкладка «График» в них возвращает его. " +
-                                        "В горизонтальном положении — один график на весь экран.",
+                                    hint = tr("На планшете в вертикальном положении раздел «График» делится пополам: сверху график, снизу второй график либо остальные разделы и настройки. У второго графика свои вкладки, объёмы, тейки и масштаб. «←» в нижнем графике открывает разделы, вкладка «График» в них возвращает его. В горизонтальном положении — один график на весь экран."),
                                 ) { ChartPrefs.setTwoAreas(context, it) }
                             }
                         }
-                        body(key = "chart-watch-head") { SubHeading("Монеты станции") }
+                        body(key = "chart-watch-head") { SubHeading(tr("Монеты станции")) }
                         body(key = "chart-watch") { WatchSection(appState.viaStation, snapshot?.cores.orEmpty()) }
-                        body(key = "chart-grid") { SubHeading("Сетка") }
+                        body(key = "chart-grid") { SubHeading(tr("Сетка")) }
                         body(key = "chart-grid-dynamic") {
-                            Choice("Динамическая — линии на круглых ценах и времени, едут вместе с графиком", selected = !chartPrefs.gridStatic) {
+                            Choice(tr("Динамическая — линии на круглых ценах и времени, едут вместе с графиком"), selected = !chartPrefs.gridStatic) {
                                 ChartPrefs.setGridStatic(context, false)
                             }
                         }
                         body(key = "chart-grid-static") {
-                            Choice("Статическая — 10 клеток по высоте, клетка = масштаб / 10 (20% → 2%); линии стоят на месте", selected = chartPrefs.gridStatic) {
+                            Choice(tr("Статическая — 10 клеток по высоте, клетка = масштаб / 10 (20% → 2%); линии стоят на месте"), selected = chartPrefs.gridStatic) {
                                 ChartPrefs.setGridStatic(context, true)
                             }
                         }
                         body(key = "chart-grid-level") {
                             Column(modifier = Modifier.padding(top = 6.dp)) {
-                                Text("Яркость сетки", style = MaterialTheme.typography.bodyMedium, color = Palette.text)
+                                Text(tr("Яркость сетки"), style = MaterialTheme.typography.bodyMedium, color = Palette.text)
                                 Spacer(Modifier.height(6.dp))
                                 Steps(GRID_LEVELS, chartPrefs.gridLevel) { ChartPrefs.setGridLevel(context, it) }
                             }
                         }
                         body(key = "chart-background") {
                             Text(
-                                "Фон графика",
+                                tr("Фон графика"),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = Palette.text,
                                 modifier = Modifier.padding(top = 8.dp),
                             )
                         }
                         for ((value, title) in listOf(
-                            BACKGROUND_THEME to "Как в теме оформления",
-                            BACKGROUND_DARK_GRAY to "Тёмно-серый — при любой теме",
-                            BACKGROUND_LIGHT_GRAY to "Светло-серый — при любой теме",
+                            BACKGROUND_THEME to tr("Как в теме оформления"),
+                            BACKGROUND_DARK_GRAY to tr("Тёмно-серый — при любой теме"),
+                            BACKGROUND_LIGHT_GRAY to tr("Светло-серый — при любой теме"),
                         )) {
                             body(key = "chart-background-$value") {
                                 Choice(title, selected = chartPrefs.background == value) {
@@ -573,13 +568,12 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                         }
                         body {
                             Check(
-                                "Поток сделок для графиков",
+                                tr("Поток сделок для графиков"),
                                 appState.chartsEnabled,
-                                hint = "Пока график открыт, ядро шлёт поток сделок биржи — это трафик. Без галочки — " +
-                                    "только счета, ордера и стратегии. Меняется со следующего подключения.",
+                                hint = tr("Пока график открыт, ядро шлёт поток сделок биржи — это трафик. Без галочки — только счета, ордера и стратегии. Меняется со следующего подключения."),
                             ) {
                                 Session.setChartsEnabled(context, it)
-                                connectionNote = "Применится после переподключения"
+                                connectionNote = tr("Применится после переподключения")
                             }
                         }
                     }
@@ -594,52 +588,50 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                                         .padding(12.dp),
                                 ) {
                                     Text(
-                                        "Android не разрешил приложению показывать уведомления.",
+                                        tr("Android не разрешил приложению показывать уведомления."),
                                         color = Palette.text,
                                     )
                                     Spacer(Modifier.padding(top = 6.dp))
                                     Button(onClick = {
                                         ask.launch(null)
-                                    }) { Text("Разрешить") }
+                                    }) { Text(tr("Разрешить")) }
                                 }
                             }
                         }
                         body {
                             Note(
-                                "Приходят, пока приложение подключено к ядрам и не открыто на экране, в том " +
-                                    "числе с выключенным экраном; одного рода собираются в одно уведомление " +
-                                    "со списком. На Vivo отключите для MoonMobile ограничение работы в фоне.",
+                                tr("Приходят, пока приложение подключено к ядрам и не открыто на экране, в том числе с выключенным экраном; одного рода собираются в одно уведомление со списком. На Vivo отключите для MoonMobile ограничение работы в фоне."),
                             )
                         }
                         body {
-                            Check("Ядро потеряло связь", notify.coreLost) { change(notify.copy(coreLost = it)) }
+                            Check(tr("Ядро потеряло связь"), notify.coreLost) { change(notify.copy(coreLost = it)) }
                         }
                         body {
-                            Check("Сделки", notify.trades) { change(notify.copy(trades = it)) }
+                            Check(tr("Сделки"), notify.trades) { change(notify.copy(trades = it)) }
                         }
                         body {
                             Check(
-                                "Только вход в позицию",
+                                tr("Только вход в позицию"),
                                 notify.entriesOnly,
                                 enabled = notify.trades,
-                                hint = "Выключено — также о выставленном ордере на вход",
+                                hint = tr("Выключено — также о выставленном ордере на вход"),
                                 indent = true,
                             ) { change(notify.copy(entriesOnly = it)) }
                         }
                         body {
-                            Choice("Все типы стратегий", notify.allStrategies, enabled = notify.trades, indent = true) {
+                            Choice(tr("Все типы стратегий"), notify.allStrategies, enabled = notify.trades, indent = true) {
                                 change(notify.copy(allStrategies = true))
                             }
                         }
                         body {
-                            Choice("Только выбранные типы стратегий", !notify.allStrategies, enabled = notify.trades, indent = true) {
+                            Choice(tr("Только выбранные типы стратегий"), !notify.allStrategies, enabled = notify.trades, indent = true) {
                                 change(notify.copy(allStrategies = false))
                             }
                         }
                         if (notify.trades && !notify.allStrategies) {
                             val cores = snapshot?.cores.orEmpty().filter { it.active }
                             if (cores.isEmpty()) {
-                                body { Note("Список стратегий появится, когда ядра подключатся.") }
+                                body { Note(tr("Список стратегий появится, когда ядра подключатся.")) }
                             }
                             // One folding list per exchange; inside it the strategies of its cores.
                             val groups = cores.groupBy { exchangeGroupTitle(it) }.toList().sortedBy { it.first }
@@ -683,7 +675,7 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                                             val key = "${core.id}:${strategy.id}"
                                             body(key = "push-strategy-$key") {
                                                 Check(
-                                                    strategy.name.ifEmpty { "без имени" },
+                                                    strategy.name.ifEmpty { tr("без имени") },
                                                     key in notify.strategies,
                                                     hint = strategy.kind.ifEmpty { null },
                                                     indent = true,
@@ -693,7 +685,7 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                                         }
                                         if (strategies.isEmpty()) {
                                             body(key = "push-empty-${core.id}") {
-                                                Note("${core.name}: стратегий нет или ядро ещё не прислало их.", indent = true)
+                                                Note(tr("{0}: стратегий нет или ядро ещё не прислало их.", core.name), indent = true)
                                             }
                                         }
                                     }
@@ -703,73 +695,66 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                         body { HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp), color = Palette.outline) }
                         body {
                             Check(
-                                "Высокий пинг ядра к бирже",
+                                tr("Высокий пинг ядра к бирже"),
                                 notify.ping,
-                                hint = "От 250 мс, у HyperLiquid — от 1000 мс, дольше 10 секунд.",
+                                hint = tr("От 250 мс, у HyperLiquid — от 1000 мс, дольше 10 секунд."),
                             ) { change(notify.copy(ping = it)) }
                         }
                         body {
                             Check(
-                                "Процессор 90% свыше 1 минуты",
+                                tr("Процессор 90% свыше 1 минуты"),
                                 notify.cpu,
-                                hint = "Одно уведомление на сервер, сколько бы ядер на нём ни было.",
+                                hint = tr("Одно уведомление на сервер, сколько бы ядер на нём ни было."),
                             ) { change(notify.copy(cpu = it)) }
                         }
                         body {
                             Check(
-                                "Оперативная память",
+                                tr("Оперативная память"),
                                 notify.memory,
-                                hint = "Когда на сервере свободно меньше 150 МБ. Одно уведомление на сервер, " +
-                                    "сколько бы ядер на нём ни было.",
+                                hint = tr("Когда на сервере свободно меньше 150 МБ. Одно уведомление на сервер, сколько бы ядер на нём ни было."),
                             ) { change(notify.copy(memory = it)) }
                         }
                         body {
                             Check(
-                                "Превышены лимиты API",
+                                tr("Превышены лимиты API"),
                                 notify.apiLimits,
-                                hint = "Ошибки лимитов API бирж. У HyperLiquid — когда остаток запросов в сутки " +
-                                    "опускается до 5%.",
+                                hint = tr("Ошибки лимитов API бирж. У HyperLiquid — когда остаток запросов в сутки опускается до 5%."),
                             ) { change(notify.copy(apiLimits = it)) }
                         }
                         body { HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp), color = Palette.outline) }
                         body {
                             Check(
-                                "Предупреждать при выходе",
+                                tr("Предупреждать при выходе"),
                                 exitWarnings,
-                                hint = "Окно перед закрытием приложения, если остались ордера или позиции, " +
-                                    "выставленные с телефона, или слежун выключен с телефона. Выключенный в " +
-                                    "MoonTerminal или в самом боте слежун не в счёт.",
+                                hint = tr("Окно перед закрытием приложения, если остались ордера или позиции, выставленные с телефона, или слежун выключен с телефона. Выключенный в MoonTerminal или в самом боте слежун не в счёт."),
                             ) { AppPrefs.setExitWarnings(context, it) }
                         }
                     }
                     SettingsGroup.SOUNDS -> {
                         body {
                             Check(
-                                "Звук детектов",
+                                tr("Звук детектов"),
                                 notify.sounds,
-                                hint = "Как в MoonTerminal: играет звук, выбранный в стратегии, когда у неё в Moonbot " +
-                                    "включён звуковой сигнал.",
+                                hint = tr("Как в MoonTerminal: играет звук, выбранный в стратегии, когда у неё в Moonbot включён звуковой сигнал."),
                             ) { change(notify.copy(sounds = it)) }
                         }
                         body {
                             Check(
-                                "Громкость детектов",
+                                tr("Громкость детектов"),
                                 notify.soundsMedia,
-                                hint = "Громкостью медиа: слышно, даже когда звук уведомлений на телефоне выключен. " +
-                                    "Без галочки — громкостью уведомлений.",
+                                hint = tr("Громкостью медиа: слышно, даже когда звук уведомлений на телефоне выключен. Без галочки — громкостью уведомлений."),
                             ) { change(notify.copy(soundsMedia = it)) }
                         }
                         if (missingSounds.isNotEmpty()) {
-                            body { SubHeading("Нет в приложении") }
+                            body { SubHeading(tr("Нет в приложении")) }
                             body {
                                 Note(
-                                    "Эти звуки выбраны в стратегиях Moonbot, но в приложении их нет — вместо них " +
-                                        "играет стандартный. Загрузите файл: он сохранится под тем же именем.",
+                                    tr("Эти звуки выбраны в стратегиях Moonbot, но в приложении их нет — вместо них играет стандартный. Загрузите файл: он сохранится под тем же именем."),
                                 )
                             }
                             for (name in missingSounds.sorted()) {
                                 body(key = "missing-sound-$name") {
-                                    FileLine(name, "звук из Moonbot", "Загрузить") {
+                                    FileLine(name, tr("звук из Moonbot"), tr("Загрузить")) {
                                         soundFor = name
                                         pickSoundFor.launch(arrayOf("audio/*"))
                                     }
@@ -780,25 +765,24 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                             OutlinedButton(
                                 onClick = { pickSound.launch(arrayOf("audio/*")) },
                                 modifier = Modifier.padding(top = 4.dp),
-                            ) { Text("Добавить свой звук") }
+                            ) { Text(tr("Добавить свой звук")) }
                         }
                         soundNote?.let { body { Note(it) } }
                         body {
                             Note(
-                                "Файл с тем же именем, что звук в Moonbot, заменяет встроенный. Файл «19_Имя.wav» " +
-                                    "получает номер 19 — его можно выбрать в стратегии по номеру.",
+                                tr("Файл с тем же именем, что звук в Moonbot, заменяет встроенный. Файл «19_Имя.wav» получает номер 19 — его можно выбрать в стратегии по номеру."),
                             )
                         }
                         body {
-                            FoldHeading("Все звуки", userSounds.size + Sounds.builtIn.size, soundsOpen) {
+                            FoldHeading(tr("Все звуки"), userSounds.size + Sounds.builtIn.size, soundsOpen) {
                                 soundsOpen = !soundsOpen
                                 AppPrefs.setFlag(context, "settings_sounds_open", soundsOpen)
                             }
                         }
                         if (soundsOpen) {
-                            body { SubHeading("Свои звуки") }
+                            body { SubHeading(tr("Свои звуки")) }
                             if (userSounds.isEmpty()) {
-                                body { Note("Пока нет. Подойдут wav, mp3, ogg, m4a, aac и flac.") }
+                                body { Note(tr("Пока нет. Подойдут wav, mp3, ogg, m4a, aac и flac.")) }
                             }
                             for (file in userSounds) {
                                 body(key = "user-sound-${file.name}") {
@@ -808,7 +792,7 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                                     }
                                 }
                             }
-                            body { SubHeading("Звуки Moonbot") }
+                            body { SubHeading(tr("Звуки Moonbot")) }
                             Sounds.builtIn.forEachIndexed { index, name ->
                                 body(key = "sound-$name") {
                                     SoundRow("${index + 1}. $name", onPlay = { Sounds.preview(context, name) }, onDelete = null)
@@ -825,19 +809,37 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                         if (theme == ThemeMode.SENSOR) {
                             body { Note(ambientNote) }
                         }
-                        body { SubHeading("Масштаб интерфейса") }
+                        body { SubHeading(tr("Масштаб интерфейса")) }
                         body { ScaleRow(uiScale, autoScale) { AppPrefs.setUiScale(context, it) } }
+                    }
+                    SettingsGroup.LANGUAGE -> {
+                        val phone = I18n.phoneLanguage()
+                        val phoneName = I18n.languages.firstOrNull { it.first == phone }?.second ?: phone
+                        body {
+                            Choice(tr("Как в телефоне ({0})", phoneName), selected = langChoice.isEmpty()) {
+                                langChoice = ""
+                                I18n.choose(context, "")
+                            }
+                        }
+                        for ((code, name) in I18n.languages) {
+                            body {
+                                Choice(name, selected = langChoice == code) {
+                                    langChoice = code
+                                    I18n.choose(context, code)
+                                }
+                            }
+                        }
                     }
                     SettingsGroup.SECURITY -> {
                         body {
                             FileLine(
-                                "Пароль на вход",
-                                if (lock.passwordSet) "задан" else "не задан",
-                                if (lock.passwordSet) "Сменить" else "Задать",
+                                tr("Пароль на вход"),
+                                if (lock.passwordSet) tr("задан") else tr("не задан"),
+                                if (lock.passwordSet) tr("Сменить") else tr("Задать"),
                             ) { lockDialog = if (lock.passwordSet) "change" else "set" }
                         }
                         if (lock.passwordSet) {
-                            body { TextButton(onClick = { lockDialog = "remove" }) { Text("Убрать пароль", color = Palette.red) } }
+                            body { TextButton(onClick = { lockDialog = "remove" }) { Text(tr("Убрать пароль"), color = Palette.red) } }
                         }
                         // The phone's prompt takes a fingerprint, a face, or either, and chooses
                         // itself. A box is offered only for what the prompt takes here, and where
@@ -851,26 +853,26 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                         val noFace = if (kinds.face) null else biometricAbsentHint(context, face = true)
                         if (kinds.finger || noFinger != null) body {
                             Check(
-                                "Вход по отпечатку пальца",
+                                tr("Вход по отпечатку пальца"),
                                 opens.finger,
                                 hint = when {
-                                    !lock.passwordSet -> "Сначала задайте пароль на вход: без него отпечаток не включить."
+                                    !lock.passwordSet -> tr("Сначала задайте пароль на вход: без него отпечаток не включить.")
                                     noFinger != null -> noFinger
-                                    together -> "Вместо пароля; пароль остаётся запасным способом. На этом телефоне Android сам выбирает между отпечатком и лицом, поэтому они включаются и выключаются вместе."
-                                    else -> "Вместо пароля; пароль остаётся запасным способом."
+                                    together -> tr("Вместо пароля; пароль остаётся запасным способом. На этом телефоне Android сам выбирает между отпечатком и лицом, поэтому они включаются и выключаются вместе.")
+                                    else -> tr("Вместо пароля; пароль остаётся запасным способом.")
                                 },
                                 enabled = lock.passwordSet && kinds.finger,
                             ) { on -> AppLock.setBiometrics(context, on, if (together) on else lock.face && kinds.face) }
                         }
                         if (kinds.face || noFace != null) body {
                             Check(
-                                "Вход по лицу",
+                                tr("Вход по лицу"),
                                 opens.face,
                                 hint = when {
-                                    !lock.passwordSet -> "Сначала задайте пароль на вход: без него лицо не включить."
+                                    !lock.passwordSet -> tr("Сначала задайте пароль на вход: без него лицо не включить.")
                                     noFace != null -> noFace
-                                    together -> "Включается и выключается вместе с отпечатком. Лицо Android предложит, только если распознавание надёжное (3D-датчик)."
-                                    else -> "Вместо пароля; пароль остаётся запасным способом."
+                                    together -> tr("Включается и выключается вместе с отпечатком. Лицо Android предложит, только если распознавание надёжное (3D-датчик).")
+                                    else -> tr("Вместо пароля; пароль остаётся запасным способом.")
                                 },
                                 enabled = lock.passwordSet && kinds.face,
                             ) { on -> AppLock.setBiometrics(context, if (together) on else lock.finger && kinds.finger, on) }
@@ -878,12 +880,12 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                         if (lock.passwordSet) {
                             body {
                                 Text(
-                                    "Блокировать, если приложение было свёрнуто дольше",
+                                    tr("Блокировать, если приложение было свёрнуто дольше"),
                                     style = MaterialTheme.typography.bodyMedium,
                                     modifier = Modifier.padding(top = 6.dp),
                                 )
                             }
-                            for ((seconds, title) in listOf(10 to "10 секунд", 60 to "1 минуты", 300 to "5 минут", 900 to "15 минут")) {
+                            for ((seconds, title) in listOf(10 to tr("10 секунд"), 60 to tr("1 минуты"), 300 to tr("5 минут"), 900 to tr("15 минут"))) {
                                 body(key = "lock-after-$seconds") {
                                     Choice(title, selected = lock.afterSec == seconds) { AppLock.setAfter(context, seconds) }
                                 }
@@ -893,15 +895,13 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                     SettingsGroup.TRANSFER -> {
                         body {
                             Note(
-                                "Один settings.toml несёт настройки ядер из терминала и все настройки приложения; " +
-                                    "servers.enc — список ядер (зашифрован паролем). На другом устройстве выберите оба " +
-                                    "файла на стартовой странице («Перенести из MoonTerminal»). Пароль не экспортируется.",
+                                tr("Один settings.toml несёт настройки ядер из терминала и все настройки приложения; servers.enc — список ядер (зашифрован паролем). На другом устройстве выберите оба файла на стартовой странице («Перенести из MoonTerminal»). Пароль не экспортируется."),
                             )
                         }
                         body {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { saveTo.launch(null) }) { Text("Сохранить в папку") }
-                                OutlinedButton(onClick = { share() }) { Text("Отправить") }
+                                Button(onClick = { saveTo.launch(null) }) { Text(tr("Сохранить в папку")) }
+                                OutlinedButton(onClick = { share() }) { Text(tr("Отправить")) }
                             }
                         }
                         exportNote?.let { body { Note(it) } }
@@ -909,10 +909,9 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                     SettingsGroup.LOG -> {
                         body {
                             Check(
-                                "Записывать журнал в файлы",
+                                tr("Записывать журнал в файлы"),
                                 logFiles,
-                                hint = "Подключения, ошибки, команды ядрам, уведомления и обновления. Файлы старше " +
-                                    "10 суток удаляются сами; адреса серверов в журнале скрыты.",
+                                hint = tr("Подключения, ошибки, команды ядрам, уведомления и обновления. Файлы старше 10 суток удаляются сами; адреса серверов в журнале скрыты."),
                             ) {
                                 logFiles = it
                                 Session.setLogFiles(context, it)
@@ -920,7 +919,7 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                         }
                         body {
                             Text(
-                                "Выгрузить журнал за",
+                                tr("Выгрузить журнал за"),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = Palette.text,
                                 modifier = Modifier.padding(top = 6.dp),
@@ -936,19 +935,19 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                         }
                         body {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { saveLogTo.launch(null) }) { Text("Сохранить в папку") }
+                                Button(onClick = { saveLogTo.launch(null) }) { Text(tr("Сохранить в папку")) }
                                 OutlinedButton(onClick = {
                                     scope.launch {
                                         logNote = Session.exportLogs(context, logPeriod).fold(
-                                            onSuccess = { path -> shareFiles(context, listOf(path), "text/plain", "Журнал MoonMobile") },
+                                            onSuccess = { path -> shareFiles(context, listOf(path), "text/plain", tr("Журнал MoonMobile")) },
                                             onFailure = { it.message },
                                         )
                                     }
-                                }) { Text("Отправить") }
+                                }) { Text(tr("Отправить")) }
                             }
                         }
                         body {
-                            TextButton(onClick = { showLog = true }) { Text("Последние записи") }
+                            TextButton(onClick = { showLog = true }) { Text(tr("Последние записи")) }
                         }
                         logNote?.let { body { Note(it) } }
                     }
@@ -980,12 +979,12 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                                 color = Palette.textDim,
                             )
                             Text(
-                                "версия $version",
+                                tr("версия {0}", version),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = Palette.textDim,
                             )
                         }
-                        OutlinedButton(onClick = { showChanges = true }) { Text("Что нового?") }
+                        OutlinedButton(onClick = { showChanges = true }) { Text(tr("Что нового?")) }
                     }
                 }
             }
@@ -1008,7 +1007,7 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
 }
 
 /** The settings, group by group, in their order on the screen. */
-private enum class SettingsGroup(val title: String, val icon: String) {
+private enum class SettingsGroup(private val titleRu: String, val icon: String) {
     CORES("Ядра и подключение", "🔌"),
     STATION("Станция", "🛰"),
     WIDGET("Виджет", "🧩"),
@@ -1016,14 +1015,22 @@ private enum class SettingsGroup(val title: String, val icon: String) {
     NOTIFY("Уведомления", "🔔"),
     SOUNDS("Звуки детектов", "🔊"),
     THEME("Внешний вид", "🎨"),
+    LANGUAGE("Язык", "🌐"),
     SECURITY("Безопасность", "🔒"),
     TRANSFER("Перенос настроек", "📦"),
     LOG("Журнал", "📝"),
     UPDATE("Обновление", "⬆"),
+    ;
+
+    val title: String get() = tr(titleRu)
 }
 
-/** `1 ядро`, `2 ядра`, `5 ядер`. */
+/**
+ * `1 ядро`, `2 ядра`, `5 ядер`. English and Spanish have one form and the plural: the many form,
+ * translated, is theirs; Ukrainian counts as Russian.
+ */
 private fun plural(n: Int, one: String, few: String, many: String): String {
+    if (I18n.lang == "en" || I18n.lang == "es") return if (n == 1) one else many
     val tens = n % 100
     val ones = n % 10
     return when {
@@ -1134,7 +1141,7 @@ private data class Release(val version: String, val lines: List<String>)
 
 /** The app's changelog from its assets, newest version first. */
 private fun readChangelog(context: Context): List<Release> = try {
-    readAssetText(context, "changelog.txt")
+    readAssetText(context, app.moonmobile.text.I18n.changelogName(context))
         .split(Regex("""\n\s*\n"""))
         .mapNotNull { block ->
             val lines = block.trim().lines().filter { it.isNotBlank() }
@@ -1152,7 +1159,7 @@ private fun ChangesDialog(onClose: () -> Unit) {
     val installed = remember { "v" + Session.appVersion(context) }
     MoonDialog(
         onDismissRequest = onClose,
-        title = { Text("Что нового") },
+        title = { Text(tr("Что нового")) },
         text = {
             LazyColumn(
                 modifier = Modifier.heightIn(max = 460.dp),
@@ -1163,7 +1170,7 @@ private fun ChangesDialog(onClose: () -> Unit) {
                     val release = releases[at]
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            release.version + if (release.version == installed) " — установлена" else "",
+                            release.version + if (release.version == installed) tr(" — установлена") else "",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = if (release.version == installed) Palette.accent else Palette.text,
@@ -1171,20 +1178,20 @@ private fun ChangesDialog(onClose: () -> Unit) {
                         for (line in release.lines) ChangeLine(line)
                     }
                 }
-                if (releases.isEmpty()) item { Text("Список изменений не найден.") }
+                if (releases.isEmpty()) item { Text(tr("Список изменений не найден.")) }
             }
         },
-        confirmButton = { TextButton(onClick = onClose) { Text("Закрыть") } },
+        confirmButton = { TextButton(onClick = onClose) { Text(tr("Закрыть")) } },
     )
 }
 
 /** Periods the log is exported for. */
-private val LOG_PERIODS = listOf(
-    3_600_000L to "последний час",
-    6 * 3_600_000L to "6 часов",
-    86_400_000L to "сутки",
-    3 * 86_400_000L to "3 суток",
-    10 * 86_400_000L to "10 суток (всё, что хранится)",
+private val LOG_PERIODS get() = listOf(
+    3_600_000L to tr("последний час"),
+    6 * 3_600_000L to tr("6 часов"),
+    86_400_000L to tr("сутки"),
+    3 * 86_400_000L to tr("3 суток"),
+    10 * 86_400_000L to tr("10 суток (всё, что хранится)"),
 )
 
 /** A file or a setting with its state and one button. */
@@ -1240,21 +1247,21 @@ private fun LockPasswordDialog(mode: String, onClose: () -> Unit) {
         title = {
             Text(
                 when (mode) {
-                    "set" -> "Пароль на вход"
-                    "change" -> "Сменить пароль на вход"
-                    else -> "Убрать пароль на вход"
+                    "set" -> tr("Пароль на вход")
+                    "change" -> tr("Сменить пароль на вход")
+                    else -> tr("Убрать пароль на вход")
                 },
             )
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (needsCurrent) field("Текущий пароль", current) { current = it }
+                if (needsCurrent) field(tr("Текущий пароль"), current) { current = it }
                 if (needsNew) {
-                    field("Новый пароль (от ${AppLock.MIN_PASSWORD} символов)", fresh) { fresh = it }
-                    field("Новый пароль ещё раз", repeat) { repeat = it }
+                    field(tr("Новый пароль (от {0} символов)", AppLock.MIN_PASSWORD), fresh) { fresh = it }
+                    field(tr("Новый пароль ещё раз"), repeat) { repeat = it }
                 }
                 if (mode == "remove") {
-                    Text("Вход по отпечатку и лицу тоже выключится.", style = MaterialTheme.typography.bodySmall)
+                    Text(tr("Вход по отпечатку и лицу тоже выключится."), style = MaterialTheme.typography.bodySmall)
                 }
                 error?.let { Text(it, color = Palette.red, style = MaterialTheme.typography.bodySmall) }
             }
@@ -1264,11 +1271,11 @@ private fun LockPasswordDialog(mode: String, onClose: () -> Unit) {
                 enabled = !busy,
                 onClick = {
                     if (needsNew && fresh.length < AppLock.MIN_PASSWORD) {
-                        error = "Не короче ${AppLock.MIN_PASSWORD} символов"
+                        error = tr("Не короче {0} символов", AppLock.MIN_PASSWORD)
                         return@TextButton
                     }
                     if (needsNew && fresh != repeat) {
-                        error = "Пароли не совпадают"
+                        error = tr("Пароли не совпадают")
                         return@TextButton
                     }
                     busy = true
@@ -1278,9 +1285,9 @@ private fun LockPasswordDialog(mode: String, onClose: () -> Unit) {
                             busy = false
                             val wait = AppLock.waitMs(context)
                             error = if (wait > 0L) {
-                                "Слишком много неверных попыток. Подождите ${(wait + 999L) / 1000L} с."
+                                tr("Слишком много неверных попыток. Подождите {0} с.", (wait + 999L) / 1000L)
                             } else {
-                                "Неверный текущий пароль"
+                                tr("Неверный текущий пароль")
                             }
                             return@launch
                         }
@@ -1291,9 +1298,9 @@ private fun LockPasswordDialog(mode: String, onClose: () -> Unit) {
                         onClose()
                     }
                 },
-            ) { Text(if (mode == "remove") "Убрать" else "Сохранить") }
+            ) { Text(if (mode == "remove") tr("Убрать") else tr("Сохранить")) }
         },
-        dismissButton = { TextButton(onClick = onClose) { Text("Отмена") } },
+        dismissButton = { TextButton(onClick = onClose) { Text(tr("Отмена")) } },
     )
 }
 
@@ -1309,7 +1316,7 @@ private fun SoundRow(label: String, onPlay: () -> Unit, onDelete: (() -> Unit)?)
         Text(label, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         TextButton(onClick = onPlay) { Text("▶") }
         if (onDelete != null) {
-            TextButton(onClick = onDelete) { Text("Удалить", color = Palette.red) }
+            TextButton(onClick = onDelete) { Text(tr("Удалить"), color = Palette.red) }
         }
     }
 }
@@ -1356,21 +1363,19 @@ internal fun AddCoreDialog(snapshot: Snapshot?, onClose: () -> Unit) {
     val checking = started != null && (adding == null || adding.state == "checking")
     MoonDialog(
         onDismissRequest = { if (!checking) onClose() },
-        title = { Text("Добавить подключение к ядру") },
+        title = { Text(tr("Добавить подключение к ядру")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (started == null) {
                     Text(
-                        "Вставьте ключ ядра из Moonbot — тот же, что вставляют в MoonTerminal. " +
-                            "Приложение подключится к ядру и сохранит его в servers.enc, только если " +
-                            "ядро ответит.",
+                        tr("Вставьте ключ ядра из Moonbot — тот же, что вставляют в MoonTerminal. Приложение подключится к ядру и сохранит его в servers.enc, только если ядро ответит."),
                         style = MaterialTheme.typography.labelMedium,
                         color = Palette.textDim,
                     )
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
-                        label = { Text("Название (необязательно)") },
+                        label = { Text(tr("Название (необязательно)")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -1380,7 +1385,7 @@ internal fun AddCoreDialog(snapshot: Snapshot?, onClose: () -> Unit) {
                             key = it
                             error = null
                         },
-                        label = { Text("Ключ ядра") },
+                        label = { Text(tr("Ключ ядра")) },
                         minLines = 3,
                         maxLines = 6,
                         modifier = Modifier.fillMaxWidth(),
@@ -1393,19 +1398,18 @@ internal fun AddCoreDialog(snapshot: Snapshot?, onClose: () -> Unit) {
                             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(10.dp))
                             Text(
-                                "Проверяю соединение с ядром «$title»…" +
+                                tr("Проверяю соединение с ядром «{0}»…", title) +
                                     adding?.text?.takeIf { it.isNotEmpty() }?.let { "\n$it" }.orEmpty(),
                             )
                         }
-                        "saved" -> Text("Ядро «$title» подключено и сохранено в servers.enc. Оно уже на главном экране.")
+                        "saved" -> Text(tr("Ядро «{0}» подключено и сохранено в servers.enc. Оно уже на главном экране.", title))
                         "not_saved" -> Text(
-                            "Ядро «$title» подключилось, но записать servers.enc не удалось: ${adding?.text.orEmpty()}. " +
-                                "Оно работает до следующего подключения.",
+                            tr("Ядро «{0}» подключилось, но записать servers.enc не удалось: {1}. Оно работает до следующего подключения.", title, adding?.text.orEmpty()),
                         )
                         else -> Text(
-                            "Ядро не ответило за 45 секунд" +
+                            tr("Ядро не ответило за 45 секунд") +
                                 adding?.text?.takeIf { it.isNotEmpty() }?.let { ": $it" }.orEmpty() +
-                                ". Ничего не сохранено: проверьте ключ и что ядро запущено.",
+                                tr(". Ничего не сохранено: проверьте ключ и что ядро запущено."),
                         )
                     }
                 }
@@ -1427,21 +1431,21 @@ internal fun AddCoreDialog(snapshot: Snapshot?, onClose: () -> Unit) {
                                 name = reply.json.optString("name", name)
                             } else {
                                 error = when (reply.code) {
-                                    "bad_key" -> "Это не ключ Moonbot, или в нём нет адреса ядра."
-                                    "exists" -> "Ядро с этим ключом уже есть в списке."
-                                    "busy" -> "Другое ядро ещё проверяется, подождите."
-                                    "no_servers_file" -> "Ядра добавляются в servers.enc: подключитесь с ним."
+                                    "bad_key" -> tr("Это не ключ Moonbot, или в нём нет адреса ядра.")
+                                    "exists" -> tr("Ядро с этим ключом уже есть в списке.")
+                                    "busy" -> tr("Другое ядро ещё проверяется, подождите.")
+                                    "no_servers_file" -> tr("Ядра добавляются в servers.enc: подключитесь с ним.")
                                     else -> Session.describeError(reply)
                                 }
                             }
                         }
                     },
-                ) { Text("Подтвердить") }
-                !checking -> TextButton(onClick = onClose) { Text("Готово") }
+                ) { Text(tr("Подтвердить")) }
+                !checking -> TextButton(onClick = onClose) { Text(tr("Готово")) }
             }
         },
         dismissButton = {
-            if (started == null) TextButton(onClick = onClose) { Text("Отмена") }
+            if (started == null) TextButton(onClick = onClose) { Text(tr("Отмена")) }
         },
     )
 }
@@ -1485,8 +1489,8 @@ private fun CoreRow(
             Text(core.name, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 buildString {
-                    append(core.exchange.ifEmpty { "биржа не известна" })
-                    if (core.enabled && !core.active) append(" · выключено в настройках терминала")
+                    append(core.exchange.ifEmpty { tr("биржа не известна") })
+                    if (core.enabled && !core.active) append(tr(" · выключено в настройках терминала"))
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = Palette.textDim,
@@ -1495,9 +1499,9 @@ private fun CoreRow(
             )
             // A restart under way, step by step, and for a few minutes what it came to.
             val stage = when (core.reboot) {
-                "cancelling" -> "перезагрузка: стратегии остановлены, снимаю входы…"
-                "restarting" -> "перезагрузка: жду, пока ядро вернётся…"
-                "starting" -> "перезагрузка: ядро вернулось, запускаю стратегии…"
+                "cancelling" -> tr("перезагрузка: стратегии остановлены, снимаю входы…")
+                "restarting" -> tr("перезагрузка: жду, пока ядро вернётся…")
+                "starting" -> tr("перезагрузка: ядро вернулось, запускаю стратегии…")
                 else -> ""
             }
             if (stage.isNotEmpty()) {
@@ -1534,7 +1538,7 @@ private fun CoreRow(
     if (picking) {
         MoonDialog(
             onDismissRequest = { picking = false },
-            title = { Text("Цвет: ${core.name}") },
+            title = { Text(tr("Цвет: {0}", core.name)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (row in coreColors.chunked(5)) {
@@ -1559,9 +1563,9 @@ private fun CoreRow(
                 TextButton(onClick = {
                     picking = false
                     onChange((override ?: AppPrefs.CoreOverride()).copy(color = null))
-                }) { Text("Как в терминале") }
+                }) { Text(tr("Как в терминале")) }
             },
-            dismissButton = { TextButton(onClick = { picking = false }) { Text("Отмена") } },
+            dismissButton = { TextButton(onClick = { picking = false }) { Text(tr("Отмена")) } },
         )
     }
 }
@@ -1615,31 +1619,25 @@ private fun RebootDialog(core: Core, onClose: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val refusal = when {
-        core.reboot.isNotEmpty() -> "Ядро уже перезагружается."
-        core.status != "ready" -> "Ядро сейчас не подключено: перезагрузить его отсюда нельзя."
+        core.reboot.isNotEmpty() -> tr("Ядро уже перезагружается.")
+        core.status != "ready" -> tr("Ядро сейчас не подключено: перезагрузить его отсюда нельзя.")
         !core.rebootOffered ->
-            "Эта сборка ядра не перезапускается по запросу: нужен MoonBot 7.73 N10 или новее."
+            tr("Эта сборка ядра не перезапускается по запросу: нужен MoonBot 7.73 N10 или новее.")
         else -> null
     }
     MoonDialog(
         onDismissRequest = onClose,
-        title = { Text("Перезагрузить ядро «${core.name}»?") },
+        title = { Text(tr("Перезагрузить ядро «{0}»?", core.name)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (refusal != null) {
                     Text(refusal)
                 } else {
                     Text(
-                        "Приложение по порядку:\n" +
-                            "1. остановит стратегии;\n" +
-                            "2. снимет неисполненные входы. Позиции и их ордера на выход останутся;\n" +
-                            "3. перезапустит ядро;\n" +
-                            "4. когда ядро вернётся, снова запустит стратегии, если они работали.",
+                        tr("Приложение по порядку:\n1. остановит стратегии;\n2. снимет неисполненные входы. Позиции и их ордера на выход останутся;\n3. перезапустит ядро;\n4. когда ядро вернётся, снова запустит стратегии, если они работали."),
                     )
                     Text(
-                        "Сейчас у ядра: ордеров ${core.orders}, из них позиций ${core.positions}. " +
-                            "Обычно это занимает несколько минут. Если ядро не вернётся за 11 минут, " +
-                            "стратегии останутся остановленными.",
+                        tr("Сейчас у ядра: ордеров {0}, из них позиций {1}. Обычно это занимает несколько минут. Если ядро не вернётся за 11 минут, стратегии останутся остановленными.", core.orders, core.positions),
                         style = MaterialTheme.typography.bodySmall,
                         color = Palette.textDim,
                     )
@@ -1659,10 +1657,10 @@ private fun RebootDialog(core: Core, onClose: () -> Unit) {
                             if (reply.ok) onClose() else error = Session.describeError(reply)
                         }
                     },
-                ) { Text("Перезагрузить", color = Palette.red) }
+                ) { Text(tr("Перезагрузить"), color = Palette.red) }
             }
         },
-        dismissButton = { TextButton(onClick = onClose) { Text(if (refusal == null) "Отмена" else "Понятно") } },
+        dismissButton = { TextButton(onClick = onClose) { Text(if (refusal == null) tr("Отмена") else tr("Понятно")) } },
     )
 }
 
@@ -1676,7 +1674,7 @@ internal fun parseHex(text: String): Color? {
 
 /** Writes the two files into a folder the user picked; a line saying what came of it. */
 private fun exportToFolder(context: Context, tree: PickedFolder): String {
-    val export = Session.exportFiles(context).getOrElse { return it.message ?: "Не удалось экспортировать" }
+    val export = Session.exportFiles(context).getOrElse { return it.message ?: tr("Не удалось экспортировать") }
     return try {
         val files = listOf(
             "servers.enc" to readFileBytes(export.serversPath),
@@ -1685,15 +1683,15 @@ private fun exportToFolder(context: Context, tree: PickedFolder): String {
         for ((name, bytes) in files) {
             writeIntoFolder(context, tree, name, bytes, "application/octet-stream")?.let { return it }
         }
-        "Сохранено: servers.enc и settings.toml"
+        tr("Сохранено: servers.enc и settings.toml")
     } catch (e: Exception) {
-        "Не удалось сохранить: ${e.message}"
+        tr("Не удалось сохранить: {0}", e.message)
     }
 }
 
 /** Hands the two files to an app of the user's choice; a line only when it failed. */
 private fun shareExport(context: Context): String? {
-    val export = Session.exportFiles(context).getOrElse { return it.message ?: "Не удалось экспортировать" }
+    val export = Session.exportFiles(context).getOrElse { return it.message ?: tr("Не удалось экспортировать") }
     return try {
         val dir = Platform.cacheRoot(context) + "/export"
         Platform.mkdirs(dir)
@@ -1701,9 +1699,9 @@ private fun shareExport(context: Context): String? {
         val settings = "$dir/settings.toml"
         writeFileBytes(servers, readFileBytes(export.serversPath))
         writeFileText(settings, export.settings)
-        shareFiles(context, listOf(servers, settings), "application/octet-stream", "Настройки MoonMobile")
+        shareFiles(context, listOf(servers, settings), "application/octet-stream", tr("Настройки MoonMobile"))
     } catch (e: Exception) {
-        "Не удалось отправить: ${e.message}"
+        tr("Не удалось отправить: {0}", e.message)
     }
 }
 
@@ -1755,7 +1753,7 @@ private fun ExchangeGroupRow(
         Column(modifier = Modifier.weight(1f).padding(vertical = 8.dp)) {
             Text(title, color = Palette.text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                if (total == 0) "стратегий пока нет" else "выбрано $chosen из $total",
+                if (total == 0) tr("стратегий пока нет") else tr("выбрано {0} из {1}", chosen, total),
                 style = MaterialTheme.typography.labelMedium,
                 color = if (chosen > 0) Palette.accent else Palette.textDim,
             )
@@ -1801,7 +1799,7 @@ private fun ScaleRow(chosen: Float?, auto: Float, onChange: (Float?) -> Unit) {
             )
             OutlinedButton(onClick = { larger?.let(onChange) }, enabled = larger != null) { Text("+") }
         }
-        Choice("Подбирать по экрану (${percent(auto)})", selected = chosen == null) { onChange(null) }
+        Choice(tr("Подбирать по экрану ({0})", percent(auto)), selected = chosen == null) { onChange(null) }
     }
 }
 
@@ -1823,16 +1821,16 @@ private fun WidgetSettings() {
         if (status != null) {
             Text(status, style = MaterialTheme.typography.labelMedium, color = Palette.textDim)
         }
-        Text("Сутки для сделок начинаются в", style = MaterialTheme.typography.bodyMedium)
+        Text(tr("Сутки для сделок начинаются в"), style = MaterialTheme.typography.bodyMedium)
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(onClick = { set(minutes - 30) }) { Text("−30 мин") }
+            OutlinedButton(onClick = { set(minutes - 30) }) { Text(tr("−30 мин")) }
             Text(
                 clockText(minutes),
                 style = MaterialTheme.typography.titleMedium,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.weight(1f),
             )
-            OutlinedButton(onClick = { set(minutes + 30) }) { Text("+30 мин") }
+            OutlinedButton(onClick = { set(minutes + 30) }) { Text(tr("+30 мин")) }
         }
     }
 }
@@ -1987,16 +1985,14 @@ private fun RemoveCoreDialog(core: Core, viaStation: Boolean, onDone: (String?) 
     var error by remember { mutableStateOf<String?>(null) }
     MoonDialog(
         onDismissRequest = { if (!busy) onDone(null) },
-        title = { Text(if (viaStation) "Удалить ядро со станции?" else "Удалить ядро из приложения?") },
+        title = { Text(if (viaStation) tr("Удалить ядро со станции?") else tr("Удалить ядро из приложения?")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     if (viaStation) {
-                        "«${core.name}» будет удалено со станции вместе с его ключом: станция, её бот и " +
-                            "приложение перестанут к нему подключаться. Само ядро и MoonTerminal на компьютере не меняются."
+                        tr("«{0}» будет удалено со станции вместе с его ключом: станция, её бот и приложение перестанут к нему подключаться. Само ядро и MoonTerminal на компьютере не меняются.", core.name)
                     } else {
-                        "«${core.name}» будет удалено из списка ядер на телефоне вместе с его ключом. Само ядро " +
-                            "и MoonTerminal на компьютере не меняются. Вернуть — добавить ядро по ключу заново."
+                        tr("«{0}» будет удалено из списка ядер на телефоне вместе с его ключом. Само ядро и MoonTerminal на компьютере не меняются. Вернуть — добавить ядро по ключу заново.", core.name)
                     },
                 )
                 if (!viaStation && station != null) {
@@ -2007,14 +2003,14 @@ private fun RemoveCoreDialog(core: Core, viaStation: Boolean, onDone: (String?) 
                             enabled = !busy,
                             colors = CheckboxDefaults.colors(checkedColor = Palette.accent),
                         )
-                        Text("Удалить и со станции ${station.text}", style = MaterialTheme.typography.bodyMedium)
+                        Text(tr("Удалить и со станции {0}", station.text), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
                 if (busy) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Palette.accent)
                         Spacer(Modifier.width(8.dp))
-                        Text("Удаляю…", style = MaterialTheme.typography.labelMedium, color = Palette.textDim)
+                        Text(tr("Удаляю…"), style = MaterialTheme.typography.labelMedium, color = Palette.textDim)
                     }
                 }
                 error?.let { Text(it, color = Palette.red, style = MaterialTheme.typography.bodySmall) }
@@ -2029,12 +2025,12 @@ private fun RemoveCoreDialog(core: Core, viaStation: Boolean, onDone: (String?) 
                     scope.launch {
                         val problem = removeCore(context, core, viaStation, if (alsoStation) station else null)
                         busy = false
-                        if (problem == null) onDone("Ядро «${core.name}» удалено.") else error = problem
+                        if (problem == null) onDone(tr("Ядро «{0}» удалено.", core.name)) else error = problem
                     }
                 },
-            ) { Text("Удалить", color = Palette.red) }
+            ) { Text(tr("Удалить"), color = Palette.red) }
         },
-        dismissButton = { TextButton(enabled = !busy, onClick = { onDone(null) }) { Text("Отмена") } },
+        dismissButton = { TextButton(enabled = !busy, onClick = { onDone(null) }) { Text(tr("Отмена")) } },
     )
 }
 
@@ -2046,7 +2042,7 @@ private suspend fun removeCore(
     station: StationClient.Address?,
 ): String? {
     if (viaStation) {
-        val address = StationClient.saved(context) ?: return "Станция не настроена на этом телефоне."
+        val address = StationClient.saved(context) ?: return tr("Станция не настроена на этом телефоне.")
         StationClient.ensureKey(context)?.let { return it }
         StationClient.runJob {
             StationClient.start("station_remove_cores", address) {
@@ -2057,7 +2053,7 @@ private suspend fun removeCore(
         if (station != null) {
             StationClient.ensureKey(context)?.let { return it }
             StationClient.runJob { StationClient.start("station_drop_core", station) { put("core", core.id) } }
-                ?.let { return "Со станции не удалилось: $it" }
+                ?.let { return tr("Со станции не удалилось: {0}", it) }
         }
         val reply = Session.call(JSONObject().put("op", "remove_core").put("core", core.id))
         if (!reply.ok) return Session.describeError(reply)

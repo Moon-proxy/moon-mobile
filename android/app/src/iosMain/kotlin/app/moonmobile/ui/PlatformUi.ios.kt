@@ -51,6 +51,7 @@ import platform.UIKit.UIImage
 import platform.UIKit.UIImagePNGRepresentation
 import platform.UIKit.UIScreen
 import platform.posix.memcpy
+import app.moonmobile.text.tr
 
 @Composable
 actual fun platformContext(): PlatformContext = IosContext
@@ -143,7 +144,7 @@ actual fun rememberSaveAs(mime: String, onPicked: (SaveTarget?) -> Unit): Launch
 
 private fun exportFolder(): String {
     // Exports go where the user can see them: Documents, shown in Files.
-    val folder = Platform.sharedRoot() + "/Экспорт"
+    val folder = Platform.sharedRoot() + tr("/Экспорт")
     Platform.mkdirs(folder)
     return folder
 }
@@ -164,14 +165,14 @@ actual fun writeIntoFolder(context: PlatformContext, folder: PickedFolder, name:
     writeFileBytes(folder.path + "/" + name, bytes)
     null
 } catch (e: Exception) {
-    "Не удалось сохранить: ${e.message}"
+    tr("Не удалось сохранить: {0}", e.message)
 }
 
 actual fun copyToTarget(context: PlatformContext, target: SaveTarget, path: String): String? = try {
     writeFileBytes(target.path, readFileBytes(path))
     null
 } catch (e: Exception) {
-    "Не удалось сохранить: ${e.message}"
+    tr("Не удалось сохранить: {0}", e.message)
 }
 
 actual fun shareFiles(context: PlatformContext, paths: List<String>, mime: String, title: String): String? {
@@ -181,7 +182,7 @@ actual fun shareFiles(context: PlatformContext, paths: List<String>, mime: Strin
 
 @OptIn(ExperimentalForeignApi::class)
 actual fun readFileBytes(path: String): ByteArray {
-    val data = NSData.dataWithContentsOfFile(path) ?: throw IllegalStateException("не удалось прочитать $path")
+    val data = NSData.dataWithContentsOfFile(path) ?: throw IllegalStateException(tr("не удалось прочитать {0}", path))
     return data.toByteArray()
 }
 
@@ -203,7 +204,7 @@ actual fun writeFileBytes(path: String, bytes: ByteArray) {
     } else {
         bytes.usePinned { NSData.create(bytes = it.addressOf(0), length = bytes.size.toULong()) }
     }
-    if (!data.writeToFile(path, true)) throw IllegalStateException("не удалось записать $path")
+    if (!data.writeToFile(path, true)) throw IllegalStateException(tr("не удалось записать {0}", path))
 }
 
 actual fun readAssetText(context: PlatformContext, name: String): String {
@@ -247,8 +248,7 @@ actual fun pendingUpdateVersion(): String? = null
 @Composable
 actual fun UpdateSettingsBody(onInstall: () -> Unit) {
     Text(
-        "На iPhone новая версия ставится из той же программы, которой приложение установлено " +
-            "(Sideloadly или TestFlight).",
+        tr("На iPhone новая версия ставится из той же программы, которой приложение установлено (Sideloadly или TestFlight)."),
         style = MaterialTheme.typography.bodySmall,
         color = Palette.textDim,
     )
@@ -258,9 +258,9 @@ actual fun UpdateSettingsBody(onInstall: () -> Unit) {
 actual fun UpdateDialog(onClose: () -> Unit) {
     MoonDialog(
         onDismissRequest = onClose,
-        title = { Text("Обновление") },
-        text = { Text("На iPhone обновления ставятся через Sideloadly или TestFlight.") },
-        confirmButton = { TextButton(onClick = onClose) { Text("Понятно") } },
+        title = { Text(tr("Обновление")) },
+        text = { Text(tr("На iPhone обновления ставятся через Sideloadly или TestFlight.")) },
+        confirmButton = { TextButton(onClick = onClose) { Text(tr("Понятно")) } },
     )
 }
 
@@ -274,8 +274,8 @@ actual fun canAskBiometrics(): Boolean = Ios.host.biometricsAvailable()
 actual fun biometricAbsentHint(context: PlatformContext, face: Boolean): String? {
     val sensor = Ios.host.biometryKind()
     return when {
-        face && sensor == "face" -> "Face ID не настроен: включите его в настройках устройства."
-        !face && sensor == "finger" -> "Touch ID не настроен: добавьте отпечаток в настройках устройства."
+        face && sensor == "face" -> tr("Face ID не настроен: включите его в настройках устройства.")
+        !face && sensor == "finger" -> tr("Touch ID не настроен: добавьте отпечаток в настройках устройства.")
         else -> null
     }
 }
@@ -283,7 +283,7 @@ actual fun biometricAbsentHint(context: PlatformContext, face: Boolean): String?
 actual fun askBiometrics(context: PlatformContext, onOk: () -> Unit) {
     // Asked only while the settings let it open the app, and checked again when it answers.
     if (!AppLock.opensWith(context).any) return
-    Ios.host.askBiometrics("Вход в MoonMobile") { ok -> if (ok && AppLock.opensWith(context).any) onOk() }
+    Ios.host.askBiometrics(tr("Вход в MoonMobile")) { ok -> if (ok && AppLock.opensWith(context).any) onOk() }
 }
 
 actual fun closeScreen(context: PlatformContext) {}
@@ -328,7 +328,5 @@ actual fun rememberAmbientDark(): Boolean? {
     return dark
 }
 
-actual val ambientNote: String =
-    "Тёмная в темноте, светлая при ярком свете. iPhone не даёт приложениям датчик освещённости, " +
-        "поэтому тема следует за яркостью экрана: включите «Автояркость» (Настройки → Универсальный " +
-        "доступ → Дисплей и размер текста)."
+actual val ambientNote: String get() =
+    tr("Тёмная в темноте, светлая при ярком свете. iPhone не даёт приложениям датчик освещённости, поэтому тема следует за яркостью экрана: включите «Автояркость» (Настройки → Универсальный доступ → Дисплей и размер текста).")

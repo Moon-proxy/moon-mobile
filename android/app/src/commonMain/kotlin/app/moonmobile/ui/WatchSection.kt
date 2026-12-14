@@ -34,6 +34,7 @@ import app.moonmobile.json.JSONObject
 import app.moonmobile.text.fmt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import app.moonmobile.text.tr
 
 /** How often the section asks the station again while it is on screen: its memory moves. */
 private const val REFRESH_MS = 10_000L
@@ -67,18 +68,13 @@ internal fun WatchSection(viaStation: Boolean, cores: List<Core>) {
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
-            "Ядро отдаёт прошлое только свечами: тики есть лишь с момента, когда включён поток сделок, " +
-                "поэтому новый график начинается со свечей. Станция работает круглосуточно — по монетам " +
-                "из этого списка она держит поток включённым и хранит последний час тиков (не больше " +
-                "200 тыс. на монету: у очень активной монеты это может быть меньше часа), и их график " +
-                "сразу открывается тиками. Тики копятся с момента добавления монеты. До 30 монет.",
+            tr("Ядро отдаёт прошлое только свечами: тики есть лишь с момента, когда включён поток сделок, поэтому новый график начинается со свечей. Станция работает круглосуточно — по монетам из этого списка она держит поток включённым и хранит последний час тиков (не больше 200 тыс. на монету: у очень активной монеты это может быть меньше часа), и их график сразу открывается тиками. Тики копятся с момента добавления монеты. До 30 монет."),
             style = small,
             color = Palette.textDim,
         )
         if (!viaStation) {
             Text(
-                "Список работает при подключении через станцию: напрямую телефон слушает рынок, только " +
-                    "пока открыт его график.",
+                tr("Список работает при подключении через станцию: напрямую телефон слушает рынок, только пока открыт его график."),
                 style = small,
                 color = Palette.textDim,
             )
@@ -86,11 +82,11 @@ internal fun WatchSection(viaStation: Boolean, cores: List<Core>) {
         }
         val state = watch
         if (state == null) {
-            Text(error ?: "Спрашиваю станцию…", style = small, color = if (error != null) Palette.terminalRed else Palette.textDim)
+            Text(error ?: tr("Спрашиваю станцию…"), style = small, color = if (error != null) Palette.terminalRed else Palette.textDim)
             return@Column
         }
         MemoryFigures(state)
-        Text("Выбрано ${state.charts.size} из ${state.most}", style = MaterialTheme.typography.bodyMedium, color = Palette.text)
+        Text(tr("Выбрано {0} из {1}", state.charts.size, state.most), style = MaterialTheme.typography.bodyMedium, color = Palette.text)
         val names = remember(cores) { cores.associate { it.id to it.name } }
         for (chart in state.charts) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -140,9 +136,7 @@ private fun MemoryFigures(state: WatchState) {
     val coin = state.coinMostBytes / MB
     val chosen = state.charts.size * coin
     Text(
-        "Память сервера станции. Одна монета — до ${mb(coin)} МБ, выбранные ${state.charts.size} — до " +
-            "${mb(chosen)} МБ, все ${state.most} — до ${mb(state.most * coin)} МБ. Сейчас монеты занимают " +
-            "${mb(state.bytes / MB)} МБ.",
+        tr("Память сервера станции. Одна монета — до {0} МБ, выбранные {1} — до {2} МБ, все {3} — до {4} МБ. Сейчас монеты занимают {5} МБ.", mb(coin), state.charts.size, mb(chosen), state.most, mb(state.most * coin), mb(state.bytes / MB)),
         style = small,
         color = Palette.accent,
     )
@@ -151,10 +145,9 @@ private fun MemoryFigures(state: WatchState) {
     val more = (chosen - state.bytes / MB).coerceAtLeast(0.0)
     val tight = memory.freeMb - more < STATION_FLOOR_MB
     Text(
-        "Свободно на сервере: ${memory.freeMb} из ${memory.totalMb} МБ (шлюз занимает ${memory.usedMb} МБ)." +
+        tr("Свободно на сервере: {0} из {1} МБ (шлюз занимает {2} МБ).", memory.freeMb, memory.totalMb, memory.usedMb) +
             if (tight) {
-                " Выбранным монетам может не хватить: когда свободной памяти остаётся меньше " +
-                    "${STATION_FLOOR_MB.toInt()} МБ, станция укорачивает историю тиков."
+                tr(" Выбранным монетам может не хватить: когда свободной памяти остаётся меньше {0} МБ, станция укорачивает историю тиков.", STATION_FLOOR_MB.toInt())
             } else {
                 ""
             },
@@ -163,7 +156,7 @@ private fun MemoryFigures(state: WatchState) {
     )
     if (state.low) {
         Text(
-            "Серверу не хватало памяти, и станция укоротила историю тиков. Уберите часть монет.",
+            tr("Серверу не хватало памяти, и станция укоротила историю тиков. Уберите часть монет."),
             style = small,
             color = Palette.terminalRed,
         )
@@ -210,14 +203,14 @@ private fun AddMarket(cores: List<Core>, state: WatchState, onToggle: (Long, Str
         value = query,
         onValueChange = { query = it },
         singleLine = true,
-        label = { Text("Добавить монету: BTC, ETHUSDT…") },
+        label = { Text(tr("Добавить монету: BTC, ETHUSDT…")) },
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Search),
         modifier = Modifier.fillMaxWidth(),
     )
     if (searching && found.isEmpty()) {
-        Text("Ищу…", style = MaterialTheme.typography.bodySmall, color = Palette.textDim)
+        Text(tr("Ищу…"), style = MaterialTheme.typography.bodySmall, color = Palette.textDim)
     } else if (query.isNotBlank() && found.isEmpty()) {
-        Text("Не найдено", style = MaterialTheme.typography.bodySmall, color = Palette.textDim)
+        Text(tr("Не найдено"), style = MaterialTheme.typography.bodySmall, color = Palette.textDim)
     }
     val names = remember(cores) { cores.associate { it.id to it.name } }
     for (row in found) {
@@ -255,11 +248,11 @@ private fun mb(value: Double): String = if (value < 10) fmt("%.1f", value) else 
 
 /** What the station holds of a watched market: «тики за 43 мин · 12.4K · 0.3 МБ», or why none. */
 private fun held(chart: WatchedChart): String {
-    if (!chart.known) return "этого ядра на станции нет — монета не слушается"
+    if (!chart.known) return tr("этого ядра на станции нет — монета не слушается")
     val from = chart.fromMs
     val to = chart.toMs
-    if (chart.ticks == 0 || from == null || to == null) return "тиков пока нет"
+    if (chart.ticks == 0 || from == null || to == null) return tr("тиков пока нет")
     val minutes = ((to - from) / 60_000L).coerceAtLeast(0)
     val count = if (chart.ticks >= 1000) fmt("%.1fK", chart.ticks / 1000.0) else chart.ticks.toString()
-    return "тики за $minutes мин · $count · ${mb(chart.bytes / MB)} МБ"
+    return tr("тики за {0} мин · {1} · {2} МБ", minutes, count, mb(chart.bytes / MB))
 }

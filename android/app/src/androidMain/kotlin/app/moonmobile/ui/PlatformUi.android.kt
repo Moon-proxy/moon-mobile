@@ -61,6 +61,7 @@ import app.moonmobile.platform.picked
 import java.io.File
 import java.nio.ByteBuffer
 import kotlinx.coroutines.launch
+import app.moonmobile.text.tr
 
 @Composable
 actual fun platformContext(): PlatformContext = LocalContext.current
@@ -200,19 +201,19 @@ actual fun writeIntoFolder(context: PlatformContext, folder: PickedFolder, name:
     val tree = folder.uri
     val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
     val target = DocumentsContract.createDocument(resolver, parent, mime, name)
-        ?: throw IllegalStateException("не удалось создать $name в выбранной папке")
-    resolver.openOutputStream(target)?.use { it.write(bytes) } ?: throw IllegalStateException("не удалось записать $name")
+        ?: throw IllegalStateException(tr("не удалось создать {0} в выбранной папке", name))
+    resolver.openOutputStream(target)?.use { it.write(bytes) } ?: throw IllegalStateException(tr("не удалось записать {0}", name))
     null
 } catch (e: Exception) {
-    "Не удалось сохранить: ${e.message}"
+    tr("Не удалось сохранить: {0}", e.message)
 }
 
 actual fun copyToTarget(context: PlatformContext, target: SaveTarget, path: String): String? = try {
     context.contentResolver.openOutputStream(target.uri)?.use { out -> File(path).inputStream().use { it.copyTo(out) } }
-        ?: throw IllegalStateException("файл не открылся")
+        ?: throw IllegalStateException(tr("файл не открылся"))
     null
 } catch (e: Exception) {
-    "Не удалось сохранить: ${e.message}"
+    tr("Не удалось сохранить: {0}", e.message)
 }
 
 actual fun shareFiles(context: PlatformContext, paths: List<String>, mime: String, title: String): String? = try {
@@ -226,7 +227,7 @@ actual fun shareFiles(context: PlatformContext, paths: List<String>, mime: Strin
     context.startActivity(Intent.createChooser(send, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     null
 } catch (e: Exception) {
-    "Не удалось отправить: ${e.message}"
+    tr("Не удалось отправить: {0}", e.message)
 }
 
 actual fun readFileBytes(path: String): ByteArray = File(path).readBytes()
@@ -285,13 +286,12 @@ actual fun UpdateSettingsBody(onInstall: () -> Unit) {
         Text(
             when {
                 !Updater.configured ->
-                    "Обновление по воздуху выключено в этой сборке: она подписана не ключом выпусков."
-                next != null -> "Доступна v${next.version}."
-                stage is Updater.Stage.Checking -> "Проверяю…"
+                    tr("Обновление по воздуху выключено в этой сборке: она подписана не ключом выпусков.")
+                next != null -> tr("Доступна v{0}.", next.version)
+                stage is Updater.Stage.Checking -> tr("Проверяю…")
                 stage is Updater.Stage.Failed -> (stage as Updater.Stage.Failed).text
-                stage is Updater.Stage.UpToDate -> "Установлена последняя версия."
-                else -> "Приложение проверяет обновления при запуске, при возвращении в него " +
-                    "(не чаще раза в 10 минут) и каждый час."
+                stage is Updater.Stage.UpToDate -> tr("Установлена последняя версия.")
+                else -> tr("Приложение проверяет обновления при запуске, при возвращении в него (не чаще раза в 10 минут) и каждый час.")
             },
             style = MaterialTheme.typography.bodySmall,
             color = Palette.textDim,
@@ -299,10 +299,10 @@ actual fun UpdateSettingsBody(onInstall: () -> Unit) {
         if (Updater.configured) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (next != null) {
-                    Button(onClick = onInstall) { Text("Установить v${next.version}") }
+                    Button(onClick = onInstall) { Text(tr("Установить v{0}", next.version)) }
                 }
                 OutlinedButton(onClick = { scope.launch { Updater.check(context) } }) {
-                    Text("Проверить")
+                    Text(tr("Проверить"))
                 }
             }
         }
@@ -315,10 +315,9 @@ actual fun canAskBiometrics(): Boolean = LocalContext.current.findActivity() is 
 /** An Android phone may get a fingerprint or a reliable face later: the box stays, with why. */
 actual fun biometricAbsentHint(context: PlatformContext, face: Boolean): String? =
     if (face) {
-        "На этом телефоне недоступно. Android даёт приложениям только надёжное распознавание лица " +
-            "(3D-датчик): лицо через обычную камеру можно обмануть фотографией."
+        tr("На этом телефоне недоступно. Android даёт приложениям только надёжное распознавание лица (3D-датчик): лицо через обычную камеру можно обмануть фотографией.")
     } else {
-        "На телефоне нет сохранённого отпечатка: добавьте его в настройках Android."
+        tr("На телефоне нет сохранённого отпечатка: добавьте его в настройках Android.")
     }
 
 actual fun askBiometrics(context: PlatformContext, onOk: () -> Unit) {
@@ -341,15 +340,15 @@ actual fun askBiometrics(context: PlatformContext, onOk: () -> Unit) {
         },
     )
     val info = BiometricPrompt.PromptInfo.Builder()
-        .setTitle("Вход в MoonMobile")
+        .setTitle(tr("Вход в MoonMobile"))
         .setSubtitle(
             when {
-                opens.finger && opens.face -> "Отпечаток или лицо"
-                opens.face -> "Распознавание лица"
-                else -> "Отпечаток пальца"
+                opens.finger && opens.face -> tr("Отпечаток или лицо")
+                opens.face -> tr("Распознавание лица")
+                else -> tr("Отпечаток пальца")
             },
         )
-        .setNegativeButtonText("Пароль")
+        .setNegativeButtonText(tr("Пароль"))
         .setAllowedAuthenticators(authenticators)
         .build()
     try {
@@ -423,6 +422,5 @@ actual fun rememberAmbientDark(): Boolean? {
     return dark
 }
 
-actual val ambientNote: String =
-    "Тёмная в темноте, светлая при ярком свете: решает датчик освещённости телефона. Меняется, " +
-        "когда новый свет держится несколько секунд. Пока датчик не ответил — как в системе."
+actual val ambientNote: String get() =
+    tr("Тёмная в темноте, светлая при ярком свете: решает датчик освещённости телефона. Меняется, когда новый свет держится несколько секунд. Пока датчик не ответил — как в системе.")

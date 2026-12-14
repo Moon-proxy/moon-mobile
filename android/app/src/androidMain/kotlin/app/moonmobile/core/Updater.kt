@@ -21,6 +21,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import app.moonmobile.json.JSONObject
+import app.moonmobile.text.tr
 
 /**
  * Updates over the air. CI puts every build on the owner's server next to a `version.json`:
@@ -107,7 +108,7 @@ object Updater {
 
     /** Reads `version.json`; a newer build becomes [update]. */
     suspend fun check(context: Context): Stage = withContext(Dispatchers.IO) {
-        if (!configured) return@withContext Stage.Failed("Обновления не настроены в этой сборке").also { stageFlow.value = it }
+        if (!configured) return@withContext Stage.Failed(tr("Обновления не настроены в этой сборке")).also { stageFlow.value = it }
         stageFlow.value = Stage.Checking
         checkedAt = android.os.SystemClock.elapsedRealtime()
         val result = try {
@@ -116,11 +117,11 @@ object Updater {
             val json = JSONObject(text)
             val code = json.optLong("code", 0L)
             val apk = json.optString("apk")
-            if (code <= 0L || apk.isEmpty()) throw IllegalStateException("version.json без номера сборки")
+            if (code <= 0L || apk.isEmpty()) throw IllegalStateException(tr("version.json без номера сборки"))
             // The file lies next to version.json: a plain name, no address elsewhere.
-            if (!APK_NAME.matches(apk)) throw IllegalStateException("version.json: странное имя файла")
+            if (!APK_NAME.matches(apk)) throw IllegalStateException(tr("version.json: странное имя файла"))
             val sha256 = json.optString("sha256").lowercase()
-            if (!SHA256.matches(sha256)) throw IllegalStateException("version.json без контрольной суммы")
+            if (!SHA256.matches(sha256)) throw IllegalStateException(tr("version.json без контрольной суммы"))
             if (code > installedCode(context)) {
                 updateFlow.value = Update(
                     version = json.optString("version"),
@@ -128,7 +129,8 @@ object Updater {
                     url = BuildConfig.UPDATE_URL + apk,
                     sha256 = sha256,
                     size = json.optLong("size", 0L),
-                    notes = json.optString("notes"),
+                    // In the app's language where the manifest has it.
+                    notes = json.optString("notes_${app.moonmobile.text.I18n.lang}").ifEmpty { json.optString("notes") },
                 )
                 Stage.Idle
             } else {
@@ -136,7 +138,7 @@ object Updater {
                 Stage.UpToDate
             }
         } catch (e: Exception) {
-            Stage.Failed("Не удалось проверить: ${e.message ?: e.javaClass.simpleName}")
+            Stage.Failed(tr("Не удалось проверить: {0}", e.message ?: e.javaClass.simpleName))
         }
         stageFlow.value = result
         result
@@ -156,7 +158,7 @@ object Updater {
         val connection = open(url)
         try {
             val code = connection.responseCode
-            if (code != 200) throw IllegalStateException("сервер ответил $code")
+            if (code != 200) throw IllegalStateException(tr("сервер ответил {0}", code))
             return connection.inputStream.bufferedReader().use { it.readText() }
         } finally {
             connection.disconnect()
@@ -173,7 +175,7 @@ object Updater {
             val connection = open(update.url)
             try {
                 val code = connection.responseCode
-                if (code != 200) throw IllegalStateException("сервер ответил $code")
+                if (code != 200) throw IllegalStateException(tr("сервер ответил {0}", code))
                 val total = connection.contentLengthLong.takeIf { it > 0 } ?: update.size
                 val digest = MessageDigest.getInstance("SHA-256")
                 var done = 0L
@@ -193,7 +195,7 @@ object Updater {
                 val sum = digest.digest().joinToString("") { "%02x".format(it) }
                 if (sum != update.sha256) {
                     target.delete()
-                    throw IllegalStateException("контрольная сумма не совпала — файл повреждён")
+                    throw IllegalStateException(tr("контрольная сумма не совпала — файл повреждён"))
                 }
             } finally {
                 connection.disconnect()
@@ -203,7 +205,7 @@ object Updater {
             Result.success(target)
         } catch (e: Exception) {
             target.delete()
-            val text = "Не удалось скачать: ${e.message ?: e.javaClass.simpleName}"
+            val text = tr("Не удалось скачать: {0}", e.message ?: e.javaClass.simpleName)
             stageFlow.value = Stage.Failed(text)
             Result.failure(IllegalStateException(text))
         }

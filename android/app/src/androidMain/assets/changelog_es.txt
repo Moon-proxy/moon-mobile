@@ -1,0 +1,260 @@
+v1.51b
++ Idiomas: inglés, español y ucraniano. La app habla el idioma del teléfono: ruso si el teléfono está en ruso, bielorruso, kazajo, kirguís o tayiko, e inglés si el idioma del teléfono no es ninguno de estos; se puede elegir otro en Ajustes → «Idioma». Están traducidos: las pantallas, los mensajes de los núcleos, la estación y la pasarela, las notificaciones, los textos del gráfico, la exportación del informe, el widget, los diálogos de iOS y esta lista de cambios. A través de la estación la app pedirá actualizar la pasarela: sin ello, el archivo del informe se exporta en ruso.
+~ iPhone y iPad: compilada con Xcode 26 (SDK de iOS 26), como exige la App Store a las nuevas subidas. La app sigue funcionando desde iOS 16 y se instala igual, con Sideloadly.
+~ Pantalla principal: ya no aparece la línea «a través de la estación · N de N conectados» bajo el título MoonMobile. La línea solo aparece cuando algo requiere atención: sin conexión con la estación, conectando o modo demo. Cómo está conectada la app se ve en Ajustes.
+
+v1.50b
++ Tabletas: «2 áreas de trabajo» (Ajustes → Gráfico). En vertical, la sección «Gráfico» se divide en dos: arriba el gráfico y abajo un segundo gráfico completo —con su propio mercado, pestañas, volúmenes, takes, escala, botones y detecciones— o las demás secciones y ajustes de la app. «←» en el gráfico inferior abre las secciones; la pestaña «Gráfico» lo devuelve. En horizontal queda un solo gráfico a pantalla completa. El mismo mercado se puede abrir en ambas áreas.
++ Monedas de la estación (a través de la estación): el gráfico de una moneda de la lista se abre directamente con ticks en lugar de velas. El núcleo da el pasado solo en velas, y los ticks solo existen mientras el flujo de operaciones está activado; la estación funciona las 24 horas, mantiene el flujo activado para las monedas elegidas y guarda la última hora de ticks (no más de 200 mil por moneda). La lista está en Ajustes → Gráfico → «Monedas de la estación»: allí hay un buscador para añadir monedas y, para cada moneda, cuántos ticks se han acumulado; también se puede añadir con ☆ junto al nombre en el gráfico. Hasta 30 monedas. Los ticks se acumulan desde que se añade la moneda. Memoria del servidor de la estación: una moneda, hasta 5 MB; las 30, hasta 152 MB; allí mismo se ve cuánto ocupan ahora las monedas y cuánta memoria queda libre, y las cifras se actualizan cada 10 segundos. Cuando quedan menos de 64 MB libres, la estación acorta el historial por sí sola. La app pedirá actualizar la pasarela en la estación.
++ Informe en horizontal: la fila de la operación muestra los precios de entrada y salida y los importes: cuánta moneda se invirtió y cuánta se obtuvo a la salida (lo invertido más el resultado de la operación, ya descontadas las comisiones). En vertical la fila sigue igual.
+! iPhone y iPad: en «Seguridad» queda una sola casilla, la del sensor que tiene el dispositivo (Face ID o Touch ID). Antes se mostraban las dos y se activaban juntas, aunque un dispositivo con Face ID no tiene huella. Mientras el sensor no esté configurado en el sistema, la casilla está desactivada y lo indica.
+
+v1.49b
+~ MoonTerminal v0.70.4 (antes v0.70.2): cálculo correcto de la ganancia de la orden en mercados coin-margined en el momento de la entrada; el flujo de operaciones pasa a otro núcleo disponible si su fuente se queda en silencio; el número de estrategia ya no se reutiliza; informes: ventana de operaciones y escala del volumen.
+! Transferir la estación desde MoonTerminal: la app respondía «no hay estación en este servidor» cuando el administrador de la estación no es root (el caso habitual, moon). Ahora la estación se encuentra.
+~ Sección «Estación»: cada botón está en su propia fila a todo lo ancho, con el texto centrado y en una línea; la acción principal va rellena, la normal con borde, la poco frecuente como texto y la eliminación en rojo. Se quitaron los puntos suspensivos de los botones: parecían un texto cortado.
+~ Estación: la app entiende los nuevos mensajes de la estación sobre la actualización de Linux en el servidor, una instalación sin terminar y una estación eliminada; los errores de la pasarela nombran el botón necesario.
+! Cuentas y saldo total: una moneda comprada en spot y puesta en una orden de venta se cuenta entera. Para cada moneda se toma el mayor de tres valores: la lista del monedero del exchange, la contabilidad propia del núcleo spot y lo que retienen las órdenes abiertas del núcleo (así se cuenta Hyperliquid, donde el núcleo solo informa del saldo libre).
+! A través de la estación: el gráfico lo dibuja el teléfono, como con la conexión directa. Antes la estación dibujaba cada fotograma y lo enviaba como imagen, por eso el gráfico iba a saltos y se quedaba detrás del dedo. Ahora la estación envía varias veces por segundo solo lo nuevo (operaciones, niveles del libro de órdenes que cambiaron, líneas), y desplazar o estirar el gráfico no espera a la red. Tras instalar esta versión la app pedirá actualizar la pasarela: «Estación» → «Instalar / actualizar la pasarela».
+~ A través de la estación: el ping del núcleo es el camino del teléfono al núcleo (teléfono → estación → núcleo), en la lista de núcleos y en la esquina del gráfico. Antes solo se mostraba el ping de la estación al núcleo, a menudo 1 ms.
+! Informe: el funding abonado a una cuenta con la que trabajan varios núcleos se muestra y se cuenta una vez. Antes lo registraba cada núcleo de la cuenta, y la fila y la suma se duplicaban. La fila queda en el núcleo cuya posición estaba abierta; los núcleos de cuentas distintas no se unen. Lo mismo en los totales, la lista de estrategias, la exportación y el resultado de la sesión en el gráfico.
+~ Gráfico: mientras mantienes la línea de una orden de compra, su texto muestra solo el importe y el número de orden, sin precio (el precio está en la escala).
++ Estrategia: las secciones de ajustes se pliegan tocando el encabezado, como las carpetas de estrategias. Una sección plegada sigue plegada en todas las estrategias y tras reiniciar.
+~ La flecha de plegado es la misma en todas partes: un triángulo dibujado en lugar de un símbolo de la fuente, algo más grande que antes. Grupos de núcleos, lista de núcleos y carpetas de la pestaña «Estrategias», secciones de la estrategia, cuentas. Los encabezados de las secciones de la estrategia ya no muestran el número de campos.
+! Seguridad: la entrada con huella desactivada ya no funciona. Android tiene una sola ventana para toda la biometría: la app no puede pedirle solo la cara o solo la huella y no sabe con qué se abrió. Antes, con «cara» activada, se mostraba la ventana y el teléfono aceptaba en ella la huella aunque su casilla estuviera desmarcada. Ahora la ventana solo se muestra si está activado todo lo que el teléfono puede aceptar en ella. La casilla que no puede funcionar en este teléfono (cara sin sensor 3D) está desactivada y explica por qué; donde el teléfono acepta huella y cara, se activan y desactivan juntas. La fila «Seguridad» de los ajustes muestra con qué se abre realmente la app.
++ Ajustes → «Núcleos y conexión» → lista de núcleos: reinicio del núcleo con la flecha circular a la izquierda del interruptor. La app detiene las estrategias, cancela las entradas no ejecutadas (las posiciones y sus órdenes de salida se mantienen), reinicia el núcleo y, cuando vuelve, inicia de nuevo las estrategias si estaban en marcha. El avance se ve en la fila del núcleo. Se necesita MoonBot 7.73 N10 o posterior; en un núcleo más antiguo la flecha está atenuada y al tocarla explica por qué. A través de la estación la app pedirá actualizar la pasarela.
+! Saldo: se cuentan las monedas del corto en spot. Una estrategia que primero vende y luego recompra (MoonShot de venta con take de recompra) mantiene las monedas en una orden de venta hasta que se ejecuta; el núcleo de Hyperliquid no las muestra en el saldo y la app omitía esas órdenes por completo. Ahora esas monedas se ven en «Cuentas», en el saldo total y en la fila «En monedas» de la tarjeta del núcleo.
++ Ajustes: se ve enseguida cómo está conectada la app. La tarjeta «Núcleos y conexión» empieza con «a través de la estación» o «directo», la tarjeta «Estación» indica si la app está conectada a través de ella y, dentro de «Núcleos y conexión», la primera fila es la marca «● Ahora: a través de la estación …» o «● Ahora: directamente a los núcleos».
++ Tarjeta del núcleo spot: bajo el saldo, la fila «En monedas»: cuánto valen las monedas del núcleo, libres y en órdenes de venta. El «Saldo» de la tarjeta cuenta solo la moneda de la cuenta (USDT, USDC), así que una moneda comprada y puesta a la venta no entraba en él. A través de la estación la fila aparecerá tras actualizar la pasarela.
+! Cuentas y saldo total, Hyperliquid: ahora se ven las monedas spot (USOL, UETH…). Hyperliquid tiene una sola cuenta para spot y futuros, y la app tomaba la lista del monedero de un núcleo de la cuenta, normalmente el de futuros, que no enumera las monedas spot o no conoce su precio, así que desaparecían o pasaban a las «pequeñas». Ahora la lista se pide y se lee a un núcleo de cada mercado (spot, futuros): la moneda se toma con el precio del núcleo que la conoce, y el mismo importe no se cuenta dos veces. A través de la estación la app pedirá actualizar la pasarela.
+! Cuentas: la moneda que retiene una orden de un núcleo spot se cuenta también cuando el núcleo no indicó el mercado, su moneda o su precio. Hyperliquid nombra los mercados spot con números («@151») y el núcleo envía el nombre de la moneda por separado; sin él la orden quedaba sin moneda ni precio, y su moneda se perdía entre las «pequeñas». Ahora va en su propia fila: con el nombre del saldo del núcleo para ese mercado o, si no hay nombre, con el número del mercado; el precio es el de mercado y, sin él, el precio de la propia orden, en la moneda del núcleo. La moneda que retiene una orden se muestra incluso sin precio. A través de la estación, tras actualizar la pasarela: «Estación» → «Instalar / actualizar la pasarela».
+~ Pestaña «Órdenes» y gráfico: el nombre de un mercado numerado se vuelve a pedir al núcleo mientras falte (antes, una sola vez, y el número podía quedarse en pantalla).
+~ Ajustes → lista de núcleos: la fila del núcleo muestra solo el exchange; se quitó el grupo de núcleos.
+
+v1.48b
+# iPhone: los informes, el registro, los ajustes y servers.enc ya no se ven en «Archivos» ni desde un ordenador y no entran en la copia de seguridad del teléfono; en «Archivos» solo queda la carpeta «Exportar» con lo que guardas tú. Los archivos de versiones anteriores se trasladan solos en el primer inicio.
+! La entrada con huella o cara pone a cero el contador de contraseñas erróneas: los errores ajenos previos ya no obligan a esperar.
+! Entrada con la cara: solo reconocimiento seguro (sensor 3D, clase 3 de Android). Una cara vista por la cámara frontal normal se puede engañar con una foto, y la app ya no la acepta: en esos teléfonos se entra con huella o contraseña.
+
+v1.46b
+~ Cuadrícula estática: exactamente 10 celdas de alto; una celda es la décima parte de la escala del gráfico (20%: 2% cada una; 10%: 1% cada una).
+# Compilación: la clave de firma se abre solo en dos pasos y no queda en la máquina; las acciones de GitHub de terceros están fijadas por commit; el token de compilación no es visible para el código que se compila.
+# Comprobación de nuevas versiones de MoonTerminal: el código ajeno se compila sin permiso de escritura en el repositorio; la rama la escribe una tarea aparte.
+# MoonTerminal está fijado por commit: una etiqueta movida detendrá la compilación.
+# Las actualizaciones por aire llegan de las versiones de MoonMobile en GitHub, no de un servidor aparte: la app ya no contiene la dirección de ese servidor.
+# Actualización por aire: el APK solo del mismo sitio que la descripción de la versión y solo con la suma de comprobación coincidente.
+# Contraseña de entrada: tras 5 errores seguidos, una espera de 30 s a 30 min; contraseña nueva, desde 6 caracteres.
+# Con contraseña, la pantalla de la app no se ve en la lista de recientes (Android 13+).
+# Los datos de la app no van a la copia en la nube ni al pasar a un teléfono nuevo.
+# Estación: el nombre del administrador se comprueba antes de entrar en una orden para el servidor.
+# Pasarela: la respuesta de la estación no se descomprime más allá del tamaño permitido.
+
+v1.45b
++ Informes: filtro «Exchanges»: todos o solo los marcados.
++ Ajustes → Gráfico: cuadrícula dinámica o estática, 4 niveles de brillo (por defecto, más brillante que antes), fondo del gráfico: como en el tema, gris oscuro o gris claro.
++ Apariencia: tema «Según el sensor de luz» (en iPhone, según el brillo de la pantalla).
++ Aviso al salir: casilla «No volver a avisar». Para recuperarlo: Ajustes → Notificaciones → «Avisar al salir».
+~ Avisa del vigilante desactivado solo si se desactivó desde el teléfono.
+~ Paso a MoonTerminal v0.70.2: historial del gráfico más profundo (ChartServer del núcleo, MoonBot 7.73 N6 y posteriores), reiniciar el núcleo no borra el historial de los gráficos, el proveedor del mercado no cambia en un corte breve.
+~ «Novedades»: una marca de color en cada punto, texto más corto.
+! Gráfico: el texto de una orden en el borde superior ya no se desplaza a la izquierda: queda junto a su línea, por encima de los textos.
+
+v1.44b
+! Gráfico: Δ1h y Δ24h son el cambio de precio en una hora y en un día, como en el exchange, según las velas del gráfico. Antes, en un movimiento brusco, la subida se infravaloraba mucho.
+
+v1.43b
++ Estrategias: las carpetas se pliegan y despliegan (▾ / ▸), con el número de estrategias al lado.
+~ Gráfico: los textos de órdenes cercanas se superponen a la derecha en vez de desplazarse a la izquierda.
+! Gráfico: Δ1h y Δ24h ya no muestran +0.00% en núcleos que no dan velas.
+
+v1.42b
++ Conexión a través de la estación: las claves de los núcleos solo están en el servidor; el teléfono entra por la pasarela con el SSH de la estación.
++ Estación: transferencia desde MoonTerminal, con hosts.toml o la IP y una orden en el servidor.
++ Núcleos: activar y desactivar sin reconectar, quitar con ✕ (si se quiere, también de la estación).
++ Estrategias: filtro «Todas / Activadas / Desactivadas».
++ Take en el libro de órdenes mueve varias órdenes de entrada a la vez.
+~ Paso a MoonTerminal v0.69.5.
+~ La tarjeta de alerta en el gráfico se mantiene 30 s, como en el terminal.
+~ Estación: un aviso si fail2ban ha cerrado temporalmente la entrada por SSH.
+! Informe: el funding se marca como «Funding» con la estrategia de la posición, no como «Manual»; no cuenta en operaciones ni en la tasa de acierto, sí en la ganancia.
+
+v1.41b
+~ Informe: totales en una cuadrícula uniforme; en vertical, sin «Más / menos» ni «Tasa de acierto».
+~ Informe: «Manual» y «Estrategia N» en lugar de «#0@2».
+~ Spot de Hyperliquid: mercados por moneda («USOL/USDC»), no «@156».
+
+v1.40b
++ Pestaña «Informes» en la pantalla principal: gira con el teléfono; al tocar una operación se abre el gráfico.
+~ «Gráfico» pasó entre «Órdenes» y «Detecciones».
+
+v1.39b
+! Gráfico: Short, Split, Take, Join y Long quedan alineados y no se solapan.
+
+v1.38b
+~ Gráfico: Split y Join solo se ven cuando el mercado tiene una posición.
+~ Pantalla de inicio más sencilla.
+
+v1.37b
+~ El «Saldo total» es igual al «Total» de «Saldos de los exchanges», según los monederos del exchange.
+~ Los monederos se actualizan en segundo plano, como mucho una vez cada 30 s por núcleo.
+
+v1.36b
+~ Saldos de los exchanges: los núcleos de Gate y HTX de una misma cuenta forman un solo bloque, sin contar dos veces.
+
+v1.35b
+~ Saldos de los exchanges: el monedero muestra las monedas con cantidad y valor; la lista la da el propio exchange.
+~ Las órdenes y posiciones no se muestran por separado; USDC cuenta como 1 $.
+
+v1.34b
++ Saldos de los exchanges: cada cuenta es un bloque propio; al tocarla se despliegan monederos y órdenes, al mantenerla se le pone nombre.
+
+v1.33b
++ El «Saldo total» abre «Saldos de los exchanges»: cuentas con la suma, fondos libres, PnL, monedas y posiciones.
+~ Los núcleos de una cuenta son una sola cuenta; las monedas pequeñas en una fila.
+
+v1.32b
+! La app ya no se cierra al abrir el informe (error de v1.31b).
+
+v1.31b
+! Informe, mercados, detecciones y órdenes: las filas idénticas ya no cierran la app.
+
+v1.30b
++ Tras un cierre inesperado, el siguiente inicio muestra la causa y la escribe en el registro.
+~ Join y Split funcionan mientras el dedo mantiene el take.
+! Registro: las líneas de la propia app ya no se pierden.
+# El código es abierto: la clave de firma y el acceso al servidor de actualizaciones pasaron a los secretos de compilación.
+
+v1.29b
++ Tarjeta de posición: Entry, Mark, PNL, Liq. price.
++ Join y Split de takes (Ajustes → Gráfico).
+~ Las líneas de órdenes empiezan en la cruz de colocación; la entrada es tenue hasta ejecutarse, con un punto de ejecución.
+~ El botón «P» y su lista se rehicieron; los textos de los takes se superponen en vez de desplazarse.
+! Los ticks no parpadean al arrastrar, los textos del libro de órdenes no se solapan, mantener una línea sin moverla no mueve la orden.
+
+v1.28b
++ La rueda del ratón hace zoom en el gráfico.
++ «Ses:»: el resultado de las operaciones cerradas en la moneda; se reinicia en Ajustes → Gráfico.
++ La pantalla no se apaga mientras la app está abierta.
+~ Escala al abrir: según el movimiento del precio en una hora; el centro del gráfico no salta.
+~ Órdenes: tamaño en la moneda del mercado, ganancia no realizada en % y en importe.
+~ Las notificaciones del mismo tipo se agrupan en una; precios sin dígitos de más.
+! Mover un take desde otro terminal ya no dice «orden no encontrada».
+! iPad: cierre inesperado al arrastrar una orden límite.
+
+v1.27b
++ iPhone y iPad: widget para la pantalla de inicio (de prueba).
+~ Tabletas: núcleos, órdenes, detecciones y estrategias en dos columnas.
+~ El botón de actualización va enmarcado y parpadea suavemente; la última operación en el gráfico, con porcentaje.
+
+v1.26b
++ Android: widget para el escritorio: núcleos conectados, posiciones, operaciones de 24 horas.
++ Gráfico: al elegir el % del take se ve dónde quedará.
++ Búsqueda de mercados: «Liquidez» quita los mercados con un volumen inferior a 5 000 USDT por hora.
+~ El ping es verde hasta 250 ms (Hyperliquid, hasta 1000 ms) y rojo por encima.
+~ Android: con dos dedos el gráfico se estira a la vez en tiempo y precio.
+! iPhone y iPad: Face ID ya no se pide una y otra vez.
+
+v1.25b
++ Ajustes → Estación: instalar la estación de MoonTerminal en tu propio servidor Linux desde el teléfono.
++ Estación: estado, envío de núcleos, bot de Telegram, flujo de operaciones, actualización automática, eliminación.
+# Estación: tras la instalación, entrada solo con clave; la contraseña y root por SSH quedan cerrados.
+
+v1.24b
++ Apariencia: «Escala de la interfaz» del 85% al 200%.
++ Órdenes: botón «✋ Manuales».
+~ Pantalla ancha: listas en dos columnas.
+~ El gráfico se abre con una escala según el movimiento del precio; la escala manual se mantiene mientras el gráfico está abierto.
+~ El ojo oculta también las IP de los servidores; todas las pestañas de gráficos reciben las operaciones sin cortes.
+! iPhone y iPad: botones en los diálogos, teclado en la búsqueda, giro del gráfico.
+
+v1.23b
+~ Todas las pantallas pasaron al código común con iOS.
+
+v1.22b
+~ Conexión, sesión, ajustes y notificaciones, en el código común con iOS.
+
+v1.21b
+~ El proyecto se rehízo para un código común con iOS (Kotlin Multiplatform).
+
+v1.20b
+~ La exportación del informe a Excel y CSV la hace el puente, común para Android e iOS.
+
+v1.19b
+~ Las notificaciones y los sonidos de detecciones los decide el puente, común para Android e iOS.
+
+v1.18b
++ Ajustes → Gráfico: detecciones completas o compactas.
+~ Tarjeta de detección: la moneda entera, los segundos bajo el porcentaje; volatilidad hasta las décimas.
+~ Precio de marca: desde que se abre el gráfico, con datos del núcleo.
+
+v1.17b
++ Precio de marca en futuros, con una línea naranja, como en Moonbot.
++ Ajustes por grupos; grupo «Gráfico»: precio de marca, liquidaciones, flujo de operaciones.
+~ Liquidaciones, con puntos amarillos.
+
+v1.16b
+! La línea en futuros vuelve a ser el precio de marca del núcleo, no el precio spot.
+
+v1.15b
++ Búsqueda de mercados: ranking del intervalo elegido, filtro «Exchanges».
++ Informe: aviso para un periodo vacío, botón «Emulador».
++ Cabecera de detecciones: volatilidad en 3h, 1h y 15m.
+~ Push: estrategias por exchange; las actualizaciones se comprueban al volver a la app y cada hora.
+! Los volúmenes al pie del gráfico ya no desaparecen.
+
+v1.14b
++ Tarjetas de detección: cambio desde la detección, estrategia y texto.
++ «¿Qué hay de nuevo?» en los ajustes.
+~ «Cerrar» en lugar de «Desconectar»: cierra las conexiones y la app.
+~ El registro, en Ajustes → Registro.
+
+v1.13b
++ Informe: filtros por moneda y estrategia, exportación a Excel y CSV, carga de operaciones desde los núcleos.
+~ Página de inicio y contraseña de servers.enc con el estilo de la pantalla de entrada.
+
+v1.12b
++ Actualización por aire.
+
+v1.11b
++ Línea de liquidación de tu propia posición.
+~ El gráfico se mueve con suavidad.
+
+v1.10b
++ Informe de operaciones, como en MoonTerminal; la última operación junto a las pestañas del gráfico.
++ Puntos de entrada y salida en el gráfico, registro en archivos, sonidos propios de detecciones.
+~ Pantalla de entrada con el estilo del logotipo; sin push sobre el trading manual.
+
+v1.09b
++ Página de inicio: tu propia lista de núcleos o transferencia desde MoonTerminal.
+# Contraseña de entrada, huella y cara.
+
+v1.08b
++ Tabletas y teléfonos plegables.
+! Los sonidos de detecciones se oyen; saldo en la moneda del margen.
+
+v1.07b
++ Stop/Start en el panel de posiciones; precio de marca y liquidaciones en el gráfico.
+~ Ping de los núcleos cada 5 s; Order app sin marcar: todas las órdenes.
+
+v1.06b
++ Órdenes propias en el panel de posiciones, control de órdenes del bot (vigilante), aviso al salir, sonidos de detecciones.
+
+v1.05b
++ Saldo libre sobre las detecciones; cancelar órdenes colocadas con una cruz.
+
+v1.04b
++ Saldo junto a las pestañas del gráfico; avisos de límites de API.
+
+v1.03b
++ Aviso sobre la cuota de HyperLiquid.
+! La barra superior del gráfico vuelve a funcionar.
+
+v1.02b
++ Núcleos por servidores y exchanges, añadir un núcleo por su clave.
+! Exportación de ajustes.
+
+v1.01b
+~ Descripción y controles en el README.
+
+v1.0b
++ Primera versión: núcleos, estrategias, órdenes, detecciones, gráfico, trading desde el gráfico.

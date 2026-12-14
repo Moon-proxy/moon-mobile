@@ -421,6 +421,7 @@ impl Engine {
         format: crate::export::ExportFormat,
         path: &str,
         tz: &str,
+        lang: &str,
     ) -> ApiResult<Value> {
         let mut trades = Vec::new();
         // Where the next page starts is the report's to say: it leaves rows out of a page
@@ -444,9 +445,9 @@ impl Engine {
         let names = Arc::clone(&self.shared.core_names.lock().unwrap_or_else(|e| e.into_inner()));
         let zone = crate::export::zone(tz);
         let bytes = match format {
-            crate::export::ExportFormat::Csv => crate::export::csv(&trades, &names, zone),
+            crate::export::ExportFormat::Csv => crate::export::csv(lang, &trades, &names, zone),
             crate::export::ExportFormat::Xlsx => {
-                crate::export::xlsx(&trades, &names, zone).map_err(|e| ApiError::new("internal", e))?
+                crate::export::xlsx(lang, &trades, &names, zone).map_err(|e| ApiError::new("internal", e))?
             }
         };
         std::fs::write(path, bytes).map_err(|e| ApiError::new("io", format!("{path}: {e}")))?;
@@ -2930,6 +2931,7 @@ fn handle(
         }
         Call::Rank { .. }
         | Call::Keep { .. }
+        | Call::Lang { .. }
         | Call::Watch
         | Call::WatchSet { .. }
         | Call::Figures { .. }

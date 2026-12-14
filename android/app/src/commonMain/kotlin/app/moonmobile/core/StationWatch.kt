@@ -4,6 +4,7 @@ import app.moonmobile.json.JSONArray
 import app.moonmobile.json.JSONObject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import app.moonmobile.text.tr
 
 /** One market the station keeps trades of, and what it holds of it now. */
 data class WatchedChart(
@@ -79,14 +80,14 @@ object StationWatch {
         val listed = known.charts.map { it.core to it.market }
         if (known.has(core, market)) {
             val reply = set(listed - (core to market))
-            return if (reply.ok) "$title убрана из монет станции" else Session.describeError(reply)
+            return if (reply.ok) tr("{0} убрана из монет станции", title) else Session.describeError(reply)
         }
         if (listed.size >= known.most) {
-            return "У станции уже ${known.most} монет из ${known.most}. Уберите лишнюю: Настройки → График → Монеты станции."
+            return tr("У станции уже {0} монет из {1}. Уберите лишнюю: Настройки → График → Монеты станции.", known.most, known.most)
         }
         val reply = set(listed + (core to market))
         return if (reply.ok) {
-            "Станция копит тики по $title: через час график будет открываться с часом тиков"
+            tr("Станция копит тики по {0}: через час график будет открываться с часом тиков", title)
         } else {
             Session.describeError(reply)
         }

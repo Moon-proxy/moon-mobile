@@ -7,6 +7,7 @@ import android.net.Uri
 import app.moonmobile.platform.PickedFile
 import android.provider.OpenableColumns
 import java.io.File
+import app.moonmobile.text.tr
 
 /**
  * Detect sounds as MoonTerminal plays them: the sound a strategy chose, by name or by Moonbot's
@@ -173,12 +174,12 @@ actual object Sounds {
         } ?: "sound.wav"
         name = name.replace('/', '_').replace('\\', '_')
         if (name.substringAfterLast('.', "").lowercase() !in extensions) {
-            throw IllegalArgumentException("нужен файл wav, mp3, ogg, m4a, aac или flac")
+            throw IllegalArgumentException(tr("нужен файл wav, mp3, ogg, m4a, aac или flac"))
         }
         val target = File(folder(context), name)
         resolver.openInputStream(uri)?.use { input ->
             target.outputStream().use { input.copyTo(it) }
-        } ?: throw IllegalStateException("файл не открылся")
+        } ?: throw IllegalStateException(tr("файл не открылся"))
         // A file named like a missing sound is that sound now.
         load(context)
         val (stem, number) = nameOf(target)
@@ -206,7 +207,7 @@ actual object Sounds {
             if (c.moveToFirst()) c.getString(0) else null
         } ?: "sound.wav"
         val extension = picked.substringAfterLast('.', "").lowercase()
-        if (extension !in extensions) throw IllegalArgumentException("нужен файл wav, mp3, ogg, m4a, aac или flac")
+        if (extension !in extensions) throw IllegalArgumentException(tr("нужен файл wav, mp3, ogg, m4a, aac или flac"))
         val safe = name.replace('/', '_').replace('\\', '_').trim()
         val stem = if (safe.toIntOrNull() != null) {
             "${safe}_" + picked.substringBeforeLast('.').replace('/', '_').replace('\\', '_')
@@ -215,7 +216,7 @@ actual object Sounds {
         }
         val target = File(folder(context), "$stem.$extension")
         resolver.openInputStream(uri)?.use { input -> target.outputStream().use { input.copyTo(it) } }
-            ?: throw IllegalStateException("файл не открылся")
+            ?: throw IllegalStateException(tr("файл не открылся"))
         load(context)
         setMissing(context, missingFlow.value - name)
         Result.success(target.name)
