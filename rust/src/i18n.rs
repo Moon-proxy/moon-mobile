@@ -51,15 +51,20 @@ struct Table {
 
 fn table(at: usize) -> &'static Table {
     static LOADED: [OnceLock<Table>; 3] = [OnceLock::new(), OnceLock::new(), OnceLock::new()];
-    LOADED[at].get_or_init(|| {
-        let exact = parse(TABLES[at].1);
-        let patterns = exact
+    LOADED[at].get_or_init(|| Table::of(parse(TABLES[at].1)))
+}
+
+impl Table {
+    fn of(exact: HashMap<String, String>) -> Table {
+        let mut patterns: Vec<(Pattern, String)> = exact
             .iter()
             .filter(|(key, _)| key.contains('{'))
             .filter_map(|(key, value)| Pattern::of(key).map(|pattern| (pattern, value.clone())))
             .collect();
+        // The one that says most first: "{0} МБ" would take any text that ends so.
+        patterns.sort_by(|a, b| b.0.said().cmp(&a.0.said()).then_with(|| a.1.cmp(&b.1)));
         Table { exact, patterns }
-    })
+    }
 }
 
 /// The lines of a table file: Russian, a tab, the translation. Blank lines and lines starting
@@ -168,6 +173,11 @@ struct Pattern {
 }
 
 impl Pattern {
+    /// How much of a text the pattern fixes: the length of its literal pieces.
+    fn said(&self) -> usize {
+        self.pieces.iter().map(|piece| piece.chars().count()).sum()
+    }
+
     /// `None` for a text whose values stand side by side: nothing would tell them apart.
     fn of(key: &str) -> Option<Self> {
         let mut pieces = vec![String::new()];
@@ -228,13 +238,7 @@ mod tests {
     use std::collections::HashMap;
 
     fn table(lines: &str) -> Table {
-        let exact = parse(lines);
-        let patterns = exact
-            .iter()
-            .filter(|(key, _)| key.contains('{'))
-            .filter_map(|(key, value)| Pattern::of(key).map(|pattern| (pattern, value.clone())))
-            .collect();
-        Table { exact, patterns }
+        Table::of(parse(lines))
     }
 
     #[test]
@@ -256,6 +260,25 @@ mod tests {
         assert_eq!(translate_in(&table, "Что-то новое"), "Что-то новое", "unknown stays Russian");
         assert_eq!(translate_in(&table, "Пусто"), "Пусто", "a line with no translation is none");
         assert!(!table.exact.contains_key("# a note"));
+    }
+
+    #[test]
+    fn the_bridges_own_words_read_in_every_language() {
+        let en = super::table(0);
+        assert_eq!(translate_in(en, "Ядро Bin-FUT потеряло связь"), "Core Bin-FUT lost connection");
+        assert_eq!(
+            translate_in(en, "Сервер недоступен. Проверьте адрес, порт SSH и сеть. Подробности: timed out"),
+            "The server is unreachable. Check the address, the SSH port and the network. Details: timed out"
+        );
+        // "{0} МБ" would take it too: the pattern that fixes more of the text wins.
+        assert_eq!(
+            translate_in(en, "Свободно 120 МБ оперативной памяти. Ядра: A, B"),
+            "120 MB of RAM free. Cores: A, B"
+        );
+        let uk = super::table(2);
+        assert_eq!(translate_in(uk, "Станция не отвечает."), "Станція не відповідає.");
+        assert_eq!(super::tr_for("es", "Цена входа"), "Precio de entrada");
+        assert_eq!(super::tr_for("ru", "Цена входа"), "Цена входа");
     }
 
     #[test]

@@ -31,7 +31,9 @@ use std::io::{Read, Write};
 ///    before this does not know the calls.
 /// 6: a watched market's trades are bounded in memory, and `watch` says what they take; a
 ///    gateway before this would leave the app's memory figures empty.
-pub const PROTOCOL: u32 = 6;
+/// 7: the report file is written in the phone's language (`ReportFile::lang`); one before this
+///    writes it in Russian whatever the phone speaks.
+pub const PROTOCOL: u32 = 7;
 
 /// Where the gateway's binary lives on the server.
 pub const BINARY: &str = "/opt/moonmobile/bin/moonmobile-gateway";

@@ -163,6 +163,8 @@ private class Tables(val exact: Map<String, String>, val patterns: List<Pair<Pat
             val patterns = exact.entries.filter { '{' in it.key }.mapNotNull { (key, value) ->
                 Pattern.of(key)?.let { it to value }
             }
+                // The one that says most first: "{0} МБ" would take any text that ends so.
+                .sortedByDescending { it.first.said }
             return Tables(exact, patterns)
         }
 
@@ -191,6 +193,9 @@ private class Tables(val exact: Map<String, String>, val patterns: List<Pair<Pat
 
 /** A text with values: the literal pieces between its {n}, and the order the values come in. */
 private class Pattern(private val pieces: List<String>, private val slots: List<Int>) {
+    /** How much of a text the pattern fixes: the length of its literal pieces. */
+    val said: Int = pieces.sumOf { it.length }
+
     /** The values of [text] by their index when it reads as this pattern; null when it does not. */
     fun matches(text: String): List<String>? {
         val first = pieces.first()
