@@ -306,6 +306,12 @@ pub enum Call {
     /// Keep these charts' markets streaming though they are not drawn: the chart tabs in the
     /// background. Replaces the previous list. Read-only; served off the owner.
     Keep { charts: Vec<ChartRef> },
+    /// The markets whose trades are kept around the clock, so their charts open on ticks, with
+    /// how much each holds and the host's memory (`watch`). Read-only; served off the owner.
+    Watch,
+    /// Replace that list, at most `watch::MOST` markets; it is kept across restarts. Answers as
+    /// `Watch` does. Served off the owner, which picks the list up on its next pass.
+    WatchSet { charts: Vec<ChartRef> },
     /// How far these markets moved over `interval` and the day's volume, as the ranking measures
     /// them. Read-only; served off the owner.
     Figures {
@@ -470,6 +476,11 @@ pub struct ChartRequest {
     /// The grid's lie and brightness and the background (Settings → График).
     #[serde(default)]
     pub grid: crate::chart::GridLook,
+    /// Which of the screen's chart areas the frame is for: a tablet may show two charts at once,
+    /// and the same market in both. Each area keeps its own price window and asks for its own
+    /// stretch of time.
+    #[serde(default)]
+    pub pane: u8,
 }
 
 /// An own line being dragged.

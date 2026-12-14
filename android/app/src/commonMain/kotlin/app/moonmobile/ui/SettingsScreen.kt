@@ -93,6 +93,7 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
     val uiScale by AppPrefs.uiScale.collectAsState()
     // What the app picks by itself; the platform's density lies under the app's scaled one.
     val autoScale = autoUiScale(smallestScreenWidthDp())
+    val tablet = isTablet()
     val notify by AppPrefs.notify.collectAsState()
     var allowed by remember { mutableStateOf(Notifier.allowed(context)) }
     val ask = rememberNotificationPermission { allowed = Notifier.allowed(context) }
@@ -517,6 +518,22 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                                 ChartPrefs.setJoinSplit(context, it)
                             }
                         }
+                        // A phone has no room for two areas: the box is a tablet's.
+                        if (tablet) {
+                            body(key = "chart-two-areas") {
+                                Check(
+                                    "2 рабочие области",
+                                    chartPrefs.twoAreas,
+                                    hint = "На планшете в вертикальном положении раздел «График» делится пополам: " +
+                                        "сверху график, снизу второй график либо остальные разделы и настройки. " +
+                                        "У второго графика свои вкладки, объёмы, тейки и масштаб. «←» в нижнем " +
+                                        "графике открывает разделы, вкладка «График» в них возвращает его. " +
+                                        "В горизонтальном положении — один график на весь экран.",
+                                ) { ChartPrefs.setTwoAreas(context, it) }
+                            }
+                        }
+                        body(key = "chart-watch-head") { SubHeading("Монеты станции") }
+                        body(key = "chart-watch") { WatchSection(appState.viaStation, snapshot?.cores.orEmpty()) }
                         body(key = "chart-grid") { SubHeading("Сетка") }
                         body(key = "chart-grid-dynamic") {
                             Choice("Динамическая — линии на круглых ценах и времени, едут вместе с графиком", selected = !chartPrefs.gridStatic) {
@@ -828,26 +845,30 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                         val kinds = AppLock.kinds(context)
                         val opens = AppLock.opensWith(lock, kinds)
                         val together = kinds.finger && kinds.face
-                        body {
+                        // A kind the prompt does not take keeps its box, disabled and saying why,
+                        // unless the device has no sensor for it at all: then there is no box.
+                        val noFinger = if (kinds.finger) null else biometricAbsentHint(context, face = false)
+                        val noFace = if (kinds.face) null else biometricAbsentHint(context, face = true)
+                        if (kinds.finger || noFinger != null) body {
                             Check(
                                 "Вход по отпечатку пальца",
                                 opens.finger,
                                 hint = when {
                                     !lock.passwordSet -> "Сначала задайте пароль на вход: без него отпечаток не включить."
-                                    !kinds.finger -> "На телефоне нет сохранённого отпечатка: добавьте его в настройках Android."
+                                    noFinger != null -> noFinger
                                     together -> "Вместо пароля; пароль остаётся запасным способом. На этом телефоне Android сам выбирает между отпечатком и лицом, поэтому они включаются и выключаются вместе."
                                     else -> "Вместо пароля; пароль остаётся запасным способом."
                                 },
                                 enabled = lock.passwordSet && kinds.finger,
                             ) { on -> AppLock.setBiometrics(context, on, if (together) on else lock.face && kinds.face) }
                         }
-                        body {
+                        if (kinds.face || noFace != null) body {
                             Check(
                                 "Вход по лицу",
                                 opens.face,
                                 hint = when {
                                     !lock.passwordSet -> "Сначала задайте пароль на вход: без него лицо не включить."
-                                    !kinds.face -> "На этом телефоне недоступно. Android даёт приложениям только надёжное распознавание лица (3D-датчик): лицо через обычную камеру можно обмануть фотографией."
+                                    noFace != null -> noFace
                                     together -> "Включается и выключается вместе с отпечатком. Лицо Android предложит, только если распознавание надёжное (3D-датчик)."
                                     else -> "Вместо пароля; пароль остаётся запасным способом."
                                 },

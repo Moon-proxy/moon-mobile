@@ -37,6 +37,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -76,6 +78,8 @@ internal data class ReportRow(
     val currency: String,
     val volume: Double?,
     val reason: String,
+    /** What the trade went in with, in [currency]; with [native] it gives what it came out with. */
+    val spent: Double? = null,
     /**
      * A funding payment, not a trade: money paid or received for holding a position. The core
      * files it without a strategy, as if placed by hand; [position] names the strategy of the
@@ -149,6 +153,7 @@ internal fun parseRows(json: JSONObject): List<ReportRow> {
             currency = text("currency"),
             volume = number("volume_usdt"),
             reason = text("sellreason").ifEmpty { text("reason") },
+            spent = number("spent_native"),
             funding = text("reason") == "funding",
             position = text("position_strategy").ifEmpty { null },
         )
@@ -330,8 +335,12 @@ internal fun ReportPanel(
     }
 
     val shape = RoundedCornerShape(8.dp)
+    // On its side the panel has room for a trade's prices and amounts; upright it has not.
+    var wide by remember { mutableStateOf(false) }
+    val wideFrom = with(LocalDensity.current) { WIDE_ROW_FROM.toPx() }
     Column(
         modifier = modifier
+            .onSizeChanged { wide = it.width > it.height && it.width >= wideFrom }
             .clip(shape)
             .background(Palette.chartPanelHead.copy(alpha = 0.98f))
             .border(1.dp, Palette.chartEdge, shape),
@@ -488,7 +497,7 @@ internal fun ReportPanel(
             // The key comes with the row (withKeys): a key twice in a lazy list ends the app, and
             // a list of keys apart from the rows can lag behind them.
             items(rows, key = { it.key }) { row ->
-                TradeRow(row, byId[row.core]) {
+                TradeRow(row, byId[row.core], wide) {
                     if (row.market.isNotEmpty()) {
                         onPick(row.core, row.market)
                         onClose?.invoke()
@@ -714,8 +723,35 @@ private fun Figure(figure: TotalFigure, modifier: Modifier = Modifier) {
     }
 }
 
+/** The panel's width from which a trade's row also shows its prices and amounts. */
+private val WIDE_ROW_FROM = 560.dp
+
+/** `3 048.39`, `12.5K`, `1.20M`: an amount of the trade's own currency. */
+private fun dealAmount(value: Double): String {
+    val abs = kotlin.math.abs(value)
+    return when {
+        abs >= 1_000_000 -> fmt("%.2fM", value / 1_000_000)
+        abs >= 100_000 -> fmt("%.1fK", value / 1_000)
+        abs >= 1 -> fmt("%.2f", value)
+        else -> fmt("%.6f", value)
+    }
+}
+
+/** A caption over a figure, in the middle of a wide trade row. */
 @Composable
-private fun TradeRow(row: ReportRow, core: Core?, onClick: () -> Unit) {
+private fun RowFigure(title: String, value: String) {
+    Column(modifier = Modifier.padding(start = 14.dp), horizontalAlignment = Alignment.End) {
+        Text(title, fontSize = 10.sp, color = Palette.textDim, maxLines = 1)
+        Text(value, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = Palette.chartStrong, maxLines = 1)
+    }
+}
+
+/**
+ * One trade. [wide] — the panel lies on its side — adds, between the trade and its result, the
+ * entry and exit prices, and what the trade went in with and came out with in its own currency.
+ */
+@Composable
+private fun TradeRow(row: ReportRow, core: Core?, wide: Boolean, onClick: () -> Unit) {
     val money = row.usdt
     val color = when {
         money != null -> if (money < 0) Palette.terminalRed else Palette.terminalGreen
@@ -786,6 +822,23 @@ private fun TradeRow(row: ReportRow, core: Core?, onClick: () -> Unit) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+        if (wide && !row.funding) {
+            val entry = row.buy?.takeIf { it > 0 }
+            val exit = row.sell?.takeIf { it > 0 }
+            if (entry != null && exit != null) {
+                RowFigure("Вход → выход", formatPrice(entry) + " → " + formatPrice(exit))
+            }
+            // What came out is what went in plus the result: the report's money is net of fees.
+            val spent = row.spent?.takeIf { it > 0 }
+            val result = row.native
+            if (spent != null && result != null) {
+                RowFigure(
+                    "Вложено → получено" + if (row.currency.isNotEmpty()) ", ${row.currency}" else "",
+                    dealAmount(spent) + " → " + dealAmount(spent + result),
+                )
+            }
+            Spacer(Modifier.width(14.dp))
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(

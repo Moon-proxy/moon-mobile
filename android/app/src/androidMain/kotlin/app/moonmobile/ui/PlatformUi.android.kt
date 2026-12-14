@@ -312,6 +312,15 @@ actual fun UpdateSettingsBody(onInstall: () -> Unit) {
 @Composable
 actual fun canAskBiometrics(): Boolean = LocalContext.current.findActivity() is FragmentActivity
 
+/** An Android phone may get a fingerprint or a reliable face later: the box stays, with why. */
+actual fun biometricAbsentHint(context: PlatformContext, face: Boolean): String? =
+    if (face) {
+        "На этом телефоне недоступно. Android даёт приложениям только надёжное распознавание лица " +
+            "(3D-датчик): лицо через обычную камеру можно обмануть фотографией."
+    } else {
+        "На телефоне нет сохранённого отпечатка: добавьте его в настройках Android."
+    }
+
 actual fun askBiometrics(context: PlatformContext, onOk: () -> Unit) {
     val activity = context.findActivity() as? FragmentActivity ?: return
     // The prompt takes whichever reliable biometric the phone has, so it is shown only when all

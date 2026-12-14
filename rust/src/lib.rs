@@ -21,6 +21,7 @@ pub mod gateway;
 mod export;
 mod frame;
 mod reboot;
+mod watch;
 #[cfg(feature = "ffi")]
 mod ffi;
 #[cfg(feature = "android")]
@@ -198,6 +199,8 @@ pub fn call(request: &str) -> String {
             render(Ok(engine.rank(&cores, by, interval, limit)))
         }
         Call::Keep { charts } => render(Ok(engine.keep(&charts))),
+        Call::Watch => render(Ok(engine.watch())),
+        Call::WatchSet { charts } => render(engine.watch_set(&charts)),
         Call::Figures { items, interval } => render(Ok(engine.figures(&items, interval))),
         Call::Report { from_ms, to_ms, cores, offset, limit, coin, strategy, emulator } => {
             let narrow = crate::reports::Narrow { coin, strategy, emulator };

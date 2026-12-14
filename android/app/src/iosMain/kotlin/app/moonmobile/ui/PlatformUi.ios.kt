@@ -267,6 +267,19 @@ actual fun UpdateDialog(onClose: () -> Unit) {
 @Composable
 actual fun canAskBiometrics(): Boolean = Ios.host.biometricsAvailable()
 
+/**
+ * An iPhone or iPad has one sensor, Face ID or Touch ID: the box of the one it has stays while
+ * it is not set up, and the other kind's box is left out.
+ */
+actual fun biometricAbsentHint(context: PlatformContext, face: Boolean): String? {
+    val sensor = Ios.host.biometryKind()
+    return when {
+        face && sensor == "face" -> "Face ID не настроен: включите его в настройках устройства."
+        !face && sensor == "finger" -> "Touch ID не настроен: добавьте отпечаток в настройках устройства."
+        else -> null
+    }
+}
+
 actual fun askBiometrics(context: PlatformContext, onOk: () -> Unit) {
     // Asked only while the settings let it open the app, and checked again when it answers.
     if (!AppLock.opensWith(context).any) return

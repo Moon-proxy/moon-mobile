@@ -98,6 +98,7 @@ import app.moonmobile.core.ChartSettings
 import app.moonmobile.core.Core
 import app.moonmobile.core.Native
 import app.moonmobile.core.Session
+import app.moonmobile.core.StationWatch
 import app.moonmobile.core.errorReply
 import app.moonmobile.core.parseReply
 import kotlin.math.abs
@@ -404,6 +405,11 @@ private data class PresetEdit(val sizes: Boolean, val index: Int)
  * order-size and take-profit presets, the leverage and the price scale; the picture the bridge
  * draws with the trading buttons on it; and the detect cards to its right under the market's
  * name. With no market chosen yet it opens on the market box.
+ *
+ * On a tablet with two working areas the screen turns as it likes ([landscape] false), and
+ * upright the chart is one of the two areas ([framed]): it fills the place it is given, and the
+ * areas' frame pads for the system bars. [area] tells the two charts apart — each has its own
+ * tabs, settings and price window.
  */
 @Composable
 internal fun ChartScreen(
@@ -413,8 +419,17 @@ internal fun ChartScreen(
     snackbar: SnackbarHostState,
     onPick: (Long, String) -> Unit,
     onBack: () -> Unit,
+    area: Int = 0,
+    framed: Boolean = false,
+    landscape: Boolean = true,
 ) {
-    LandscapeWhileShown()
+    if (landscape) LandscapeWhileShown()
+    val session = ChartSession.of(area)
+    // The station's watched markets, for the star beside the market's name.
+    val watch by StationWatch.state.collectAsState()
+    LaunchedEffect(state.viaStation) {
+        if (state.viaStation && StationWatch.state.value == null) StationWatch.refresh()
+    }
 
     val context = platformContext()
     val scope = rememberCoroutineScope()
@@ -436,15 +451,15 @@ internal fun ChartScreen(
         cores.filter { pickerCores?.contains(it.id) ?: true }.map { it.id }
             .sortedBy { if (it == core) 0 else 1 }
     }
-    var settings by remember { mutableStateOf(ChartPrefs.load(context)) }
+    var settings by remember { mutableStateOf(ChartPrefs.load(context, area)) }
     var editing by remember { mutableStateOf<PresetEdit?>(null) }
     // An open tab keeps its scale across switching between the tabs; a chart opened anew takes
     // its scale from what it shows (openScale), and leaving the chart forgets them all.
     val view = remember(core, market) {
-        ChartView(settings.spanMs).also { it.scalePct = ChartSession.scales["$core:$market"] ?: 0.0 }
+        ChartView(settings.spanMs).also { it.scalePct = session.scales["$core:$market"] ?: 0.0 }
     }
     LaunchedEffect(view) {
-        snapshotFlow { view.scalePct }.collect { ChartSession.scales["$core:$market"] = it }
+        snapshotFlow { view.scalePct }.collect { session.scales["$core:$market"] = it }
     }
     LaunchedEffect(view) {
         if (view.scalePct > 0.0) return@LaunchedEffect
@@ -466,7 +481,7 @@ internal fun ChartScreen(
         if (view.scalePct <= 0.0) view.scalePct = openScale(widest)
     }
     DisposableEffect(Unit) {
-        onDispose { ChartSession.scales.clear() }
+        onDispose { session.scales.clear() }
     }
     var showPositions by remember { mutableStateOf(false) }
     var showReport by remember { mutableStateOf(false) }
@@ -491,11 +506,11 @@ internal fun ChartScreen(
         }
     }
     LaunchedEffect(core, market, chosen) {
-        if (chosen) ChartSession.open(core, market)
+        if (chosen) session.open(core, market)
     }
     val change: (ChartSettings) -> Unit = { changed ->
         settings = changed
-        ChartPrefs.save(context, changed)
+        ChartPrefs.save(context, changed, area)
         view.redraw.trySend(Unit)
     }
 
@@ -609,7 +624,7 @@ internal fun ChartScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(chartBackground)
-            .safeDrawingPaddingScaled(),
+            .then(if (framed) Modifier else Modifier.safeDrawingPaddingScaled()),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
@@ -635,11 +650,22 @@ internal fun ChartScreen(
                         modifier = Modifier.onSizeChanged { backWidthPx = it.width },
                     )
                     if (available && !(picking || !chosen)) {
+                        val title = marketTitle(core, market)
                         BarButton(
-                            "${marketTitle(core, market)} ▾",
+                            "$title ▾",
                             selected = false,
                             onClick = { picking = true },
                         )
+                        // Through the station: its star. A starred market's trades are streamed
+                        // there around the clock, so its chart opens on an hour of ticks.
+                        if (state.viaStation) {
+                            val starred = watch?.has(core, market) == true
+                            BarButton(
+                                if (starred) "★" else "☆",
+                                color = if (starred) Palette.accent else chartLabel,
+                                onClick = { scope.launch { view.say(StationWatch.toggle(core, market, title)) } },
+                            )
+                        }
                     }
                     if (available && chosen && !picking) {
                         Spacer(Modifier.width(4.dp))
@@ -719,6 +745,7 @@ internal fun ChartScreen(
             }
             if (available) {
                 TabStrip(
+                    tabs = session.tabs,
                     cores = cores,
                     current = if (chosen) core to market else null,
                     leading = positionsWidth,
@@ -727,11 +754,11 @@ internal fun ChartScreen(
                         onPick(tabCore, tabMarket)
                     },
                     onClose = { tab ->
-                        val at = ChartSession.tabs.indexOf(tab)
-                        ChartSession.tabs.remove(tab)
-                        ChartSession.scales.remove("${tab.first}:${tab.second}")
+                        val at = session.tabs.indexOf(tab)
+                        session.tabs.remove(tab)
+                        session.scales.remove("${tab.first}:${tab.second}")
                         if (tab == (core to market)) {
-                            val next = ChartSession.tabs.getOrNull(at) ?: ChartSession.tabs.lastOrNull()
+                            val next = session.tabs.getOrNull(at) ?: session.tabs.lastOrNull()
                             if (next != null) onPick(next.first, next.second) else onPick(core, "")
                         }
                     },
@@ -776,6 +803,7 @@ internal fun ChartScreen(
                             ChartCanvas(
                                 core = core,
                                 market = market,
+                                area = area,
                                 view = view,
                                 settings = settings,
                                 onScaleChange = { change(settings.copy(scalePct = it)) },
@@ -1455,6 +1483,7 @@ private var takeStep = 0
 private fun ChartCanvas(
     core: Long,
     market: String,
+    area: Int,
     view: ChartView,
     settings: ChartSettings,
     onScaleChange: (Double) -> Unit,
@@ -1487,6 +1516,7 @@ private fun ChartCanvas(
             val request = JSONObject()
                 .put("core", core)
                 .put("market", market)
+                .put("pane", area)
                 .put("width", width)
                 .put("height", height)
                 .put("scale", density.toDouble())
@@ -2623,16 +2653,26 @@ private fun SearchBox(query: String, onChange: (String) -> Unit, modifier: Modif
 }
 
 /**
- * What the chart remembers for the session: the open tabs, oldest first, and the scale each tab
- * shows while the chart is open (a closed tab, or the chart left, forgets it).
+ * What one chart area remembers for the session: the open tabs, oldest first, and the scale each
+ * tab shows while the chart is open (a closed tab, or the chart left, forgets it).
  */
-internal object ChartSession {
+internal class ChartTabs {
     val tabs = mutableStateListOf<Pair<Long, String>>()
     val scales = HashMap<String, Double>()
 
     fun open(core: Long, market: String) {
         if (tabs.none { it.first == core && it.second == market }) tabs.add(core to market)
     }
+}
+
+/** The chart areas' tabs: the chart's own, and the second working area's on a tablet. */
+internal object ChartSession {
+    private val areas = listOf(ChartTabs(), ChartTabs())
+
+    fun of(area: Int): ChartTabs = areas[area.coerceIn(0, areas.size - 1)]
+
+    /** Every open tab of every area, each market once: what is kept streaming. */
+    fun all(): List<Pair<Long, String>> = areas.flatMap { it.tabs.toList() }.distinct()
 }
 
 /** `S` for a spot core, `F` for futures, nothing while not known. */
@@ -2648,6 +2688,7 @@ private fun kindLetter(core: Core?): String = when (core?.kind) {
  */
 @Composable
 private fun TabStrip(
+    tabs: List<Pair<Long, String>>,
     cores: List<Core>,
     current: Pair<Long, String>?,
     leading: Dp,
@@ -2680,7 +2721,7 @@ private fun TabStrip(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            for (tab in ChartSession.tabs.toList()) {
+            for (tab in tabs.toList()) {
                 val core = byId[tab.first]
                 val selected = tab == current
                 Row(

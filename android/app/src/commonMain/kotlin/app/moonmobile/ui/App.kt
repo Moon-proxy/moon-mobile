@@ -32,6 +32,7 @@ fun MoonApp() {
     CompositionLocalProvider(
         LocalDensity provides Density(base.density * factor, base.fontScale),
         LocalBaseDensity provides base.takeIf { popupsAtBaseDensity && factor != 1f },
+        LocalUiScale provides factor,
     ) {
         MoonContent(state)
     }
@@ -43,7 +44,7 @@ private fun MoonContent(state: AppState) {
     val locked by AppLock.locked.collectAsState()
     // Every chart tab keeps its market streaming — the one shown, the ones behind it, and all of
     // them while another screen is open — so their trades draw on without a gap.
-    val tabs = ChartSession.tabs.toList()
+    val tabs = ChartSession.all()
     LaunchedEffect(tabs, state.phase) {
         if (state.phase != Phase.ONLINE) return@LaunchedEffect
         val charts = JSONArray()

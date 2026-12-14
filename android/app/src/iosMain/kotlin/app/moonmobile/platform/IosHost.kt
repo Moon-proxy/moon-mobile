@@ -36,6 +36,12 @@ interface IosHost {
     /** Whether Face ID or Touch ID can be used. */
     fun biometricsAvailable(): Boolean
 
+    /**
+     * The sensor the device recognises its owner by, set up or not: `"face"` (Face ID),
+     * `"finger"` (Touch ID), or `""` when it has neither.
+     */
+    fun biometryKind(): String
+
     /** Asks for Face ID or Touch ID; [done] gets whether the owner was recognised. */
     fun askBiometrics(reason: String, done: (Boolean) -> Unit)
 

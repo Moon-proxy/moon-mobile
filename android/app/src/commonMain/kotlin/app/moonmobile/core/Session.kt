@@ -377,6 +377,8 @@ object Session {
             mutableState.update {
                 it.copy(phase = Phase.ONLINE, error = null, demo = demo, snapshot = null, viaStation = station, link = null)
             }
+            // The watched markets are this connection's station's: read afresh.
+            StationWatch.forget()
             refreshFiles(app)
             appContext = app
             Notifier.reset()
@@ -517,6 +519,8 @@ object Session {
         autoConnect = false
         poller?.cancel()
         poller = null
+        // The watched markets were that connection's station's.
+        StationWatch.forget()
         mutableState.update {
             it.copy(phase = Phase.SETUP, snapshot = null, error = null, demo = false, viaStation = false, link = null)
         }
@@ -631,6 +635,8 @@ object Session {
         "unavailable" -> "Ядро не приняло команду"
         "reboot_old_build" -> "Эта сборка ядра не перезапускается по запросу: нужен MoonBot 7.73 N10 или новее"
         "reboot_busy" -> "Ядро уже перезагружается"
+        "watch_full" -> "У станции уже 30 монет из 30"
+        "watch_not_saved" -> "Станция не смогла сохранить список монет — ${reply.message}"
         "bad_value" -> "Недопустимое значение — ${reply.message}"
         "bad_field" -> "У стратегии нет такого поля — ${reply.message}"
         "no_market_data" -> "Графики выключены при подключении"
