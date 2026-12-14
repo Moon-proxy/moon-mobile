@@ -532,6 +532,8 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                                 ) { ChartPrefs.setTwoAreas(context, it) }
                             }
                         }
+                        body(key = "chart-watch-head") { SubHeading("Монеты станции") }
+                        body(key = "chart-watch") { WatchSection(appState.viaStation, snapshot?.cores.orEmpty()) }
                         body(key = "chart-grid") { SubHeading("Сетка") }
                         body(key = "chart-grid-dynamic") {
                             Choice("Динамическая — линии на круглых ценах и времени, едут вместе с графиком", selected = !chartPrefs.gridStatic) {

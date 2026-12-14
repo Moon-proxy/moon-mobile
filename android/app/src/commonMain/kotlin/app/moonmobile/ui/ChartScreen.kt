@@ -98,6 +98,7 @@ import app.moonmobile.core.ChartSettings
 import app.moonmobile.core.Core
 import app.moonmobile.core.Native
 import app.moonmobile.core.Session
+import app.moonmobile.core.StationWatch
 import app.moonmobile.core.errorReply
 import app.moonmobile.core.parseReply
 import kotlin.math.abs
@@ -424,6 +425,11 @@ internal fun ChartScreen(
 ) {
     if (landscape) LandscapeWhileShown()
     val session = ChartSession.of(area)
+    // The station's watched markets, for the star beside the market's name.
+    val watch by StationWatch.state.collectAsState()
+    LaunchedEffect(state.viaStation) {
+        if (state.viaStation && StationWatch.state.value == null) StationWatch.refresh()
+    }
 
     val context = platformContext()
     val scope = rememberCoroutineScope()
@@ -644,11 +650,22 @@ internal fun ChartScreen(
                         modifier = Modifier.onSizeChanged { backWidthPx = it.width },
                     )
                     if (available && !(picking || !chosen)) {
+                        val title = marketTitle(core, market)
                         BarButton(
-                            "${marketTitle(core, market)} ▾",
+                            "$title ▾",
                             selected = false,
                             onClick = { picking = true },
                         )
+                        // Through the station: its star. A starred market's trades are streamed
+                        // there around the clock, so its chart opens on an hour of ticks.
+                        if (state.viaStation) {
+                            val starred = watch?.has(core, market) == true
+                            BarButton(
+                                if (starred) "★" else "☆",
+                                color = if (starred) Palette.accent else chartLabel,
+                                onClick = { scope.launch { view.say(StationWatch.toggle(core, market, title)) } },
+                            )
+                        }
                     }
                     if (available && chosen && !picking) {
                         Spacer(Modifier.width(4.dp))

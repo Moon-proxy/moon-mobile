@@ -240,7 +240,10 @@ struct Shared {
     sessions_reading: Mutex<HashSet<(ChartKey, i64)>>,
     /// The trades each chart has drawn, kept apart from the live ring: a ring that starts over
     /// (a resubscribe, a reconnect) or answers empty for a moment does not take them off.
-    held_ticks: Mutex<HashMap<ChartKey, (Vec<TickPoint>, Instant)>>,
+    /// With each chart's trades, when it was last drawn: a watched market's are held undrawn.
+    held_ticks: Mutex<HashMap<ChartKey, (Vec<TickPoint>, Option<Instant>)>>,
+    /// The markets streamed around the clock, drawn or not ([`crate::watch`]).
+    watch: crate::watch::Watch,
     /// The price each detect card's market had when the card appeared.
     detect_prices: Mutex<HashMap<CardKey, f64>>,
 }
@@ -361,6 +364,7 @@ impl Engine {
             sessions: Mutex::new(HashMap::new()),
             sessions_reading: Mutex::new(HashSet::new()),
             held_ticks: Mutex::new(HashMap::new()),
+            watch: crate::watch::Watch::open(Some(&moon_core::config::paths::data_dir())),
             detect_prices: Mutex::new(HashMap::new()),
             station_cores: Mutex::new(station_cores_of(&config)),
         });
@@ -524,6 +528,50 @@ impl Engine {
             owner.thread().unpark();
         }
         ok(json!({ "kept": count }))
+    }
+
+    /// The watched markets with what each holds, the limits and the host's memory.
+    pub fn watch(&self) -> Value {
+        let list = self.shared.watch.list();
+        let held = self.shared.held_ticks.lock().unwrap_or_else(|e| e.into_inner());
+        let charts: Vec<Value> = list
+            .iter()
+            .map(|key| {
+                let ticks = held.get(key).map(|(ticks, _)| ticks.as_slice()).unwrap_or(&[]);
+                json!({
+                    "core": key.0,
+                    "market": key.1,
+                    // A core the engine does not have (removed since) is listed and not streamed.
+                    "known": self.shared.cores.contains(&key.0),
+                    "ticks": ticks.len(),
+                    "from_ms": ticks.first().map(|t| t.t_ms),
+                    "to_ms": ticks.last().map(|t| t.t_ms),
+                })
+            })
+            .collect();
+        ok(json!({
+            "charts": charts,
+            "most": crate::watch::MOST,
+            "back_ms": crate::watch::BACK_MS,
+            "ticks_max": crate::watch::TICKS_MAX,
+            "streaming": self.shared.mode != MarketData::None,
+            "memory": crate::watch::memory(),
+            "low": self.shared.watch.was_low(),
+        }))
+    }
+
+    /// Replace the watched markets. Nothing is sent to a core by it; the owner streams the new
+    /// list from its next pass.
+    pub fn watch_set(&self, charts: &[crate::api::ChartRef]) -> ApiResult<Value> {
+        if charts.len() > crate::watch::MOST {
+            return Err(ApiError::new("watch_full", "at most 30 markets are watched"));
+        }
+        let keys: Vec<ChartKey> = charts.iter().map(|c| (c.core, c.market.clone())).collect();
+        self.shared.watch.set(keys).map_err(|e| ApiError::new("watch_not_saved", e))?;
+        if let Some(owner) = &self.owner {
+            owner.thread().unpark();
+        }
+        Ok(self.watch())
     }
 
     /// The movement and volume of the given markets over `interval`, for the picker's lists.
@@ -862,15 +910,24 @@ impl Engine {
         to_ms: i64,
         now_ms: i64,
     ) -> (Vec<TickPoint>, i64) {
+        // A watched market's trades stay though nobody draws them, and take none of the places
+        // the drawn charts have.
+        let watched = self.shared.watch.list();
         let mut all = self.shared.held_ticks.lock().unwrap_or_else(|e| e.into_inner());
-        all.retain(|_, (_, used)| used.elapsed() < HELD_TICKS_IDLE);
-        if all.len() >= HELD_TICKS_CHARTS && !all.contains_key(key) {
-            if let Some(oldest) = all.iter().min_by_key(|(_, (_, used))| *used).map(|(k, _)| k.clone()) {
+        all.retain(|chart, (_, drawn)| drawn_lately(*drawn) || watched.contains(chart));
+        let drawn_alone = all.keys().filter(|chart| !watched.contains(chart)).count();
+        if drawn_alone >= HELD_TICKS_CHARTS && !all.contains_key(key) {
+            let oldest = all
+                .iter()
+                .filter(|(chart, _)| !watched.contains(chart))
+                .min_by_key(|(_, (_, drawn))| *drawn)
+                .map(|(chart, _)| chart.clone());
+            if let Some(oldest) = oldest {
                 all.remove(&oldest);
             }
         }
-        let (held, used) = all.entry(key.clone()).or_insert_with(|| (Vec::new(), Instant::now()));
-        *used = Instant::now();
+        let (held, drawn) = all.entry(key.clone()).or_insert_with(|| (Vec::new(), None));
+        *drawn = Some(Instant::now());
         for fresh in fresh.into_iter().flatten() {
             merge_ticks(held, fresh, now_ms - HELD_TICKS_BACK_MS, HELD_TICKS_MAX);
         }
@@ -1297,6 +1354,9 @@ fn run(mut config: AppConfig, market_data: MarketData, jobs: Receiver<Job>, shar
     let mut last_purge = Instant::now();
     let mut last_open_sync = Instant::now();
     let mut open_charts: Vec<ChartKey> = Vec::new();
+    // The markets whose trades are streamed: the open charts and the watched ones.
+    let mut streamed: Vec<ChartKey> = Vec::new();
+    let mut last_drain = Instant::now();
     // Cards whose thumbnail was already asked for.
     let mut sparks_asked: HashMap<CardKey, (u8, Instant)> = HashMap::new();
     let mut watch = LogWatch::default();
@@ -1336,12 +1396,23 @@ fn run(mut config: AppConfig, market_data: MarketData, jobs: Receiver<Job>, shar
 
         let now = Instant::now();
         if charts {
-            // The charts drawn lately are the markets to hold open, each with its order book.
+            // The charts drawn lately are the markets to hold open, each with its order book;
+            // the watched markets are streamed beside them, their trades alone.
             let wanted = wanted_charts(&shared, now);
-            if wanted != open_charts || now.duration_since(last_open_sync) >= OPEN_SYNC_EVERY {
+            let mut all = wanted.clone();
+            all.extend(watched_charts(&shared).into_iter().filter(|key| !wanted.contains(key)));
+            all.sort();
+            if wanted != open_charts || all != streamed || now.duration_since(last_open_sync) >= OPEN_SYNC_EVERY {
                 last_open_sync = now;
-                session.set_open(&wanted, &wanted);
+                session.set_open(&all, &wanted);
                 open_charts = wanted;
+                streamed = all;
+            }
+            if now.duration_since(last_drain) >= crate::watch::DRAIN_EVERY {
+                last_drain = now;
+                if let Some(source) = shared.market.get() {
+                    drain_watched(&shared, source);
+                }
             }
             if let Some(source) = shared.market.get() {
                 for (core, market) in &open_charts {
@@ -1669,6 +1740,78 @@ fn station_cores_of(config: &AppConfig) -> Vec<crate::station::StationCore> {
             active: s.active,
         })
         .collect()
+}
+
+/// Whether a chart was drawn within [`HELD_TICKS_IDLE`]: its trades are then held as a drawn
+/// chart's, a day back, and not as a watched market's.
+fn drawn_lately(drawn: Option<Instant>) -> bool {
+    drawn.is_some_and(|at| at.elapsed() < HELD_TICKS_IDLE)
+}
+
+/// The watched markets the engine has the cores of.
+fn watched_charts(shared: &Shared) -> Vec<ChartKey> {
+    shared.watch.list().into_iter().filter(|(core, _)| shared.cores.contains(core)).collect()
+}
+
+/// How far past the host's clock a watched market's trades are read.
+const CLOCK_MARGIN_MS: i64 = 300_000;
+
+/// Take what the watched markets' rings gathered since the last pass into their held trades.
+///
+/// A ring keeps the newest few thousand trades and starts over on a reconnect; the held trades
+/// are what reaches an hour back. While its chart is drawn a market is held as any drawn chart
+/// is; undrawn, over the last [`crate::watch::BACK_MS`] and no more than
+/// [`crate::watch::TICKS_MAX`] trades — and, the host low on memory, half of that at each pass.
+fn drain_watched(shared: &Shared, source: &MarketDataSource) {
+    let watched = watched_charts(shared);
+    if watched.is_empty() {
+        return;
+    }
+    let now_ms = moon_core::util::now_unix_ms_i64();
+    let low = crate::watch::memory().is_some_and(|m| m.free_mb < crate::watch::LOW_FREE_MB);
+    if low {
+        shared.watch.note_low();
+    }
+    for key in watched {
+        let newest = shared
+            .held_ticks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&key)
+            .and_then(|(ticks, _)| ticks.last().map(|t| t.t_ms));
+        let from = newest.unwrap_or(now_ms - crate::watch::BACK_MS);
+        // Past the clock by a margin: the exchange's time may run ahead of the host's.
+        let fresh: Vec<TickPoint> = source
+            .live_core_ticks(key.0, &key.1, from, now_ms + CLOCK_MARGIN_MS, MAX_TICKS)
+            .map(|found| {
+                found
+                    .ticks
+                    .iter()
+                    .map(|tick| TickPoint {
+                        t_ms: tick.time_ms as i64,
+                        price: tick.price,
+                        qty: tick.qty,
+                        buy: matches!(tick.side, moon_core::feed::Side::Buy),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut all = shared.held_ticks.lock().unwrap_or_else(|e| e.into_inner());
+        let (held, drawn) = all.entry(key).or_insert_with(|| (Vec::new(), None));
+        if drawn_lately(*drawn) {
+            merge_ticks(held, fresh, now_ms - HELD_TICKS_BACK_MS, HELD_TICKS_MAX);
+            continue;
+        }
+        merge_ticks(held, fresh, now_ms - crate::watch::BACK_MS, crate::watch::TICKS_MAX);
+        if low {
+            let stay = crate::watch::cut_when_low(held.len());
+            held.drain(..held.len() - stay);
+        }
+        // A list that shrank gives its memory back.
+        if held.capacity() > held.len().saturating_mul(2).max(1024) {
+            held.shrink_to_fit();
+        }
+    }
 }
 
 /// The charts asked for within [`CHART_KEEP`], in a stable order; older ones are forgotten.
@@ -2762,6 +2905,8 @@ fn handle(
         }
         Call::Rank { .. }
         | Call::Keep { .. }
+        | Call::Watch
+        | Call::WatchSet { .. }
         | Call::Figures { .. }
         | Call::Report { .. }
         | Call::MarkHistory { .. }

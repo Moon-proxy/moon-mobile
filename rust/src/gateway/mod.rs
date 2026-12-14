@@ -27,7 +27,9 @@ use std::io::{Read, Write};
 /// 4: balances are counted on the station, and a gateway before this one leaves out the coins
 ///    of a wallet spot and futures cores share (`accounts::one_per_kind`) while the app says
 ///    they are counted.
-pub const PROTOCOL: u32 = 4;
+/// 5: the watched markets (`watch`, `watch_set`) are the gateway's to keep and to stream; one
+///    before this does not know the calls.
+pub const PROTOCOL: u32 = 5;
 
 /// Where the gateway's binary lives on the server.
 pub const BINARY: &str = "/opt/moonmobile/bin/moonmobile-gateway";
