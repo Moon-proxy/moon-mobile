@@ -34,6 +34,15 @@ pub const TICKS_MAX: usize = 200_000;
 pub const DRAIN_EVERY: Duration = Duration::from_secs(5);
 /// With less free memory than this on the host, the held trades are cut.
 pub const LOW_FREE_MB: u64 = 64;
+/// Beside the held trades, the market's own trade ring in the core's library: a few ten thousand
+/// trades of 16 bytes on a host with little memory.
+const RING_BYTES: usize = 512 * 1024;
+
+/// The most memory one watched market takes while its chart is not drawn: its held trades at
+/// their cap, `tick` bytes each, and the ring they are drained from.
+pub fn coin_most_bytes(tick: usize) -> usize {
+    TICKS_MAX * tick + RING_BYTES
+}
 /// The status says memory was low for this long after it last was.
 const LOW_SHOWN_FOR: Duration = Duration::from_secs(600);
 

@@ -15,6 +15,8 @@ data class WatchedChart(
     /** The oldest and the newest trade held; null with none yet. */
     val fromMs: Long?,
     val toMs: Long?,
+    /** The station server's memory its trades take now. */
+    val bytes: Long = 0,
 )
 
 /** The station server's memory, in megabytes: the gateway's share, what is free, the whole. */
@@ -31,6 +33,10 @@ data class WatchState(
     val memory: WatchMemory?,
     /** Memory ran low a short while ago and the station cut the histories. */
     val low: Boolean,
+    /** What the watched markets' trades take on the station's server now. */
+    val bytes: Long = 0,
+    /** The most one watched market takes there. */
+    val coinMostBytes: Long = 0,
 ) {
     fun has(core: Long, market: String): Boolean = charts.any { it.core == core && it.market == market }
 }
@@ -107,6 +113,7 @@ object StationWatch {
                 ticks = row.optInt("ticks"),
                 fromMs = if (row.isNull("from_ms")) null else row.optLong("from_ms"),
                 toMs = if (row.isNull("to_ms")) null else row.optLong("to_ms"),
+                bytes = row.optLong("bytes"),
             )
         }
         val memory = json.optJSONObject("memory")?.let {
@@ -118,6 +125,8 @@ object StationWatch {
             backMs = json.optLong("back_ms", 3_600_000L),
             memory = memory,
             low = json.optBoolean("low", false),
+            bytes = json.optLong("bytes"),
+            coinMostBytes = json.optLong("coin_most_bytes"),
         )
     }
 }

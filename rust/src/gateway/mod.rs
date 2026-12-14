@@ -29,7 +29,9 @@ use std::io::{Read, Write};
 ///    they are counted.
 /// 5: the watched markets (`watch`, `watch_set`) are the gateway's to keep and to stream; one
 ///    before this does not know the calls.
-pub const PROTOCOL: u32 = 5;
+/// 6: a watched market's trades are bounded in memory, and `watch` says what they take; a
+///    gateway before this would leave the app's memory figures empty.
+pub const PROTOCOL: u32 = 6;
 
 /// Where the gateway's binary lives on the server.
 pub const BINARY: &str = "/opt/moonmobile/bin/moonmobile-gateway";

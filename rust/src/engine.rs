@@ -537,7 +537,8 @@ impl Engine {
         let charts: Vec<Value> = list
             .iter()
             .map(|key| {
-                let ticks = held.get(key).map(|(ticks, _)| ticks.as_slice()).unwrap_or(&[]);
+                let list = held.get(key).map(|(ticks, _)| ticks);
+                let ticks = list.map(|ticks| ticks.as_slice()).unwrap_or(&[]);
                 json!({
                     "core": key.0,
                     "market": key.1,
@@ -546,11 +547,16 @@ impl Engine {
                     "ticks": ticks.len(),
                     "from_ms": ticks.first().map(|t| t.t_ms),
                     "to_ms": ticks.last().map(|t| t.t_ms),
+                    // The memory its trades take now, room kept for more included.
+                    "bytes": list.map_or(0, |ticks| ticks.capacity() * std::mem::size_of::<TickPoint>()),
                 })
             })
             .collect();
+        let bytes: u64 = charts.iter().filter_map(|chart| chart["bytes"].as_u64()).sum();
         ok(json!({
             "charts": charts,
+            "bytes": bytes,
+            "coin_most_bytes": crate::watch::coin_most_bytes(std::mem::size_of::<TickPoint>()),
             "most": crate::watch::MOST,
             "back_ms": crate::watch::BACK_MS,
             "ticks_max": crate::watch::TICKS_MAX,
@@ -1802,15 +1808,34 @@ fn drain_watched(shared: &Shared, source: &MarketDataSource) {
             merge_ticks(held, fresh, now_ms - HELD_TICKS_BACK_MS, HELD_TICKS_MAX);
             continue;
         }
-        merge_ticks(held, fresh, now_ms - crate::watch::BACK_MS, crate::watch::TICKS_MAX);
-        if low {
-            let stay = crate::watch::cut_when_low(held.len());
-            held.drain(..held.len() - stay);
-        }
-        // A list that shrank gives its memory back.
-        if held.capacity() > held.len().saturating_mul(2).max(1024) {
-            held.shrink_to_fit();
-        }
+        hold_watched(held, fresh, now_ms - crate::watch::BACK_MS, crate::watch::TICKS_MAX, low);
+    }
+}
+
+/// Take `fresh` into an undrawn watched market's trades so that they never take more room than
+/// `max` trades: the old and the oldest beyond `max` leave before the new come, and the list
+/// grows by no more than it may hold, so its memory is bounded by `max` and not by the doubling
+/// a growing list does. Low on memory, the newer half stays and the rest is given back.
+fn hold_watched(held: &mut Vec<TickPoint>, fresh: Vec<TickPoint>, keep_from_ms: i64, max: usize, low: bool) {
+    let old = held.partition_point(|t| t.t_ms < keep_from_ms);
+    held.drain(..old);
+    let room = max.saturating_sub(fresh.len());
+    if held.len() > room {
+        held.drain(..held.len() - room);
+    }
+    let need = held.len() + fresh.len();
+    if need > held.capacity() {
+        let grown = need.max(held.len().saturating_mul(2)).min(max).max(need);
+        held.reserve_exact(grown - held.len());
+    }
+    merge_ticks(held, fresh, keep_from_ms, max);
+    if low {
+        let stay = crate::watch::cut_when_low(held.len());
+        held.drain(..held.len() - stay);
+        held.shrink_to_fit();
+    } else if held.capacity() > max || held.capacity() > held.len().saturating_mul(2).max(1024) {
+        // Held while its chart was drawn, or shrunk since: the room it no longer needs goes back.
+        held.shrink_to(held.len().max(1024).min(max));
     }
 }
 
@@ -3453,6 +3478,31 @@ mod tests {
         // No core points: the exchange alone.
         let alone = super::ExtraState { exchange: vec![(1, 1.0)], ..Default::default() };
         assert_eq!(alone.mark_line(), vec![(1, 1.0)]);
+    }
+
+    #[test]
+    fn a_watched_markets_trades_never_take_more_room_than_their_cap() {
+        let mut held: Vec<TickPoint> = Vec::new();
+        // Batches of 70 newer trades into a cap of 100: the list never grows past the cap,
+        // keeps the newest hundred, and drops what is older than the floor.
+        for batch in 0..10i64 {
+            let fresh = ticks(&(batch * 70..batch * 70 + 70).collect::<Vec<_>>());
+            super::hold_watched(&mut held, fresh, 0, 100, false);
+            assert!(held.len() <= 100 && held.capacity() <= 100, "{} / {}", held.len(), held.capacity());
+        }
+        assert_eq!(held.first().map(|t| t.t_ms), Some(600));
+        assert_eq!(held.last().map(|t| t.t_ms), Some(699));
+        super::hold_watched(&mut held, Vec::new(), 650, 100, false);
+        assert_eq!(held.first().map(|t| t.t_ms), Some(650), "older than an hour leaves");
+        // Low on memory: the newer half stays, and its room is given back.
+        super::hold_watched(&mut held, Vec::new(), 0, 100, true);
+        assert_eq!(held.len(), 25);
+        assert!(held.capacity() < 100);
+        // A list grown while its chart was drawn is brought back under the cap.
+        let mut drawn: Vec<TickPoint> = Vec::with_capacity(1_000);
+        drawn.extend(ticks(&(0..900).collect::<Vec<_>>()));
+        super::hold_watched(&mut drawn, Vec::new(), 0, 100, false);
+        assert!(drawn.len() == 100 && drawn.capacity() <= 1024);
     }
 
     #[test]
