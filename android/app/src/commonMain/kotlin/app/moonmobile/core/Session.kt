@@ -24,6 +24,7 @@ import app.moonmobile.json.JSONArray
 import app.moonmobile.platform.prefsOf
 import app.moonmobile.platform.Platform
 import kotlin.concurrent.Volatile
+import app.moonmobile.text.trIn
 
 enum class Phase { SETUP, CONNECTING, ONLINE }
 
@@ -406,7 +407,7 @@ object Session {
                     val json = JSONObject(Native.snapshot(rev))
                     // Through the station: whether the link is up, for the screen's banner.
                     val link = if (!json.optBoolean("ok", false) && json.optString("error") == "station_lost") {
-                        json.optString("message").ifEmpty { "Нет связи со станцией" }
+                        trIn(json.optString("message")).ifEmpty { "Нет связи со станцией" }
                     } else {
                         null
                     }

@@ -7,6 +7,7 @@
 //! check (`mmcli --chart`) produce the same picture from the same code. Colours and proportions
 //! are the terminal's dark theme defaults (`moon_core::config::ChartTheme`).
 
+use crate::i18n::tr;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -788,7 +789,7 @@ pub fn render(data: &ChartData, view: &View, pixels: &mut [u8]) -> Option<Value>
             (number(data.captions.ping_ms), core_shade),
             ("/".to_owned(), core_shade),
             (number(data.captions.exchange_ms), exchange_shade),
-            ("мс".to_owned(), exchange_shade),
+            (tr("мс"), exchange_shade),
         ];
         let mut x = 3.0 * s;
         for (part, color) in &parts {
@@ -859,14 +860,15 @@ pub fn render(data: &ChartData, view: &View, pixels: &mut [u8]) -> Option<Value>
         crosshair(&mut pix, &plot, &book, band_top, cursor, data, &depth, view, last, s);
     }
     if (seen.is_empty() && drawn_candles == 0) || !priced {
-        let message = data.note.as_deref().unwrap_or(if priced {
-            "Сделок в этом окне нет"
-        } else {
-            "Жду данные…"
-        });
-        let width = text_width(message, 13.0 * s);
+        // The engine's note may be made on a station: it is Russian and found by its words.
+        let message = match data.note.as_deref() {
+            Some(note) => crate::i18n::tr_in(note),
+            None if priced => tr("Сделок в этом окне нет"),
+            None => tr("Жду данные…"),
+        };
+        let width = text_width(&message, 13.0 * s);
         let x = plot.x + (plot.w - width) / 2.0;
-        text(&mut pix, x, plot.h * 0.5, message, 13.0 * s, pal().label, 200);
+        text(&mut pix, x, plot.h * 0.5, &message, 13.0 * s, pal().label, 200);
     }
 
     Some(json!({
@@ -1751,7 +1753,7 @@ fn crosshair(
         }
     }
     let rows = [
-        format!("Курсор {}", duration_text(interval / 1000)),
+        format!("{} {}", tr("Курсор"), duration_text(interval / 1000)),
         format!("Bv: {}", compact(buy)),
         format!("Sv: {}", compact(sell)),
     ];
@@ -1787,7 +1789,7 @@ fn corner_layout(plot: &Zone, data: &ChartData, view: &View, s: f32) -> CornerLa
     let mut block_left = right - text_width(&badge, font);
     if c.buy_1m.is_some() {
         let volumes = right - 26.0 * s - 6.0 * s - text_width(VOLUME_SAMPLE, font);
-        block_left = block_left.min(volumes - text_width("1м ", font));
+        block_left = block_left.min(volumes - text_width(&format!("{} ", tr("1м")), font));
     }
     let delta_right = block_left - 24.0 * s;
     let mut left = block_left;
@@ -1847,11 +1849,11 @@ fn captions(pix: &mut PixmapMut, plot: &Zone, data: &ChartData, view: &View, s: 
             let width = ((value / most) as f32 * bar_room).max(2.0 * s);
             fill(pix, right - bar_room, y - 7.0 * s, width, 6.0 * s, *color, 255);
         }
-        let tag = "1м ";
-        text(pix, left - text_width(tag, font), row * 2.0, tag, font, pal().label, 170);
+        let tag = format!("{} ", tr("1м"));
+        text(pix, left - text_width(&tag, font), row * 2.0, &tag, font, pal().label, 170);
     }
     // Left of the block: the hour's and the day's delta.
-    let deltas = [("Δ1ч: ", c.delta_1h), ("Δ24ч: ", c.delta_24h)];
+    let deltas = [(format!("{}: ", tr("Δ1ч")), c.delta_1h), (format!("{}: ", tr("Δ24ч")), c.delta_24h)];
     for (at, (name, value)) in deltas.iter().enumerate() {
         let Some(value) = value else { continue };
         let figure = format!("{value:+.2}%");
@@ -1870,9 +1872,10 @@ fn captions(pix: &mut PixmapMut, plot: &Zone, data: &ChartData, view: &View, s: 
         Some(value) => (format!("{}$", money_text(value)), if value < 0.0 { pal().red } else { pal().green }),
         None => ("—".to_string(), pal().label),
     });
+    let session_name = format!("{}: ", tr("Сес"));
     let session_w = session
         .as_ref()
-        .map_or(0.0, |(figure, _)| 10.0 * s + text_width("Сес: ", font) + text_width(figure, font));
+        .map_or(0.0, |(figure, _)| 10.0 * s + text_width(&session_name, font) + text_width(figure, font));
     let room = layout.left - 8.0 * s;
     let start = plot.x + 14.0 * s;
     let mut after = start;
@@ -1882,15 +1885,15 @@ fn captions(pix: &mut PixmapMut, plot: &Zone, data: &ChartData, view: &View, s: 
             .filter(|at| *at > view.now_ms)
             .map(|at| format!("  {}", duration_text((at - view.now_ms) / 1000)))
             .unwrap_or_default();
-        let mut line = format!("Фандинг: {funding:.2}%{time}");
+        let mut line = format!("{}: {funding:.2}%{time}", tr("Фандинг"));
         if start + text_width(&line, font) + session_w > room {
-            line = format!("Ф: {funding:.2}%{time}");
+            line = format!("{}: {funding:.2}%{time}", tr("Ф"));
         }
         text(pix, after, row, &line, font, pal().label, 255);
         after += text_width(&line, font) + 10.0 * s;
     }
     if let Some((figure, color)) = session {
-        let name = "Сес: ";
+        let name = session_name.as_str();
         if after + text_width(name, font) + text_width(&figure, font) <= room {
             text(pix, after, row, name, font, pal().label, 255);
             text(pix, after + text_width(name, font), row, &figure, font, color, 255);
@@ -1899,7 +1902,7 @@ fn captions(pix: &mut PixmapMut, plot: &Zone, data: &ChartData, view: &View, s: 
 
     // Under it: the name of the newest detect's strategy, cut to what is left of the row.
     if let Some(detect) = c.detect.as_deref().filter(|d| !d.is_empty()) {
-        let line = format!("Детект: {detect}");
+        let line = format!("{}: {detect}", tr("Детект"));
         let room = (layout.left - 20.0 * s - plot.x - 14.0 * s).max(80.0 * s);
         let line = ellipsize(&line, font, room);
         text(pix, plot.x + 14.0 * s, row * 2.0, &line, font, pal().label, 255);
@@ -2156,12 +2159,13 @@ fn clock(local_ms: i64, seconds: bool) -> String {
 fn duration_text(seconds: i64) -> String {
     let seconds = seconds.max(0);
     let (h, m, s) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    let (hours, minutes, secs) = (tr("ч"), tr("м"), tr("с"));
     if h > 0 {
-        format!("{h}ч {m}м")
+        format!("{h}{hours} {m}{minutes}")
     } else if m > 0 {
-        format!("{m}м {s}с")
+        format!("{m}{minutes} {s}{secs}")
     } else {
-        format!("{s}с")
+        format!("{s}{secs}")
     }
 }
 

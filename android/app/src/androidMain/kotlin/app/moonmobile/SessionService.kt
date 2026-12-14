@@ -23,6 +23,8 @@ class SessionService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // A service started without the screen still speaks the app's language.
+        app.moonmobile.text.I18n.start(applicationContext)
         if (intent?.action == ACTION_DISCONNECT) {
             Session.disconnect(applicationContext)
             stopSelf()

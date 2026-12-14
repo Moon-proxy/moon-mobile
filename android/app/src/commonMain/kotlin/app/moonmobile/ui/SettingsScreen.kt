@@ -83,6 +83,8 @@ import app.moonmobile.json.JSONObject
 import app.moonmobile.platform.PlatformContext as Context
 import app.moonmobile.platform.ioDispatcher
 import app.moonmobile.platform.Platform
+import app.moonmobile.text.tr
+import app.moonmobile.text.I18n
 
 /** The gear's screen: the theme and which push notifications come. */
 @Composable
@@ -207,6 +209,8 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
     val chartPrefs by ChartPrefs.layers(context).collectAsState()
     val exitWarnings by AppPrefs.exitWarnings.collectAsState()
     val pendingUpdate = pendingUpdateVersion()
+    // "" while the app follows the phone's language.
+    var langChoice by remember { mutableStateOf(I18n.choice(context)) }
     // One group open at a time, remembered between visits; a tap on the open one folds it.
     var open by remember {
         mutableStateOf(SettingsGroup.entries.firstOrNull { it.name == AppPrefs.text(context, "settings_open", "") })
@@ -265,6 +269,9 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
             else -> "включены · громкостью уведомлений"
         },
         SettingsGroup.THEME to "${theme.title} · масштаб ${percent(uiScale ?: autoScale)}",
+        // Each language by its own name, so it reads whatever the screen speaks.
+        SettingsGroup.LANGUAGE to (I18n.languages.firstOrNull { it.first == I18n.lang }?.second ?: I18n.lang) +
+            if (langChoice.isEmpty()) " · " + tr("как в телефоне") else "",
         SettingsGroup.SECURITY to when {
             !lock.passwordSet -> "пароль на вход не задан"
             // What really opens the app, not what is ticked: see `AppLock.opensWith`.
@@ -828,6 +835,24 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                         body { SubHeading("Масштаб интерфейса") }
                         body { ScaleRow(uiScale, autoScale) { AppPrefs.setUiScale(context, it) } }
                     }
+                    SettingsGroup.LANGUAGE -> {
+                        val phone = I18n.phoneLanguage()
+                        val phoneName = I18n.languages.firstOrNull { it.first == phone }?.second ?: phone
+                        body {
+                            Choice(tr("Как в телефоне ({0})", phoneName), selected = langChoice.isEmpty()) {
+                                langChoice = ""
+                                I18n.choose(context, "")
+                            }
+                        }
+                        for ((code, name) in I18n.languages) {
+                            body {
+                                Choice(name, selected = langChoice == code) {
+                                    langChoice = code
+                                    I18n.choose(context, code)
+                                }
+                            }
+                        }
+                    }
                     SettingsGroup.SECURITY -> {
                         body {
                             FileLine(
@@ -1016,6 +1041,7 @@ private enum class SettingsGroup(val title: String, val icon: String) {
     NOTIFY("Уведомления", "🔔"),
     SOUNDS("Звуки детектов", "🔊"),
     THEME("Внешний вид", "🎨"),
+    LANGUAGE("Язык", "🌐"),
     SECURITY("Безопасность", "🔒"),
     TRANSFER("Перенос настроек", "📦"),
     LOG("Журнал", "📝"),
@@ -1134,7 +1160,7 @@ private data class Release(val version: String, val lines: List<String>)
 
 /** The app's changelog from its assets, newest version first. */
 private fun readChangelog(context: Context): List<Release> = try {
-    readAssetText(context, "changelog.txt")
+    readAssetText(context, app.moonmobile.text.I18n.changelogName(context))
         .split(Regex("""\n\s*\n"""))
         .mapNotNull { block ->
             val lines = block.trim().lines().filter { it.isNotBlank() }

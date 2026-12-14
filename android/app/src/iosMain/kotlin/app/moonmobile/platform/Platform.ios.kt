@@ -145,6 +145,10 @@ actual object Platform {
 
     actual fun stopBackground(context: PlatformContext) {}
 
+    /** The first of the languages the owner put in iOS's settings. */
+    actual fun systemLanguage(): String =
+        (platform.Foundation.NSLocale.preferredLanguages.firstOrNull() as? String).orEmpty()
+
     actual fun appVersion(context: PlatformContext): String =
         NSBundle.mainBundle.infoDictionary?.get("MMVersionName") as? String
             ?: NSBundle.mainBundle.infoDictionary?.get("CFBundleShortVersionString") as? String

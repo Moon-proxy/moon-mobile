@@ -42,6 +42,9 @@ expect object Platform {
     /** The app's version name, `1.21b`. */
     fun appVersion(context: PlatformContext): String
 
+    /** The language the phone is set to, as an ISO 639 code with or without its region ("uk", "es-MX"). */
+    fun systemLanguage(): String
+
     /** Closes the app's screen. */
     fun finishScreen(context: PlatformContext)
 

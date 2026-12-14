@@ -128,7 +128,8 @@ object Updater {
                     url = BuildConfig.UPDATE_URL + apk,
                     sha256 = sha256,
                     size = json.optLong("size", 0L),
-                    notes = json.optString("notes"),
+                    // In the app's language where the manifest has it.
+                    notes = json.optString("notes_${app.moonmobile.text.I18n.lang}").ifEmpty { json.optString("notes") },
                 )
                 Stage.Idle
             } else {

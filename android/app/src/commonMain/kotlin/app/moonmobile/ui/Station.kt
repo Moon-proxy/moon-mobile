@@ -50,6 +50,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import app.moonmobile.text.trIn
 
 /*
  * Settings → Станция: a station on the user's Linux server, set up from the phone the way
@@ -80,11 +81,12 @@ private suspend fun follow(job: StationJob, done: String? = null, start: suspend
     while (true) {
         delay(500L)
         val state = StationClient.job()
-        job.lines = state.optJSONArray("lines")?.strings().orEmpty()
+        // The station's steps are the bridge's words, Russian: in the app's language.
+        job.lines = state.optJSONArray("lines")?.strings().orEmpty().map { trIn(it) }
         if (!state.optBoolean("running", false)) {
             job.running = false
             if (state.has("error")) {
-                job.error = state.optString("error")
+                job.error = trIn(state.optString("error"))
                 return null
             }
             job.done = done

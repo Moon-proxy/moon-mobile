@@ -2,6 +2,7 @@ package app.moonmobile.core
 
 import app.moonmobile.json.JSONObject
 import app.moonmobile.platform.PlatformContext as Context
+import app.moonmobile.text.trIn
 
 /**
  * The station on a Linux server (Settings → Станция), set up and kept by the bridge with
@@ -81,7 +82,7 @@ object StationClient {
             kotlinx.coroutines.delay(500L)
             val state = job()
             if (!state.optBoolean("running", false)) {
-                return if (state.has("error")) state.optString("error") else null
+                return if (state.has("error")) trIn(state.optString("error")) else null
             }
         }
     }

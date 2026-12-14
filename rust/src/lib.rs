@@ -20,6 +20,7 @@ mod engine;
 pub mod gateway;
 mod export;
 mod frame;
+mod i18n;
 mod reboot;
 mod watch;
 #[cfg(feature = "ffi")]
@@ -178,6 +179,11 @@ pub fn call(request: &str) -> String {
         Ok(call) => call,
         Err(e) => return render(Err(ApiError::new("bad_request", e.to_string()))),
     };
+    // The phone's language: the chart's captions follow it. Never the station's.
+    if let Call::Lang { lang } = &call {
+        crate::i18n::set(lang);
+        return render(Ok(json!({ "lang": crate::i18n::current() })));
+    }
     let slot = ENGINE.read().unwrap_or_else(|e| e.into_inner());
     // The station's upkeep is SSH from this phone, whatever the cores are reached by.
     if let Some(reply) = station_call(&call, slot.as_ref()) {
@@ -210,9 +216,9 @@ pub fn call(request: &str) -> String {
         Call::AlertsConfig { settings, server_names } => render(Ok(engine.alerts_config(settings, server_names))),
         Call::Alerts => render(Ok(engine.alerts())),
         Call::DayStats { from_ms, to_ms } => render(engine.day_stats(from_ms, to_ms)),
-        Call::ReportFile { from_ms, to_ms, cores, coin, strategy, emulator, format, path, tz } => {
+        Call::ReportFile { from_ms, to_ms, cores, coin, strategy, emulator, format, path, tz, lang } => {
             let narrow = crate::reports::Narrow { coin, strategy, emulator };
-            render(engine.report_file(from_ms, to_ms, &cores, &narrow, format, &path, &tz))
+            render(engine.report_file(from_ms, to_ms, &cores, &narrow, format, &path, &tz, &lang))
         }
         other => render(engine.call(other)),
     }

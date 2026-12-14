@@ -105,6 +105,8 @@ actual object Platform {
 
     actual fun stopBackground(context: PlatformContext) = SessionService.stop(context)
 
+    actual fun systemLanguage(): String = java.util.Locale.getDefault().language
+
     actual fun appVersion(context: PlatformContext): String = try {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
     } catch (e: Exception) {

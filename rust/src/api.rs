@@ -240,6 +240,9 @@ pub enum Call {
         path: String,
         #[serde(default)]
         tz: String,
+        /// The language of the file's headings and words ("ru" when not said).
+        #[serde(default)]
+        lang: String,
     },
     /// The app's notification switches (Settings → Уведомления) and its names for the servers.
     /// Nothing is notified before the first one. Served off the owner.
@@ -306,6 +309,9 @@ pub enum Call {
     /// Keep these charts' markets streaming though they are not drawn: the chart tabs in the
     /// background. Replaces the previous list. Read-only; served off the owner.
     Keep { charts: Vec<ChartRef> },
+    /// The phone's language ("ru", "en", "es", "uk"): what the bridge draws on the phone speaks
+    /// it. Answered on the phone, never sent to a station.
+    Lang { lang: String },
     /// The markets whose trades are kept around the clock, so their charts open on ticks, with
     /// how much each holds and the host's memory (`watch`). Read-only; served off the owner.
     Watch,

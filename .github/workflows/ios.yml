@@ -90,7 +90,8 @@ jobs:
         run: |
           mkdir -p ios/build/bundled/root ios/build/bundled/sounds
           cp android/app/src/androidMain/res/drawable-nodpi/*.png ios/build/bundled/root/
-          cp android/app/src/androidMain/assets/changelog.txt ios/build/bundled/root/
+          cp android/app/src/androidMain/assets/changelog*.txt ios/build/bundled/root/
+          cp android/app/src/androidMain/assets/lang_*.tsv ios/build/bundled/root/
           cp android/app/src/androidMain/assets/sounds/* ios/build/bundled/sounds/
           ls -la ios/build/bundled/root ios/build/bundled/sounds
 
