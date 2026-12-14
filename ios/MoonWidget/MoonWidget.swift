@@ -114,8 +114,17 @@ private enum Ink {
     static let red = Color(red: 0xE5 / 255, green: 0x64 / 255, blue: 0x5F / 255)
 
     /// The logo's neon, clockwise from three o'clock.
-    static let neon: [Color] = [0x3DFF6E, 0x2CF5D2, 0x52FF3A, 0xFFE23D, 0xFF4B1E, 0xFF1735, 0xFF2D6A, 0x3BE7FF, 0x3DFF6E]
-        .map { Color(red: Double(($0 >> 16) & 0xFF) / 255, green: Double(($0 >> 8) & 0xFF) / 255, blue: Double($0 & 0xFF) / 255) }
+    /// Typed step by step: Xcode 26's compiler gives up on the one-line literal and map.
+    static let neon: [Color] = neonHex.map(color)
+
+    private static let neonHex: [Int] = [0x3DFF6E, 0x2CF5D2, 0x52FF3A, 0xFFE23D, 0xFF4B1E, 0xFF1735, 0xFF2D6A, 0x3BE7FF, 0x3DFF6E]
+
+    private static func color(_ hex: Int) -> Color {
+        let red: Double = Double((hex >> 16) & 0xFF) / 255
+        let green: Double = Double((hex >> 8) & 0xFF) / 255
+        let blue: Double = Double(hex & 0xFF) / 255
+        return Color(red: red, green: green, blue: blue)
+    }
 }
 
 /// Black, framed: the logo's neon, or red on an alarm.
