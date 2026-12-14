@@ -12,6 +12,7 @@ import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.IBinder
 import app.moonmobile.core.Session
+import app.moonmobile.text.tr
 
 /**
  * Keeps the process in the foreground while cores are connected, so Android does not cut the
@@ -37,7 +38,7 @@ class SessionService : Service() {
     private fun startInForeground() {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Подключение к ядрам", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(CHANNEL, tr("Подключение к ядрам"), NotificationManager.IMPORTANCE_LOW),
         )
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         val open = PendingIntent.getActivity(
@@ -48,13 +49,13 @@ class SessionService : Service() {
         )
         val notification = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("MoonMobile подключён")
-            .setContentText("Ядра на связи. Нажмите, чтобы открыть.")
+            .setContentTitle(tr("MoonMobile подключён"))
+            .setContentText(tr("Ядра на связи. Нажмите, чтобы открыть."))
             .setContentIntent(open)
             .setOngoing(true)
             .addAction(
                 Notification.Action.Builder(
-                    Icon.createWithResource(this, R.drawable.ic_stat), "Отключить", disconnect,
+                    Icon.createWithResource(this, R.drawable.ic_stat), tr("Отключить"), disconnect,
                 ).build(),
             )
             .build()

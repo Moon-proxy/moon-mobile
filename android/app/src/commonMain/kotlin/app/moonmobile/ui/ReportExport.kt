@@ -27,6 +27,7 @@ import app.moonmobile.platform.PlatformContext as Context
 import app.moonmobile.platform.ioDispatcher
 import app.moonmobile.platform.Platform
 import app.moonmobile.text.timeZoneId
+import app.moonmobile.text.tr
 
 /**
  * The report written to a file for the period and filters on screen: an Excel workbook with real
@@ -82,15 +83,15 @@ internal fun ExportDialog(
         }
         val reply = Session.call(ask)
         if (!reply.ok) {
-            onNote("Не удалось выгрузить: ${Session.describeError(reply)}")
+            onNote(tr("Не удалось выгрузить: {0}", Session.describeError(reply)))
             return null
         }
         val rows = reply.json.optInt("rows", 0)
         if (rows == 0) {
-            onNote("За этот период сделок нет — выгружать нечего")
+            onNote(tr("За этот период сделок нет — выгружать нечего"))
             return null
         }
-        onNote("Выгружено сделок: $rows")
+        onNote(tr("Выгружено сделок: {0}", rows))
         return file
     }
 
@@ -100,7 +101,7 @@ internal fun ExportDialog(
         if (target != null && file != null) {
             scope.launch {
                 val problem = withContext(ioDispatcher) { copyToTarget(context, target, file) }
-                onNote(problem ?: "Сохранено")
+                onNote(problem ?: tr("Сохранено"))
             }
         }
         busy = false
@@ -109,10 +110,10 @@ internal fun ExportDialog(
 
     MoonDialog(
         onDismissRequest = { if (!busy) onClose() },
-        title = { Text("Выгрузить отчёт") },
+        title = { Text(tr("Выгрузить отчёт")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Период: $period. Фильтры по монете, стратегии и ядру — как сейчас на экране.")
+                Text(tr("Период: {0}. Фильтры по монете, стратегии и ядру — как сейчас на экране.", period))
                 for (option in ReportExport.Format.entries) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = format == option, onClick = { format = option })
@@ -136,20 +137,20 @@ internal fun ExportDialog(
                         pending = file
                         saveAs.launch(file.substringAfterLast('/'))
                     }
-                }) { Text("Сохранить") }
+                }) { Text(tr("Сохранить")) }
                 TextButton(enabled = !busy, onClick = {
                     busy = true
                     scope.launch {
                         val file = build()
                         if (file != null) {
-                            shareFiles(context, listOf(file), format.mime, "Отчёт MoonMobile")?.let { onNote(it) }
+                            shareFiles(context, listOf(file), format.mime, tr("Отчёт MoonMobile"))?.let { onNote(it) }
                         }
                         busy = false
                         onClose()
                     }
-                }) { Text("Отправить") }
+                }) { Text(tr("Отправить")) }
             }
         },
-        dismissButton = { TextButton(enabled = !busy, onClick = onClose) { Text("Отмена") } },
+        dismissButton = { TextButton(enabled = !busy, onClick = onClose) { Text(tr("Отмена")) } },
     )
 }

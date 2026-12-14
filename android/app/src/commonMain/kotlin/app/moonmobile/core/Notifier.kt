@@ -6,6 +6,7 @@ import app.moonmobile.platform.Notice
 import app.moonmobile.platform.Platform
 import app.moonmobile.platform.PlatformContext
 import app.moonmobile.text.trIn
+import app.moonmobile.text.tr
 
 /**
  * Shows what the bridge decided to notify about — a core that lost its connection, a trade, a
@@ -77,14 +78,14 @@ object Notifier {
 
     /** A notice as one line of its kind's list. */
     private fun line(kind: String, title: String, text: String): String = when (kind) {
-        "core_lost" -> title.removePrefix("Ядро ").removeSuffix(" потеряло связь") + " — " + text
+        "core_lost" -> title.removePrefix(tr("Ядро ")).removeSuffix(tr(" потеряло связь")) + " — " + text
         else -> if (text.isEmpty()) title else "$title · ${text.lineSequence().first()}"
     }
 
     private fun groupTitle(kind: String, count: Int): String = when (kind) {
-        "core_lost" -> "Потеряли связь ядер: $count"
-        "trade" -> "Сделки: $count"
-        else -> "Уведомления: $count"
+        "core_lost" -> tr("Потеряли связь ядер: {0}", count)
+        "trade" -> tr("Сделки: {0}", count)
+        else -> tr("Уведомления: {0}", count)
     }
 
     private fun configRequest(settings: NotifySettings, names: Map<String, String>): String =

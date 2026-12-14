@@ -49,6 +49,7 @@ import app.moonmobile.core.parseStrategyDetails
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import app.moonmobile.json.JSONObject
+import app.moonmobile.text.tr
 
 /**
  * One strategy's fields, laid out by the core's own schema. Edits collect in a draft and go to
@@ -105,11 +106,11 @@ fun StrategyEditor(core: Core, strategyId: String, onBack: () -> Unit) {
                 .padding(start = 4.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = onBack) { Text("‹ Стратегии") }
+            TextButton(onClick = onBack) { Text(tr("‹ Стратегии")) }
             Spacer(Modifier.width(4.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    current?.name ?: "Стратегия",
+                    current?.name ?: tr("Стратегия"),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -126,11 +127,11 @@ fun StrategyEditor(core: Core, strategyId: String, onBack: () -> Unit) {
         }
 
         val status = when {
-            current == null -> problem ?: "Читаю стратегию…"
-            !core.run.online -> "Нет связи с ядром — только просмотр."
-            !current.editable -> "Ядро ещё не прислало схему полей — только просмотр."
-            current.edit == "pending" -> "Правка отправлена, жду подтверждения ядра."
-            current.edit == "timed_out" -> "Ядро не подтвердило правку вовремя. Проверьте значения."
+            current == null -> problem ?: tr("Читаю стратегию…")
+            !core.run.online -> tr("Нет связи с ядром — только просмотр.")
+            !current.editable -> tr("Ядро ещё не прислало схему полей — только просмотр.")
+            current.edit == "pending" -> tr("Правка отправлена, жду подтверждения ядра.")
+            current.edit == "timed_out" -> tr("Ядро не подтвердило правку вовремя. Проверьте значения.")
             else -> notice
         }
         if (status != null) {
@@ -203,10 +204,10 @@ fun StrategyEditor(core: Core, strategyId: String, onBack: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = { draft = emptyMap() }, enabled = !sending) { Text("Сбросить") }
+                TextButton(onClick = { draft = emptyMap() }, enabled = !sending) { Text(tr("Сбросить")) }
                 Spacer(Modifier.weight(1f))
                 Button(onClick = { confirming = true }, enabled = canEdit && !sending) {
-                    Text("Сохранить (${draft.size})")
+                    Text(tr("Сохранить ({0})", draft.size))
                 }
             }
         }
@@ -231,7 +232,7 @@ fun StrategyEditor(core: Core, strategyId: String, onBack: () -> Unit) {
         val values = current.sections.flatMap { it.fields }.associate { it.name to it.value }
         MoonDialog(
             onDismissRequest = { confirming = false },
-            title = { Text("Отправить правки ядру?") },
+            title = { Text(tr("Отправить правки ядру?")) },
             text = {
                 LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
                     items(draft.entries.toList()) { change ->
@@ -261,18 +262,18 @@ fun StrategyEditor(core: Core, strategyId: String, onBack: () -> Unit) {
                         if (reply.ok) {
                             draft = emptyMap()
                             notice = if (reply.json.optString("result") == "already") {
-                                "У ядра уже такие значения."
+                                tr("У ядра уже такие значения.")
                             } else {
-                                "Отправлено. Значения обновятся, когда ядро подтвердит."
+                                tr("Отправлено. Значения обновятся, когда ядро подтвердит.")
                             }
                         } else {
                             notice = Session.describeError(reply)
                         }
                     }
-                }) { Text("Отправить") }
+                }) { Text(tr("Отправить")) }
             },
             dismissButton = {
-                TextButton(onClick = { confirming = false }) { Text("Назад") }
+                TextButton(onClick = { confirming = false }) { Text(tr("Назад")) }
             },
         )
     }
@@ -303,8 +304,8 @@ private fun FieldRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(field.name, style = MaterialTheme.typography.bodyMedium)
                 val note = when {
-                    drafted != null -> "было: ${shown(field, field.value)}"
-                    field.pending != null -> "ожидает: ${shown(field, field.pending)}"
+                    drafted != null -> tr("было: {0}", shown(field, field.value))
+                    field.pending != null -> tr("ожидает: {0}", shown(field, field.pending))
                     else -> null
                 }
                 if (note != null) {
@@ -338,7 +339,7 @@ private fun FieldRow(
 
 /** A value as a row shows it: checkboxes read as words. */
 private fun shown(field: StrategyField, value: String): String = when {
-    field.control == "checkbox" -> if (isOn(value)) "вкл" else "выкл"
+    field.control == "checkbox" -> if (isOn(value)) tr("вкл") else tr("выкл")
     value.isEmpty() -> "—"
     else -> value
 }
@@ -369,7 +370,7 @@ private fun TextDialog(field: StrategyField, start: String, onDone: (String) -> 
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
-                    "У ядра сейчас: ${field.value.ifEmpty { "—" }}",
+                    tr("У ядра сейчас: {0}", field.value.ifEmpty { "—" }),
                     style = MaterialTheme.typography.labelMedium,
                     color = Palette.textDim,
                     modifier = Modifier.padding(top = 6.dp),
@@ -378,11 +379,11 @@ private fun TextDialog(field: StrategyField, start: String, onDone: (String) -> 
         },
         confirmButton = {
             TextButton(onClick = { onDone(text) }, enabled = text.isNotBlank() || field.typeName == "String") {
-                Text("Готово")
+                Text(tr("Готово"))
             }
         },
         dismissButton = {
-            TextButton(onClick = onClose) { Text("Отмена") }
+            TextButton(onClick = onClose) { Text(tr("Отмена")) }
         },
     )
 }
@@ -419,7 +420,7 @@ private fun ChoiceDialog(
         },
         confirmButton = {},
         dismissButton = {
-            TextButton(onClick = onClose) { Text("Отмена") }
+            TextButton(onClick = onClose) { Text(tr("Отмена")) }
         },
     )
 }

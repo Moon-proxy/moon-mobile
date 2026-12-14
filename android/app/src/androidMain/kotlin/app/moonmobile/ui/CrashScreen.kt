@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.moonmobile.text.tr
 
 /** Why the app closed last time, to be copied or photographed, before it starts as usual (as on iOS). */
 @Composable
@@ -38,9 +39,9 @@ fun CrashScreen(report: String, onDone: () -> Unit) {
                 modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("Почему MoonMobile закрылся в прошлый раз", style = MaterialTheme.typography.titleMedium)
+                Text(tr("Почему MoonMobile закрылся в прошлый раз"), style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Нажми «Скопировать» и пришли текст, или сделай снимок экрана.",
+                    tr("Нажми «Скопировать» и пришли текст, или сделай снимок экрана."),
                     style = MaterialTheme.typography.bodySmall,
                     color = Palette.textDim,
                 )
@@ -53,10 +54,10 @@ fun CrashScreen(report: String, onDone: () -> Unit) {
                     OutlinedButton(onClick = {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         clipboard?.setPrimaryClip(ClipData.newPlainText("MoonMobile", report))
-                        Toast.makeText(context, "Скопировано", Toast.LENGTH_SHORT).show()
-                    }) { Text("Скопировать") }
+                        Toast.makeText(context, tr("Скопировано"), Toast.LENGTH_SHORT).show()
+                    }) { Text(tr("Скопировать")) }
                     Spacer(modifier = Modifier.weight(1f))
-                    Button(onClick = onDone) { Text("Продолжить") }
+                    Button(onClick = onDone) { Text(tr("Продолжить")) }
                 }
             }
         }

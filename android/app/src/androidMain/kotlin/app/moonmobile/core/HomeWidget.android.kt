@@ -16,6 +16,7 @@ import app.moonmobile.R
 import app.moonmobile.json.JSONObject
 import app.moonmobile.platform.PlatformContext
 import app.moonmobile.text.DateFormat
+import app.moonmobile.text.tr
 
 /** The long widget: cores, positions, the day's trades and their kinds of strategy. */
 class MoonWidgetWide : AppWidgetProvider() {
@@ -45,8 +46,7 @@ actual object HomeWidget {
     }
 
     actual val howToPlace: String =
-        "На Android: долгое нажатие на рабочем столе → Виджеты → MoonMobile, широкий или квадратный. " +
-            "Рамка красная, если хоть одно ядро без связи. Нажатие на виджет открывает приложение."
+        tr("На Android: долгое нажатие на рабочем столе → Виджеты → MoonMobile, широкий или квадратный. Рамка красная, если хоть одно ядро без связи. Нажатие на виджет открывает приложение.")
 
     actual fun status(): String? = null
 
@@ -78,7 +78,7 @@ actual object HomeWidget {
         )
         views.setOnClickPendingIntent(R.id.widget_root, open)
         if (state == null) {
-            views.setTextViewText(R.id.widget_cores, "Откройте приложение и подключитесь к ядрам")
+            views.setTextViewText(R.id.widget_cores, tr("Откройте приложение и подключитесь к ядрам"))
             for (id in listOf(R.id.widget_time, R.id.widget_positions, R.id.widget_trades, R.id.widget_kinds)) {
                 views.setTextViewText(id, "")
             }
@@ -95,8 +95,8 @@ actual object HomeWidget {
             R.id.widget_positions,
             when {
                 !state.connected -> ""
-                state.positions > 0 -> "Позиции: есть (${state.positions})"
-                else -> "Позиций нет"
+                state.positions > 0 -> tr("Позиции: есть ({0})", state.positions)
+                else -> tr("Позиций нет")
             },
         )
         views.setTextViewText(R.id.widget_trades, tradesLine(state, wide))
@@ -105,17 +105,17 @@ actual object HomeWidget {
     }
 
     private fun coresLine(state: WidgetState, wide: Boolean): CharSequence = when {
-        !state.connected -> colored("Нет подключения к ядрам", RED)
+        !state.connected -> colored(tr("Нет подключения к ядрам"), RED)
         state.offline.isNotEmpty() -> colored(
-            if (wide) "Нет связи: ${state.offline.joinToString(", ")}" else "Ядра ${state.coresOnline}/${state.coresTotal}",
+            if (wide) tr("Нет связи: {0}", state.offline.joinToString(", ")) else tr("Ядра {0}/{1}", state.coresOnline, state.coresTotal),
             RED,
         )
-        else -> "Ядра ${state.coresOnline}/${state.coresTotal} на связи"
+        else -> tr("Ядра {0}/{1} на связи", state.coresOnline, state.coresTotal)
     }
 
     /** "Сделки за сутки: 14  +11 −3", the plus green and the minus red. */
     private fun tradesLine(state: WidgetState, wide: Boolean): CharSequence {
-        val line = SpannableStringBuilder(if (wide) "Сделки за сутки: ${state.trades}" else "Сделки: ${state.trades}")
+        val line = SpannableStringBuilder(if (wide) tr("Сделки за сутки: {0}", state.trades) else tr("Сделки: {0}", state.trades))
         if (state.trades > 0) {
             line.append("  ")
             append(line, "+${state.wins}", GREEN)

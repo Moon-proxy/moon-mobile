@@ -18,16 +18,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import app.moonmobile.text.tr
 
 /**
  * What a line of «Что нового» is: its mark at the start of the line in changelog.txt, and the
  * coloured circle the release notes on GitHub and in the update prompt carry instead.
  */
-internal enum class ChangeKind(val mark: String, val emoji: String, val title: String) {
+internal enum class ChangeKind(val mark: String, val emoji: String, private val titleRu: String) {
     NEW("+", "🟢", "Новое"),
     CHANGED("~", "🔵", "Изменено"),
     FIXED("!", "🟠", "Исправлено"),
     SECURITY("#", "🟣", "Безопасность"),
+    ;
+
+    val title: String get() = tr(titleRu)
 }
 
 internal val ChangeKind.color: Color

@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.vector.group
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.moonmobile.text.tr
 
 /*
  * The chart's two ways of placing orders, as the mode button and its menu show them: a hand
@@ -58,7 +59,7 @@ private val touchApp: ImageVector by lazy {
 /** The touch mode's mark. */
 @Composable
 internal fun TouchIcon(size: Dp, tint: Color) {
-    Icon(touchApp, contentDescription = "Сенсор", tint = tint, modifier = Modifier.size(size))
+    Icon(touchApp, contentDescription = tr("Сенсор"), tint = tint, modifier = Modifier.size(size))
 }
 
 /** The cursor mode's mark: a mouse in outline, its wheel under a line from the top edge. */

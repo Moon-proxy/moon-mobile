@@ -59,6 +59,7 @@ import app.moonmobile.text.fmt
 import app.moonmobile.text.DateFormat
 import app.moonmobile.text.nowMs
 import app.moonmobile.text.localDayStart
+import app.moonmobile.text.tr
 
 /** One closed trade of the report. */
 internal data class ReportRow(
@@ -106,12 +107,15 @@ internal data class ReportTotals(
 )
 
 /** Periods the report is read for, by close time. */
-private enum class ReportPeriod(val title: String) {
+private enum class ReportPeriod(private val titleRu: String) {
     TODAY("Сегодня"),
     DAY("24 ч"),
     WEEK("7 дней"),
     MONTH("30 дней"),
     YEAR("Год"),
+    ;
+
+    val title: String get() = tr(titleRu)
 }
 
 private fun periodStart(period: ReportPeriod, now: Long): Long = when (period) {
@@ -351,7 +355,7 @@ internal fun ReportPanel(
                 .padding(start = 10.dp, end = 4.dp, top = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Отчёт", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Palette.chartStrong)
+            Text(tr("Отчёт"), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Palette.chartStrong)
             Spacer(Modifier.width(10.dp))
             Row(
                 modifier = Modifier
@@ -369,7 +373,7 @@ internal fun ReportPanel(
                 if (current != null) {
                     Spacer(Modifier.width(6.dp))
                     Chip(
-                        if (chartCoreOnly) "Ядро графика" else "Все ядра",
+                        if (chartCoreOnly) tr("Ядро графика") else tr("Все ядра"),
                         selected = chartCoreOnly,
                     ) {
                         chartCoreOnly = !chartCoreOnly
@@ -407,9 +411,9 @@ internal fun ReportPanel(
                     Box {
                         Chip(
                             when (shownBrands.size) {
-                                0 -> "Биржи: все ▾"
-                                1 -> "Биржа: ${exchanges.first { it.first in shownBrands }.second} ▾"
-                                else -> "Биржи: ${shownBrands.size} ▾"
+                                0 -> tr("Биржи: все ▾")
+                                1 -> tr("Биржа: {0} ▾", exchanges.first { it.first in shownBrands }.second)
+                                else -> tr("Биржи: {0} ▾", shownBrands.size)
                             },
                             selected = shownBrands.isNotEmpty(),
                         ) { choosingExchange = true }
@@ -423,12 +427,12 @@ internal fun ReportPanel(
                 }
                 Box {
                     Chip(
-                        if (strategy.isEmpty()) "Стратегия: все ▾" else "Стратегия: ${strategyTitle(strategy, byId, many = true)} ▾",
+                        if (strategy.isEmpty()) tr("Стратегия: все ▾") else tr("Стратегия: {0} ▾", strategyTitle(strategy, byId, many = true)),
                         selected = strategy.isNotEmpty(),
                     ) { choosingStrategy = true }
                     MoonMenu(expanded = choosingStrategy, onDismissRequest = { choosingStrategy = false }) {
                         DropdownMenuItem(
-                            text = { Text("Все стратегии") },
+                            text = { Text(tr("Все стратегии")) },
                             onClick = {
                                 strategy = ""
                                 choosingStrategy = false
@@ -438,7 +442,7 @@ internal fun ReportPanel(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        (if (choice.name.isEmpty()) "ручные" else strategyTitle(choice.name, byId, many = true)) +
+                                        (if (choice.name.isEmpty()) tr("ручные") else strategyTitle(choice.name, byId, many = true)) +
                                             // Funding is money, not trades: no count.
                                             (if (isFundingChoice(choice.name)) "" else " · ${choice.trades}") +
                                             (choice.profit?.let { " · ${dealMoney(it)}" } ?: ""),
@@ -452,13 +456,13 @@ internal fun ReportPanel(
                         }
                     }
                 }
-                Chip("Эмулятор", selected = emulator) {
+                Chip(tr("Эмулятор"), selected = emulator) {
                     emulator = !emulator
                     AppPrefs.setFlag(context, "report_emulator", emulator)
                 }
             }
             Spacer(Modifier.width(6.dp))
-            Chip("Выгрузить", selected = false) { exporting = true }
+            Chip(tr("Выгрузить"), selected = false) { exporting = true }
         }
         exportNote?.let {
             Text(it, color = Palette.chartLabel, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp))
@@ -468,7 +472,7 @@ internal fun ReportPanel(
         val syncing = cores.filter { it.reportSync != null }
         if (syncing.isNotEmpty()) {
             Text(
-                "Догружаю сделки с ядер: " + syncing.joinToString(", ") { c ->
+                tr("Догружаю сделки с ядер: ") + syncing.joinToString(", ") { c ->
                     val (got, pct) = c.reportSync!!
                     "${c.name} — $got" + (pct?.let { " ($it%)" } ?: "")
                 },
@@ -507,7 +511,7 @@ internal fun ReportPanel(
             if (hasMore) {
                 item {
                     TextButton(onClick = { scope.launch { read(nextOffset) } }) {
-                        Text("Показать ещё", color = Palette.accent)
+                        Text(tr("Показать ещё"), color = Palette.accent)
                     }
                 }
             }
@@ -533,24 +537,23 @@ private fun emptyText(period: ReportPeriod, hint: JSONObject?, byId: Map<Long, C
     val clock = DateFormat("dd.MM HH:mm")
     val h = hint ?: JSONObject()
     fun long(key: String): Long? = if (!h.has(key) || h.isNull(key)) null else h.optLong(key)
-    val lines = mutableListOf("За этот период закрытых сделок нет (с ${clock.format(periodStart(period, now))}).")
+    val lines = mutableListOf(tr("За этот период закрытых сделок нет (с {0}).", clock.format(periodStart(period, now))))
     val newest = long("newest_close_ms")?.takeIf { it > 0 }
     if (newest != null) {
         val coin = if (h.isNull("newest_coin")) null else h.optString("newest_coin").takeIf { it.isNotEmpty() }
         val core = long("newest_core")?.let { byId[it]?.name }
         val about = listOfNotNull(coin, core)
-        lines += "Последняя сделка на телефоне: ${clock.format(newest)}" +
+        lines += tr("Последняя сделка на телефоне: {0}", clock.format(newest)) +
             (if (about.isEmpty()) "" else " — " + about.joinToString(" · ")) + "."
     }
     val month = long("month_trades")
     when {
-        month != null && month > 0 -> lines += "За 30 дней на телефоне сделок: $month — выберите «7 дней» или «30 дней»."
-        month == 0L && newest == null -> lines += "Сделок с ядер на телефоне пока нет: история приходит в фоне " +
-            "после подключения, строка «Догружаю сделки» показывает ход."
+        month != null && month > 0 -> lines += tr("За 30 дней на телефоне сделок: {0} — выберите «7 дней» или «30 дней».", month)
+        month == 0L && newest == null -> lines += tr("Сделок с ядер на телефоне пока нет: история приходит в фоне после подключения, строка «Догружаю сделки» показывает ход.")
     }
     val emulated = long("emulator_trades")
     if (emulated != null && emulated > 0) {
-        lines += "В этом периоде сделок эмулятора: $emulated — включите «Эмулятор», чтобы их увидеть."
+        lines += tr("В этом периоде сделок эмулятора: {0} — включите «Эмулятор», чтобы их увидеть.", emulated)
     }
     return lines.joinToString("\n")
 }
@@ -575,14 +578,14 @@ private fun isFundingChoice(name: String) = FUNDING_CHOICE.matches(name.trim())
 internal fun strategyTitle(name: String, byId: Map<Long, Core>? = null, many: Boolean = false): String {
     FUNDING_CHOICE.matchEntire(name.trim())?.let { funding ->
         val core = funding.groupValues[1].toLongOrNull()?.let { byId?.get(it) }?.name
-        return if (core.isNullOrEmpty()) "Фандинг" else "Фандинг · $core"
+        return if (core.isNullOrEmpty()) tr("Фандинг") else tr("Фандинг · {0}", core)
     }
     val match = NAMELESS_STRATEGY.matchEntire(name.trim()) ?: return name
     val sid = match.groupValues[1]
     val base = when {
-        sid != "0" -> "Стратегия $sid"
-        many -> "Ручные"
-        else -> "Ручная"
+        sid != "0" -> tr("Стратегия {0}", sid)
+        many -> tr("Ручные")
+        else -> tr("Ручная")
     }
     val core = match.groupValues[2].toLongOrNull()?.let { byId?.get(it) }?.name
     return if (core.isNullOrEmpty()) base else "$base · $core"
@@ -616,7 +619,7 @@ private fun CoinField(value: String, onChange: (String) -> Unit) {
             .border(1.dp, if (value.isNotEmpty()) Palette.accent else Palette.chartEdge, shape),
         decorationBox = { inner ->
             Box(modifier = Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
-                if (value.isEmpty()) Text("Монета", color = Palette.textDim, fontSize = 12.sp)
+                if (value.isEmpty()) Text(tr("Монета"), color = Palette.textDim, fontSize = 12.sp)
                 inner()
             }
         },
@@ -658,10 +661,10 @@ private fun TotalsLine(t: ReportTotals) {
         val upright = maxWidth < WIDE_TOTALS
         val profit = t.profit
         val figures = buildList {
-            add(TotalFigure("Сделок", t.trades.toString()))
+            add(TotalFigure(tr("Сделок"), t.trades.toString()))
             add(
                 TotalFigure(
-                    "Профит",
+                    tr("Профит"),
                     profit?.let { dealMoney(it) } ?: "—",
                     when {
                         profit == null -> Palette.chartStrong
@@ -671,14 +674,14 @@ private fun TotalsLine(t: ReportTotals) {
                 ),
             )
             if (!upright) {
-                add(TotalFigure("Плюс / минус", "${t.wins} / ${t.losses}"))
-                t.winrate?.let { add(TotalFigure("Винрейт", fmt("%.0f%%", it))) }
+                add(TotalFigure(tr("Плюс / минус"), "${t.wins} / ${t.losses}"))
+                t.winrate?.let { add(TotalFigure(tr("Винрейт"), fmt("%.0f%%", it))) }
             }
-            t.pctAvg?.let { add(TotalFigure("Средний", fmt("%+.2f%%", it))) }
-            t.volume?.let { add(TotalFigure("Объём", "${plainVolume(it)}$")) }
-            t.maxWin?.let { add(TotalFigure("Лучшая", dealMoney(it), Palette.terminalGreen)) }
-            t.maxLoss?.let { add(TotalFigure("Худшая", dealMoney(it), Palette.terminalRed)) }
-            if (t.unvalued > 0) add(TotalFigure("Без курса USDT", t.unvalued.toString(), Palette.amber))
+            t.pctAvg?.let { add(TotalFigure(tr("Средний"), fmt("%+.2f%%", it))) }
+            t.volume?.let { add(TotalFigure(tr("Объём"), "${plainVolume(it)}$")) }
+            t.maxWin?.let { add(TotalFigure(tr("Лучшая"), dealMoney(it), Palette.terminalGreen)) }
+            t.maxLoss?.let { add(TotalFigure(tr("Худшая"), dealMoney(it), Palette.terminalRed)) }
+            if (t.unvalued > 0) add(TotalFigure(tr("Без курса USDT"), t.unvalued.toString(), Palette.amber))
         }
         val fit = (maxWidth / FIGURE_CELL).toInt().coerceAtLeast(1)
         val rows = (figures.size + fit - 1) / fit
@@ -808,7 +811,7 @@ private fun TradeRow(row: ReportRow, core: Core?, wide: Boolean, onClick: () -> 
                     listOfNotNull(
                         core?.name,
                         row.position?.split(", ")?.joinToString(", ") { strategyTitle(it) },
-                        "Фандинг",
+                        tr("Фандинг"),
                     ).joinToString(" · ")
                 } else {
                     listOfNotNull(
@@ -827,14 +830,14 @@ private fun TradeRow(row: ReportRow, core: Core?, wide: Boolean, onClick: () -> 
             val entry = row.buy?.takeIf { it > 0 }
             val exit = row.sell?.takeIf { it > 0 }
             if (entry != null && exit != null) {
-                RowFigure("Вход → выход", formatPrice(entry) + " → " + formatPrice(exit))
+                RowFigure(tr("Вход → выход"), formatPrice(entry) + " → " + formatPrice(exit))
             }
             // What came out is what went in plus the result: the report's money is net of fees.
             val spent = row.spent?.takeIf { it > 0 }
             val result = row.native
             if (spent != null && result != null) {
                 RowFigure(
-                    "Вложено → получено" + if (row.currency.isNotEmpty()) ", ${row.currency}" else "",
+                    tr("Вложено → получено") + if (row.currency.isNotEmpty()) ", ${row.currency}" else "",
                     dealAmount(spent) + " → " + dealAmount(spent + result),
                 )
             }

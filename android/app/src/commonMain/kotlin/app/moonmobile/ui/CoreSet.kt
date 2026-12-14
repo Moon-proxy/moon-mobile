@@ -44,6 +44,7 @@ import app.moonmobile.core.Session
 import app.moonmobile.core.Snapshot
 import kotlinx.coroutines.launch
 import app.moonmobile.json.JSONObject
+import app.moonmobile.text.tr
 
 /**
  * "Остановка стратегий": one switch that stops the strategies of a chosen set of cores, and
@@ -70,7 +71,7 @@ internal fun HaltCard(snapshot: Snapshot, snackbar: SnackbarHostState, modifier:
                 for (core in targets) {
                     when {
                         core.run.trading != true -> {}
-                        !core.run.online -> problems += "${core.name}: нет связи"
+                        !core.run.online -> problems += tr("{0}: нет связи", core.name)
                         else -> {
                             val reply = Session.call(run(core.id, false))
                             if (reply.ok) stopped += core.id else problems += "${core.name}: ${Session.describeError(reply)}"
@@ -89,7 +90,7 @@ internal fun HaltCard(snapshot: Snapshot, snackbar: SnackbarHostState, modifier:
                         core.run.trading == true -> {}
                         !core.run.online -> {
                             left += id
-                            problems += "${core.name}: нет связи"
+                            problems += tr("{0}: нет связи", core.name)
                         }
                         else -> {
                             val reply = Session.call(run(core.id, true))
@@ -122,16 +123,16 @@ internal fun HaltCard(snapshot: Snapshot, snackbar: SnackbarHostState, modifier:
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    "Остановка стратегий",
+                    tr("Остановка стратегий"),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
                 )
                 Text(
                     when {
-                        on -> "Остановлено: ${AppPrefs.halted(context).size}"
-                        chosen == null -> "Ядра: все ▾"
-                        else -> "Ядра: ${targets.size} из ${active.size} ▾"
+                        on -> tr("Остановлено: {0}", AppPrefs.halted(context).size)
+                        chosen == null -> tr("Ядра: все ▾")
+                        else -> tr("Ядра: {0} из {1} ▾", targets.size, active.size)
                     },
                     style = MaterialTheme.typography.labelMedium,
                     color = if (on) Palette.red else Palette.accent,
@@ -149,7 +150,7 @@ internal fun HaltCard(snapshot: Snapshot, snackbar: SnackbarHostState, modifier:
 
     if (editing) {
         CoreSetDialog(
-            title = "Ядра для остановки стратегий",
+            title = tr("Ядра для остановки стратегий"),
             cores = active,
             chosen = chosen,
             onDismiss = { editing = false },
@@ -219,7 +220,7 @@ internal fun CoreSetDialog(
     onSave: (Set<Long>?) -> Unit,
 ) {
     var picked by remember { mutableStateOf(chosen ?: cores.map { it.id }.toSet()) }
-    val groups = cores.groupBy { it.exchange.ifEmpty { "Биржа не известна" } }
+    val groups = cores.groupBy { it.exchange.ifEmpty { tr("Биржа не известна") } }
     MoonDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -282,12 +283,12 @@ internal fun CoreSetDialog(
             TextButton(
                 onClick = { onSave(if (cores.all { it.id in picked }) null else picked) },
                 enabled = picked.isNotEmpty(),
-            ) { Text("Сохранить") }
+            ) { Text(tr("Сохранить")) }
         },
         dismissButton = {
             Row {
-                TextButton(onClick = { picked = cores.map { it.id }.toSet() }) { Text("Все") }
-                TextButton(onClick = onDismiss) { Text("Отмена") }
+                TextButton(onClick = { picked = cores.map { it.id }.toSet() }) { Text(tr("Все")) }
+                TextButton(onClick = onDismiss) { Text(tr("Отмена")) }
             }
         },
     )

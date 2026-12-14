@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import app.moonmobile.core.AppState
 import app.moonmobile.core.Phase
 import app.moonmobile.core.Session
+import app.moonmobile.text.tr
 
 /**
  * What the app shows before it is connected. With no `servers.enc` yet: start a list of cores
@@ -64,7 +65,7 @@ fun SetupScreen(state: AppState) {
             busy || connectingByItself -> Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(12.dp))
-                Text("Подключаюсь к ядрам…", style = MaterialTheme.typography.bodyMedium, color = Neon.text)
+                Text(tr("Подключаюсь к ядрам…"), style = MaterialTheme.typography.bodyMedium, color = Neon.text)
             }
             !state.hasServersFile -> Welcome(state, ensureNotifications)
             else -> Login(state, ensureNotifications)
@@ -95,21 +96,19 @@ private fun Welcome(state: AppState, ensureNotifications: () -> Unit) {
     }
 
     WayCard(
-        title = "Создать список ядер",
-        text = "Для тех, у кого нет MoonTerminal: задайте пароль, и приложение заведёт свой " +
-            "зашифрованный servers.enc. Ядра добавляются по их ключам из Moonbot.",
+        title = tr("Создать список ядер"),
+        text = tr("Для тех, у кого нет MoonTerminal: задайте пароль, и приложение заведёт свой зашифрованный servers.enc. Ядра добавляются по их ключам из Moonbot."),
         open = way == "create",
         onOpen = { way = if (way == "create") "" else "create" },
     ) {
-        PasswordField("Пароль servers.enc (от 6 символов)", password) { password = it }
-        PasswordField("Пароль ещё раз", repeat) { repeat = it }
+        PasswordField(tr("Пароль servers.enc (от 6 символов)"), password) { password = it }
+        PasswordField(tr("Пароль ещё раз"), repeat) { repeat = it }
         if (repeat.isNotEmpty() && repeat != password) {
-            Text("Пароли не совпадают", color = Neon.red, style = MaterialTheme.typography.bodySmall)
+            Text(tr("Пароли не совпадают"), color = Neon.red, style = MaterialTheme.typography.bodySmall)
         }
         KeepRow(keep) { keep = it }
         Text(
-            "Пароль нужен, чтобы перенести список на другой телефон или в MoonTerminal. " +
-                "Восстановить его нельзя.",
+            tr("Пароль нужен, чтобы перенести список на другой телефон или в MoonTerminal. Восстановить его нельзя."),
             style = MaterialTheme.typography.labelMedium,
             color = Neon.dim,
         )
@@ -120,20 +119,19 @@ private fun Welcome(state: AppState, ensureNotifications: () -> Unit) {
             },
             enabled = password.length >= 6 && password == repeat,
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("Создать и подключиться") }
+        ) { Text(tr("Создать и подключиться")) }
     }
 
     WayCard(
-        title = "Перенести из MoonTerminal",
-        text = "В MoonTerminal на ПК задайте пароль: Настройки → Безопасность → «Шифрование файла " +
-            "подключений», сохраните. Перенесите на телефон servers.enc.",
+        title = tr("Перенести из MoonTerminal"),
+        text = tr("В MoonTerminal на ПК задайте пароль: Настройки → Безопасность → «Шифрование файла подключений», сохраните. Перенесите на телефон servers.enc."),
         open = way == "import",
         onOpen = { way = if (way == "import") "" else "import" },
     ) {
         FileRow("servers.enc", state.hasServersFile) { pickServers.launch(arrayOf("*/*")) }
-        FileRow("settings.toml (необязательно)", state.hasSettingsFile) { pickSettings.launch(arrayOf("*/*")) }
+        FileRow(tr("settings.toml (необязательно)"), state.hasSettingsFile) { pickSettings.launch(arrayOf("*/*")) }
         Text(
-            "Когда servers.enc выбран, приложение спросит его пароль.",
+            tr("Когда servers.enc выбран, приложение спросит его пароль."),
             style = MaterialTheme.typography.labelMedium,
             color = Neon.dim,
         )
@@ -156,7 +154,7 @@ private fun Login(state: AppState, ensureNotifications: () -> Unit) {
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (state.savedPassword) {
-                Text("Пароль servers.enc сохранён на телефоне.", style = MaterialTheme.typography.bodyMedium)
+                Text(tr("Пароль servers.enc сохранён на телефоне."), style = MaterialTheme.typography.bodyMedium)
                 Button(
                     onClick = {
                         ensureNotifications()
@@ -164,12 +162,12 @@ private fun Login(state: AppState, ensureNotifications: () -> Unit) {
                         Session.connectSaved(context)
                     },
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Подключиться") }
+                ) { Text(tr("Подключиться")) }
                 TextButton(onClick = { Session.forgetPassword(context) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Ввести пароль заново")
+                    Text(tr("Ввести пароль заново"))
                 }
             } else {
-                PasswordField("Пароль servers.enc", password) { password = it }
+                PasswordField(tr("Пароль servers.enc"), password) { password = it }
                 KeepRow(keep) { keep = it }
                 Button(
                     onClick = {
@@ -179,11 +177,11 @@ private fun Login(state: AppState, ensureNotifications: () -> Unit) {
                     },
                     enabled = password.isNotEmpty(),
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Подключиться") }
+                ) { Text(tr("Подключиться")) }
             }
             // As wide as the card, like the station's actions below: the labels line up centred.
             TextButton(onClick = { pickServers.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
-                Text("Выбрать другой servers.enc")
+                Text(tr("Выбрать другой servers.enc"))
             }
         }
     }
@@ -198,9 +196,8 @@ private fun Login(state: AppState, ensureNotifications: () -> Unit) {
 private fun StationWay(state: AppState, ensureNotifications: () -> Unit) {
     var open by rememberSaveable { mutableStateOf(state.stationCode != null) }
     WayCard(
-        title = "Через станцию",
-        text = "Ключи ядер остаются на вашем сервере со станцией, на телефоне их нет. Телефон подключается " +
-            "к станции по SSH и показывает то же, что и при прямом подключении.",
+        title = tr("Через станцию"),
+        text = tr("Ключи ядер остаются на вашем сервере со станцией, на телефоне их нет. Телефон подключается к станции по SSH и показывает то же, что и при прямом подключении."),
         open = open,
         onOpen = { open = !open },
     ) {
@@ -254,9 +251,9 @@ private fun KeepRow(keep: Boolean, onChange: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = keep, onCheckedChange = onChange)
         Column {
-            Text("Запомнить на этом телефоне", style = MaterialTheme.typography.bodyMedium)
+            Text(tr("Запомнить на этом телефоне"), style = MaterialTheme.typography.bodyMedium)
             Text(
-                "Тогда приложение будет подключаться само, сразу при запуске.",
+                tr("Тогда приложение будет подключаться само, сразу при запуске."),
                 style = MaterialTheme.typography.labelMedium,
                 color = Neon.dim,
             )
@@ -275,11 +272,11 @@ private fun FileRow(label: String, present: Boolean, onPick: () -> Unit) {
         Column(modifier = Modifier.weight(1f)) {
             Text(label, style = MaterialTheme.typography.bodyMedium)
             Text(
-                if (present) "загружен" else "не выбран",
+                if (present) tr("загружен") else tr("не выбран"),
                 style = MaterialTheme.typography.labelMedium,
                 color = if (present) Neon.green else Neon.dim,
             )
         }
-        OutlinedButton(onClick = onPick) { Text(if (present) "Заменить" else "Выбрать") }
+        OutlinedButton(onClick = onPick) { Text(if (present) tr("Заменить") else tr("Выбрать")) }
     }
 }

@@ -25,6 +25,7 @@ import app.moonmobile.platform.prefsOf
 import app.moonmobile.platform.Platform
 import kotlin.concurrent.Volatile
 import app.moonmobile.text.trIn
+import app.moonmobile.text.tr
 
 enum class Phase { SETUP, CONNECTING, ONLINE }
 
@@ -154,12 +155,12 @@ object Session {
     fun exportFiles(context: Context): Result<Export> {
         val app = Platform.app(context)
         val servers = serversFile(app).takeIf { Platform.isFile(it) }
-            ?: return Result.failure(IllegalStateException("Нечего экспортировать: servers.enc не загружен"))
+            ?: return Result.failure(IllegalStateException(tr("Нечего экспортировать: servers.enc не загружен")))
         val terminal = settingsFile(app).takeIf { Platform.isFile(it) }?.let { Platform.readText(it) }.orEmpty()
         val merged = Backup.mergedSettings(app, terminal)
         if (!merged.ok) {
             return Result.failure(
-                IllegalStateException("Не удалось собрать settings.toml: ${merged.message.ifEmpty { merged.code }}"),
+                IllegalStateException(tr("Не удалось собрать settings.toml: {0}", merged.message.ifEmpty { merged.code })),
             )
         }
         return Result.success(Export(servers, merged.json.optString("toml")))
@@ -173,10 +174,10 @@ object Session {
                     after(target)
                     null
                 } catch (e: Exception) {
-                    "Файл загружен, но настройки приложения из него не прочитались: ${e.message}"
+                    tr("Файл загружен, но настройки приложения из него не прочитались: {0}", e.message)
                 }
             } catch (e: Exception) {
-                "Не удалось прочитать файл: ${e.message}"
+                tr("Не удалось прочитать файл: {0}", e.message)
             }
             mutableState.update { it.copy(error = problem) }
             refreshFiles(app)
@@ -224,8 +225,8 @@ object Session {
                 mutableState.update {
                     it.copy(
                         error = when (reply.code) {
-                            "short_password" -> "Пароль — не короче 6 символов"
-                            "exists" -> "servers.enc уже есть на телефоне"
+                            "short_password" -> tr("Пароль — не короче 6 символов")
+                            "exists" -> tr("servers.enc уже есть на телефоне")
                             else -> describeError(reply)
                         },
                     )
@@ -282,7 +283,7 @@ object Session {
         val key = StationClient.savedKey(app)
         if (address == null || key == null) {
             mutableState.update {
-                it.copy(error = "Станция не настроена на этом телефоне: настройте её или перенесите из MoonTerminal.")
+                it.copy(error = tr("Станция не настроена на этом телефоне: настройте её или перенесите из MoonTerminal."))
             }
             return
         }
@@ -302,7 +303,7 @@ object Session {
         if (password == null) {
             SecureStore.put(app, KEY_PASSWORD, null)
             mutableState.update {
-                it.copy(savedPassword = false, error = "Сохранённый пароль недоступен — введите его заново")
+                it.copy(savedPassword = false, error = tr("Сохранённый пароль недоступен — введите его заново"))
             }
             return
         }
@@ -407,7 +408,7 @@ object Session {
                     val json = JSONObject(Native.snapshot(rev))
                     // Through the station: whether the link is up, for the screen's banner.
                     val link = if (!json.optBoolean("ok", false) && json.optString("error") == "station_lost") {
-                        trIn(json.optString("message")).ifEmpty { "Нет связи со станцией" }
+                        trIn(json.optString("message")).ifEmpty { tr("Нет связи со станцией") }
                     } else {
                         null
                     }
@@ -550,7 +551,7 @@ object Session {
 
     /** The app left the screen or came back to it: a line in the log, with the memory it holds. */
     fun screenLine(visible: Boolean, memoryMb: Int?) {
-        val memory = memoryMb?.let { ", память $it МБ" }.orEmpty()
+        val memory = memoryMb?.let { tr(", память {0} МБ", it) }.orEmpty()
         log(if (visible) "Приложение снова на экране$memory" else "Приложение свёрнуто$memory")
     }
 
@@ -603,7 +604,7 @@ object Session {
         }
         when {
             !reply.ok -> Result.failure(IllegalStateException(describeError(reply)))
-            reply.json.optInt("lines", 0) == 0 -> Result.failure(IllegalStateException("За этот период в журнале ничего нет"))
+            reply.json.optInt("lines", 0) == 0 -> Result.failure(IllegalStateException(tr("За этот период в журнале ничего нет")))
             else -> Result.success(out)
         }
     }
@@ -624,38 +625,36 @@ object Session {
 
     /** The user-facing text for a failed reply. */
     fun describeError(reply: Reply): String = when (reply.code) {
-        "wrong_password" -> "Неверный пароль шифрования"
+        "wrong_password" -> tr("Неверный пароль шифрования")
         "no_password_slot" ->
-            "В этом servers.enc нет пароля шифрования. Задайте его в терминале на ПК " +
-                "(Настройки → Безопасность → Шифрование файла подключений), сохраните и " +
-                "скопируйте файл заново."
-        "no_servers_file" -> "Сначала выберите файл servers.enc"
-        "damaged" -> "Файл servers.enc повреждён или от более новой версии терминала"
-        "offline" -> "Ядро не подключено — команда не отправлена"
-        "not_found" -> "Не найдено: возможно, ордер уже закрыт"
-        "unavailable" -> "Ядро не приняло команду"
-        "reboot_old_build" -> "Эта сборка ядра не перезапускается по запросу: нужен MoonBot 7.73 N10 или новее"
-        "reboot_busy" -> "Ядро уже перезагружается"
-        "watch_full" -> "У станции уже 30 монет из 30"
-        "watch_not_saved" -> "Станция не смогла сохранить список монет — ${reply.message}"
-        "bad_value" -> "Недопустимое значение — ${reply.message}"
-        "bad_field" -> "У стратегии нет такого поля — ${reply.message}"
-        "no_market_data" -> "Графики выключены при подключении"
-        "spot_short" -> "На спотовом рынке шорт невозможен"
-        "quote_mismatch" -> "Счёт ядра в другой валюте, чем этот рынок — ${reply.message}"
-        "no_market_info" -> "Данные рынка ещё не пришли — попробуйте через пару секунд"
-        "below_min" -> "Сумма меньше минимального ордера — ${reply.message}"
-        "no_rate" -> "Курс валюты счёта ещё неизвестен — попробуйте через пару секунд"
-        "above_max" -> "Выше максимального плеча — ${reply.message}"
-        "timeout" -> "Нет ответа от движка"
-        "closed" -> "Соединение закрыто"
-        "already_open" -> "Уже подключено"
+            tr("В этом servers.enc нет пароля шифрования. Задайте его в терминале на ПК (Настройки → Безопасность → Шифрование файла подключений), сохраните и скопируйте файл заново.")
+        "no_servers_file" -> tr("Сначала выберите файл servers.enc")
+        "damaged" -> tr("Файл servers.enc повреждён или от более новой версии терминала")
+        "offline" -> tr("Ядро не подключено — команда не отправлена")
+        "not_found" -> tr("Не найдено: возможно, ордер уже закрыт")
+        "unavailable" -> tr("Ядро не приняло команду")
+        "reboot_old_build" -> tr("Эта сборка ядра не перезапускается по запросу: нужен MoonBot 7.73 N10 или новее")
+        "reboot_busy" -> tr("Ядро уже перезагружается")
+        "watch_full" -> tr("У станции уже 30 монет из 30")
+        "watch_not_saved" -> tr("Станция не смогла сохранить список монет — {0}", reply.message)
+        "bad_value" -> tr("Недопустимое значение — {0}", reply.message)
+        "bad_field" -> tr("У стратегии нет такого поля — {0}", reply.message)
+        "no_market_data" -> tr("Графики выключены при подключении")
+        "spot_short" -> tr("На спотовом рынке шорт невозможен")
+        "quote_mismatch" -> tr("Счёт ядра в другой валюте, чем этот рынок — {0}", reply.message)
+        "no_market_info" -> tr("Данные рынка ещё не пришли — попробуйте через пару секунд")
+        "below_min" -> tr("Сумма меньше минимального ордера — {0}", reply.message)
+        "no_rate" -> tr("Курс валюты счёта ещё неизвестен — попробуйте через пару секунд")
+        "above_max" -> tr("Выше максимального плеча — {0}", reply.message)
+        "timeout" -> tr("Нет ответа от движка")
+        "closed" -> tr("Соединение закрыто")
+        "already_open" -> tr("Уже подключено")
         // The button by its name: the message is drawn under the card, the button sits above it.
-        "no_gateway" -> "На станции не установлен шлюз MoonMobile. Нажмите «Установить шлюз на станцию»."
-        "gateway_down" -> "Шлюз MoonMobile на станции не запущен. Нажмите «Обновить шлюз на станции»: он установится заново."
-        "gateway_old" -> "Шлюз на станции другой версии. Нажмите «Обновить шлюз на станции»."
+        "no_gateway" -> tr("На станции не установлен шлюз MoonMobile. Нажмите «Установить шлюз на станцию».")
+        "gateway_down" -> tr("Шлюз MoonMobile на станции не запущен. Нажмите «Обновить шлюз на станции»: он установится заново.")
+        "gateway_old" -> tr("Шлюз на станции другой версии. Нажмите «Обновить шлюз на станции».")
         "station_lost", "station_refused", "station_host_key", "station_setup", "no_cores", "gateway_failed",
         "no_keys", "not_on_station" -> reply.message.ifEmpty { reply.code }
-        else -> if (reply.message.isNotEmpty()) "Ошибка: ${reply.message}" else "Ошибка: ${reply.code}"
+        else -> if (reply.message.isNotEmpty()) tr("Ошибка: {0}", reply.message) else tr("Ошибка: {0}", reply.code)
     }
 }

@@ -104,6 +104,7 @@ import app.moonmobile.core.Total
 import kotlinx.coroutines.launch
 import app.moonmobile.json.JSONObject
 import app.moonmobile.text.fmt
+import app.moonmobile.text.tr
 
 /** A command waiting for the user's "yes". */
 internal data class Confirm(
@@ -113,7 +114,7 @@ internal data class Confirm(
     val request: JSONObject,
 )
 
-private val tabs = listOf("Ядра", "Ордера", "График", "Детекты", "Стратегии", "Отчёты")
+private val tabs get() = listOf(tr("Ядра"), tr("Ордера"), tr("График"), tr("Детекты"), tr("Стратегии"), tr("Отчёты"))
 private val tabGlyphs = listOf("◉", "≡", "∿", "⚑", "⚙", "Σ")
 
 /** The chart takes the whole screen in landscape instead of sitting under the tab bar. */
@@ -310,7 +311,7 @@ fun MainScreen(state: AppState) {
                             if (tab == 1) {
                                 // «✋ Ручные»: only what was placed by hand from a terminal — this app or
                                 // MoonTerminal; as the market search's «Ликвидность».
-                                Toggle("✋ Ручные", manualOnly) {
+                                Toggle(tr("✋ Ручные"), manualOnly) {
                                     manualOnly = !manualOnly
                                     AppPrefs.setFlag(context, "orders_manual_only", manualOnly)
                                 }
@@ -325,7 +326,7 @@ fun MainScreen(state: AppState) {
                                     exitStep = 1
                                     exitAsk = "disconnect"
                                 }
-                            }) { Text("Закрыть") }
+                            }) { Text(tr("Закрыть")) }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(containerColor = Palette.background),
                     )
@@ -367,7 +368,7 @@ fun MainScreen(state: AppState) {
                 ) {
                     if (snapshot == null) {
                         Text(
-                            "Подключаюсь к ядрам…",
+                            tr("Подключаюсь к ядрам…"),
                             modifier = Modifier.padding(16.dp),
                             color = Palette.textDim,
                         )
@@ -496,7 +497,7 @@ fun MainScreen(state: AppState) {
                 }) { Text(pending.action) }
             },
             dismissButton = {
-                TextButton(onClick = { confirm = null }) { Text("Назад") }
+                TextButton(onClick = { confirm = null }) { Text(tr("Назад")) }
             },
         )
     }
@@ -513,12 +514,12 @@ fun MainScreen(state: AppState) {
             }
             MoonDialog(
                 onDismissRequest = { exitAsk = null },
-                title = { Text("Выключить терминал?") },
+                title = { Text(tr("Выключить терминал?")) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         for (line in warnings) Text(line, color = Palette.amber, fontWeight = FontWeight.SemiBold)
                         Text(
-                            "Соединения с ядрами закроются. Ядра продолжат торговать как обычно.",
+                            tr("Соединения с ядрами закроются. Ядра продолжат торговать как обычно."),
                             style = MaterialTheme.typography.bodySmall,
                             color = Palette.textDim,
                         )
@@ -538,14 +539,14 @@ fun MainScreen(state: AppState) {
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                "Больше не предупреждать",
+                                tr("Больше не предупреждать"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Palette.text,
                             )
                         }
                         if (stopWarning) {
                             Text(
-                                "Вернуть: Настройки → Уведомления → «Предупреждать при выходе».",
+                                tr("Вернуть: Настройки → Уведомления → «Предупреждать при выходе»."),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Palette.textDim,
                             )
@@ -557,32 +558,31 @@ fun MainScreen(state: AppState) {
                         settle()
                         exitAsk = null
                         Session.closeApp(context)
-                    }) { Text("Да") }
+                    }) { Text(tr("Да")) }
                 },
                 dismissButton = {
                     TextButton(onClick = {
                         settle()
                         exitStep = 2
-                    }) { Text("Нет") }
+                    }) { Text(tr("Нет")) }
                 },
             )
         } else {
             MoonDialog(
                 onDismissRequest = { exitAsk = null },
-                title = { Text("Терминал остаётся включён") },
+                title = { Text(tr("Терминал остаётся включён")) },
                 text = {
                     Text(
-                        "Соединения с ядрами сохранятся: приложение будет работать в фоне и присылать " +
-                            "уведомления. Закрыть приложение или остаться?",
+                        tr("Соединения с ядрами сохранятся: приложение будет работать в фоне и присылать уведомления. Закрыть приложение или остаться?"),
                     )
                 },
                 confirmButton = {
                     TextButton(onClick = {
                         exitAsk = null
                         closeScreen(context)
-                    }) { Text("Закрыть приложение") }
+                    }) { Text(tr("Закрыть приложение")) }
                 },
-                dismissButton = { TextButton(onClick = { exitAsk = null }) { Text("Остаться") } },
+                dismissButton = { TextButton(onClick = { exitAsk = null }) { Text(tr("Остаться")) } },
             )
         }
     }
@@ -590,22 +590,20 @@ fun MainScreen(state: AppState) {
     if (askDisconnect) {
         MoonDialog(
             onDismissRequest = { askDisconnect = false },
-            title = { Text("Закрыть приложение?") },
+            title = { Text(tr("Закрыть приложение?")) },
             text = {
                 Text(
-                    "Соединения с ядрами закроются, приложение закроется, в фоне ничего не останется. " +
-                        "Ядра продолжат торговать как обычно, а сделки этого времени придут в отчёт при " +
-                        "следующем запуске.",
+                    tr("Соединения с ядрами закроются, приложение закроется, в фоне ничего не останется. Ядра продолжат торговать как обычно, а сделки этого времени придут в отчёт при следующем запуске."),
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
                     askDisconnect = false
                     Session.closeApp(context)
-                }) { Text("Закрыть") }
+                }) { Text(tr("Закрыть")) }
             },
             dismissButton = {
-                TextButton(onClick = { askDisconnect = false }) { Text("Назад") }
+                TextButton(onClick = { askDisconnect = false }) { Text(tr("Назад")) }
             },
         )
     }
@@ -623,11 +621,11 @@ private fun exitWarnings(snapshot: Snapshot?, controlOff: Set<Long>): List<Strin
     return buildList {
         val orders = mine.filter { !it.filled }
         val positions = mine.filter { it.filled }
-        if (orders.isNotEmpty()) add("У вас остались ордера: ${orders.size}")
-        if (positions.isNotEmpty()) add("У вас остались позиции: ${positions.size}")
+        if (orders.isNotEmpty()) add(tr("У вас остались ордера: {0}", orders.size))
+        if (positions.isNotEmpty()) add(tr("У вас остались позиции: {0}", positions.size))
         val off = snapshot.cores.filter { it.control == "off" && it.id in controlOff }
         if (off.isNotEmpty()) {
-            add("У вас выключен контроль слежуном: ${off.joinToString(", ") { names[it.id] ?: it.name }}")
+            add(tr("У вас выключен контроль слежуном: {0}", off.joinToString(", ") { names[it.id] ?: it.name }))
         }
     }
 }
@@ -638,9 +636,9 @@ private fun exitWarnings(snapshot: Snapshot?, controlOff: Set<Long>): List<Strin
  * connected and how many cores answer are in Settings and on the cores' cards.
  */
 private fun headerLine(state: AppState, snapshot: Snapshot?): String? = when {
-    state.link != null -> "нет связи со станцией · переподключаюсь"
-    snapshot == null -> "подключение…"
-    state.demo -> "демо"
+    state.link != null -> tr("нет связи со станцией · переподключаюсь")
+    snapshot == null -> tr("подключение…")
+    state.demo -> tr("демо")
     else -> null
 }
 
@@ -655,11 +653,11 @@ private fun tabLabel(index: Int, title: String, snapshot: Snapshot?): String {
 private fun describeResult(reply: Reply): String {
     if (!reply.ok) return Session.describeError(reply)
     return when (reply.json.optString("result")) {
-        "already" -> "Уже в этом состоянии"
-        "queued" -> "Переподключаю…"
+        "already" -> tr("Уже в этом состоянии")
+        "queued" -> tr("Переподключаю…")
         else -> {
             val count = reply.json.optInt("count", -1)
-            if (count >= 0) "Отправлено: снять бай-ордеров — $count" else "Команда отправлена"
+            if (count >= 0) tr("Отправлено: снять бай-ордеров — {0}", count) else tr("Команда отправлена")
         }
     }
 }
@@ -764,8 +762,8 @@ private fun CoresTab(
         if (snapshot.cores.isEmpty()) {
             wide(key = "empty") {
                 Column {
-                    EmptyNote("В списке пока нет ни одного ядра. Добавьте ядро по его ключу из MoonBot.")
-                    Button(onClick = { addingCore = true }) { Text("Добавить ядро") }
+                    EmptyNote(tr("В списке пока нет ни одного ядра. Добавьте ядро по его ключу из MoonBot."))
+                    Button(onClick = { addingCore = true }) { Text(tr("Добавить ядро")) }
                 }
             }
         }
@@ -841,7 +839,7 @@ internal fun exchangeTitle(brand: String): String = when (brand) {
     "bitget" -> "Bitget"
     "htx" -> "HTX"
     "hyperliquid" -> "HyperLiquid"
-    "" -> "Биржа ещё не известна"
+    "" -> tr("Биржа ещё не известна")
     else -> brand.replaceFirstChar { it.uppercase() }
 }
 
@@ -860,7 +858,7 @@ private fun GroupSwitch(byServer: Boolean, modifier: Modifier = Modifier, onTogg
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (byServer) "Сервера" else "Биржи",
+                    if (byServer) tr("Сервера") else tr("Биржи"),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = Palette.accent,
@@ -869,7 +867,7 @@ private fun GroupSwitch(byServer: Boolean, modifier: Modifier = Modifier, onTogg
                 Text("⇄", style = MaterialTheme.typography.titleMedium, color = Palette.textDim)
             }
             Text(
-                if (byServer) "Нажмите — по биржам" else "Нажмите — по серверам",
+                if (byServer) tr("Нажмите — по биржам") else tr("Нажмите — по серверам"),
                 style = MaterialTheme.typography.labelSmall,
                 color = Palette.textDim,
             )
@@ -974,7 +972,7 @@ private fun maskedAddress(host: String): String = host.map { if (it.isLetterOrDi
 /** The machine's load as its cores report it: they share it, so one figure stands for all. */
 private fun serverLoad(cores: List<Core>, pings: Map<Long, Pair<Int?, Int?>>): AnnotatedString {
     val online = cores.filter { it.run.online }
-    if (online.isEmpty()) return AnnotatedString("нет связи")
+    if (online.isEmpty()) return AnnotatedString(tr("нет связи"))
     val cpu = online.mapNotNull { it.health.cpuPct }.maxOrNull()
     val free = online.mapNotNull { it.health.freeMemMb }.minOrNull()
     val ping = online.mapNotNull { (pings[it.id] ?: (it.health.pingMs to it.health.exchangeMs)).first }.minOrNull()
@@ -983,7 +981,7 @@ private fun serverLoad(cores: List<Core>, pings: Map<Long, Pair<Int?, Int?>>): A
     return joined(
         listOfNotNull(
             cpu?.let { AnnotatedString("CPU $it%") },
-            free?.let { AnnotatedString("своб. RAM ${if (it >= 1024) fmt("%.1f ГБ", it / 1024.0) else "$it МБ"}") },
+            free?.let { AnnotatedString(tr("своб. RAM {0}", if (it >= 1024) fmt(tr("%.1f ГБ"), it / 1024.0) else tr("{0} МБ", it))) },
             pingText(ping, exchange, slow),
         ),
     )
@@ -1000,9 +998,9 @@ private const val PING_SLOW_HYPERLIQUID_MS = 1000
 private fun pingText(core: Int?, exchange: Int?, exchangeSlow: Int): AnnotatedString? {
     if (core == null && exchange == null) return null
     return buildAnnotatedString {
-        append("пинг ")
+        append(tr("пинг "))
         shaded(core, PING_SLOW_MS, "/")
-        shaded(exchange, exchangeSlow, "мс")
+        shaded(exchange, exchangeSlow, tr("мс"))
     }
 }
 
@@ -1034,10 +1032,10 @@ private fun coresWord(n: Int): String {
     val tens = n % 100
     val ones = n % 10
     return when {
-        tens in 11..14 -> "ядер"
-        ones == 1 -> "ядро"
-        ones in 2..4 -> "ядра"
-        else -> "ядер"
+        tens in 11..14 -> tr("ядер")
+        ones == 1 -> tr("ядро")
+        ones in 2..4 -> tr("ядра")
+        else -> tr("ядер")
     }
 }
 
@@ -1047,7 +1045,7 @@ private fun RenameServerDialog(host: String, current: String, onDismiss: () -> U
     var name by remember { mutableStateOf(current) }
     MoonDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Название сервера") },
+        title = { Text(tr("Название сервера")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(host, style = MaterialTheme.typography.labelMedium, color = Palette.textDim)
@@ -1060,11 +1058,11 @@ private fun RenameServerDialog(host: String, current: String, onDismiss: () -> U
                 )
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(name.trim()) }) { Text("Сохранить") } },
+        confirmButton = { TextButton(onClick = { onSave(name.trim()) }) { Text(tr("Сохранить")) } },
         dismissButton = {
             Row {
-                if (current.isNotEmpty()) TextButton(onClick = { onSave("") }) { Text("Как адрес") }
-                TextButton(onClick = onDismiss) { Text("Отмена") }
+                if (current.isNotEmpty()) TextButton(onClick = { onSave("") }) { Text(tr("Как адрес")) }
+                TextButton(onClick = onDismiss) { Text(tr("Отмена")) }
             }
         },
     )
@@ -1088,7 +1086,7 @@ private fun TotalCard(total: Total, hidden: Boolean, onToggle: () -> Unit, onOpe
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f).clickable(onClick = onOpen)) {
-                Text("Общий баланс", style = MaterialTheme.typography.labelLarge, color = Palette.textDim)
+                Text(tr("Общий баланс"), style = MaterialTheme.typography.labelLarge, color = Palette.textDim)
                 val sum = total.total
                 Text(
                     when {
@@ -1101,9 +1099,9 @@ private fun TotalCard(total: Total, hidden: Boolean, onToggle: () -> Unit, onOpe
                 )
                 val free = total.free
                 val notes = buildList {
-                    if (!hidden && free != null) add("свободно ${formatAmount(free)}")
-                    if (total.stale > 0) add("устарело ядер: ${total.stale}")
-                    if (total.excluded > 0) add("без данных: ${total.excluded}")
+                    if (!hidden && free != null) add(tr("свободно {0}", formatAmount(free)))
+                    if (total.stale > 0) add(tr("устарело ядер: {0}", total.stale))
+                    if (total.excluded > 0) add(tr("без данных: {0}", total.excluded))
                 }
                 if (notes.isNotEmpty()) {
                     Text(
@@ -1199,16 +1197,16 @@ private fun CoreCard(
             val balance = core.balance
             if (balance != null) {
                 Text(
-                    if (hidden) "Баланс $MASKED" else "Баланс ${formatAmount(balance.total)} ${balance.currency}",
+                    if (hidden) tr("Баланс {0}", MASKED) else tr("Баланс {0} {1}", formatAmount(balance.total), balance.currency),
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 // A spot core's own figure counts its account currency alone: the coins it
                 // holds, free or standing in a sell order, are told beside it.
                 val inCoins = balance.inCoins
                 if (inCoins != null) {
-                    val unpriced = if (balance.coinsUnpriced > 0) " · без цены: ${balance.coinsUnpriced}" else ""
+                    val unpriced = if (balance.coinsUnpriced > 0) tr(" · без цены: {0}", balance.coinsUnpriced) else ""
                     Text(
-                        if (hidden) "В монетах $MASKED" else "В монетах ${formatAmount(inCoins)} USDT$unpriced",
+                        if (hidden) tr("В монетах {0}", MASKED) else tr("В монетах {0} USDT{1}", formatAmount(inCoins), unpriced),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
@@ -1219,8 +1217,7 @@ private fun CoreCard(
             }
             if (core.active) {
                 Text(
-                    "Позиции ${core.positions} · Ордера ${core.orders} · " +
-                        "Стратегии ${core.strategiesChecked}/${core.strategiesTotal}",
+                    tr("Позиции {0} · Ордера {1} · Стратегии {2}/{3}", core.positions, core.orders, core.strategiesChecked, core.strategiesTotal),
                     style = MaterialTheme.typography.labelLarge,
                     color = Palette.textDim,
                 )
@@ -1239,63 +1236,61 @@ private fun CoreCard(
                             OutlinedButton(contentPadding = TIGHT_BUTTON, onClick = {
                                 onConfirm(
                                     Confirm(
-                                        title = "Остановить стратегии?",
-                                        text = "Ядро «${core.name}» перестанет открывать новые сделки по стратегиям. Открытые позиции останутся.",
-                                        action = "Стоп",
+                                        title = tr("Остановить стратегии?"),
+                                        text = tr("Ядро «{0}» перестанет открывать новые сделки по стратегиям. Открытые позиции останутся.", core.name),
+                                        action = tr("Стоп"),
                                         request = runRequest(core.id, false),
                                     ),
                                 )
-                            }) { Text("Стоп", maxLines = 1, softWrap = false) }
+                            }) { Text(tr("Стоп"), maxLines = 1, softWrap = false) }
                         } else {
                             Button(
                                 contentPadding = TIGHT_BUTTON,
                                 onClick = {
                                     onConfirm(
                                         Confirm(
-                                            title = "Запустить стратегии?",
-                                            text = "Ядро «${core.name}» начнёт торговать по отмеченным стратегиям (${core.strategiesChecked}).",
-                                            action = "Старт",
+                                            title = tr("Запустить стратегии?"),
+                                            text = tr("Ядро «{0}» начнёт торговать по отмеченным стратегиям ({1}).", core.name, core.strategiesChecked),
+                                            action = tr("Старт"),
                                             request = runRequest(core.id, true),
                                         ),
                                     )
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = Palette.green, contentColor = Palette.onAccent),
-                            ) { Text("Старт", maxLines = 1, softWrap = false) }
+                            ) { Text(tr("Старт"), maxLines = 1, softWrap = false) }
                         }
                     }
                     if (core.run.online && core.orders > core.positions) {
                         TextButton(contentPadding = TIGHT_BUTTON, onClick = {
                             onConfirm(
                                 Confirm(
-                                    title = "Снять бай-ордера?",
-                                    text = "Ядро «${core.name}»: будут сняты все покупки, которые ещё ждут исполнения. Позиции и их селлы останутся.",
-                                    action = "Снять",
+                                    title = tr("Снять бай-ордера?"),
+                                    text = tr("Ядро «{0}»: будут сняты все покупки, которые ещё ждут исполнения. Позиции и их селлы останутся.", core.name),
+                                    action = tr("Снять"),
                                     request = JSONObject().put("op", "cancel_buys").put("core", core.id),
                                 ),
                             )
-                        }) { Text("Снять ордера", maxLines = 1, softWrap = false) }
+                        }) { Text(tr("Снять ордера"), maxLines = 1, softWrap = false) }
                     }
                     if (core.run.online) {
                         TextButton(contentPadding = TIGHT_BUTTON, onClick = {
                             onConfirm(
                                 Confirm(
-                                    title = "Рестарт ядра?",
-                                    text = "Штатный «Старт / Рестарт» Moonbot на ядре «${core.name}»: " +
-                                        "перезапускает рыночный модуль, выводит из пассивного режима и " +
-                                        "запускает отмеченные стратегии. Открытые позиции остаются.",
-                                    action = "Рестарт",
+                                    title = tr("Рестарт ядра?"),
+                                    text = tr("Штатный «Старт / Рестарт» Moonbot на ядре «{0}»: перезапускает рыночный модуль, выводит из пассивного режима и запускает отмеченные стратегии. Открытые позиции остаются.", core.name),
+                                    action = tr("Рестарт"),
                                     request = JSONObject().put("op", "restart").put("core", core.id),
                                 ),
                             )
-                        }) { Text("Рестарт", maxLines = 1, softWrap = false) }
+                        }) { Text(tr("Рестарт"), maxLines = 1, softWrap = false) }
                     }
                     Spacer(Modifier.weight(1f))
                     if (!core.run.online) {
                         TextButton(contentPadding = TIGHT_BUTTON, onClick = {
                             onSend(JSONObject().put("op", "reconnect").put("core", core.id))
-                        }) { Text("Переподключить", maxLines = 1, softWrap = false) }
+                        }) { Text(tr("Переподключить"), maxLines = 1, softWrap = false) }
                     }
-                    TextButton(contentPadding = TIGHT_BUTTON, onClick = onOrders) { Text("Ордера", maxLines = 1, softWrap = false) }
+                    TextButton(contentPadding = TIGHT_BUTTON, onClick = onOrders) { Text(tr("Ордера"), maxLines = 1, softWrap = false) }
                 }
             }
         }
@@ -1322,7 +1317,7 @@ private fun healthLine(core: Core, ping: Pair<Int?, Int?>?): AnnotatedString {
         listOfNotNull(
             pingText(toCore, toExchange, slow),
             h.cpuPct?.let { AnnotatedString("CPU $it%") },
-            h.freeMemMb?.let { AnnotatedString("своб. RAM ${if (it >= 1024) fmt("%.1f ГБ", it / 1024.0) else "$it МБ"}") },
+            h.freeMemMb?.let { AnnotatedString(tr("своб. RAM {0}", if (it >= 1024) fmt(tr("%.1f ГБ"), it / 1024.0) else tr("{0} МБ", it))) },
         ),
     )
 }
@@ -1340,15 +1335,15 @@ private fun statusColor(core: Core): Color = when (core.status) {
 
 private fun statusLine(core: Core): String = when (core.status) {
     "ready" -> when (core.run.trading) {
-        true -> "Подключено · стратегии запущены"
-        false -> "Подключено · стратегии остановлены"
-        null -> "Подключено"
+        true -> tr("Подключено · стратегии запущены")
+        false -> tr("Подключено · стратегии остановлены")
+        null -> tr("Подключено")
     }
-    "connecting" -> "Подключение…"
-    "stage" -> "Подключение: ${core.statusText}"
-    "failed" -> "Ошибка: ${core.statusText}"
-    "disconnected" -> "Отключено"
-    "inactive" -> "Выключено в настройках терминала"
+    "connecting" -> tr("Подключение…")
+    "stage" -> tr("Подключение: {0}", core.statusText)
+    "failed" -> tr("Ошибка: {0}", core.statusText)
+    "disconnected" -> tr("Отключено")
+    "inactive" -> tr("Выключено в настройках терминала")
     else -> core.status
 }
 
@@ -1375,14 +1370,14 @@ private fun OrdersTab(
             wide(key = "filter") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "Ядро ${coreNames[filterCore] ?: filterCore}",
+                        tr("Ядро {0}", coreNames[filterCore] ?: filterCore),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    TextButton(onClick = onClearFilter) { Text("Все ядра") }
+                    TextButton(onClick = onClearFilter) { Text(tr("Все ядра")) }
                 }
             }
         }
@@ -1390,9 +1385,9 @@ private fun OrdersTab(
             wide {
                 EmptyNote(
                     if (manualOnly) {
-                        "Ордеров и позиций, выставленных вручную из MoonMobile или MoonTerminal, нет."
+                        tr("Ордеров и позиций, выставленных вручную из MoonMobile или MoonTerminal, нет.")
                     } else {
-                        "Открытых ордеров и позиций нет."
+                        tr("Открытых ордеров и позиций нет.")
                     },
                 )
             }
@@ -1411,7 +1406,7 @@ private fun OrdersTab(
             title = { Text("${marketTitle(picked.core, picked.market)} · ${if (picked.short) "SHORT" else "LONG"}") },
             text = {
                 if (live == null) {
-                    Text("Ордер уже закрыт.")
+                    Text(tr("Ордер уже закрыт."))
                 } else {
                     OrderDetails(live, coreNames[live.core] ?: "")
                 }
@@ -1424,13 +1419,13 @@ private fun OrdersTab(
                             selected = null
                             onConfirm(
                                 Confirm(
-                                    title = if (arm) "Panic Sell?" else "Снять Panic Sell?",
+                                    title = if (arm) "Panic Sell?" else tr("Снять Panic Sell?"),
                                     text = if (arm) {
-                                        "Позиция ${MarketTitles.of(live.core, live.market)} будет закрываться по рынку, цена селла пойдёт за стаканом."
+                                        tr("Позиция {0} будет закрываться по рынку, цена селла пойдёт за стаканом.", MarketTitles.of(live.core, live.market))
                                     } else {
-                                        "Panic Sell по ${MarketTitles.of(live.core, live.market)} будет выключен."
+                                        tr("Panic Sell по {0} будет выключен.", MarketTitles.of(live.core, live.market))
                                     },
-                                    action = if (arm) "Panic Sell" else "Снять",
+                                    action = if (arm) "Panic Sell" else tr("Снять"),
                                     request = JSONObject()
                                         .put("op", "order_panic")
                                         .put("core", live.core)
@@ -1438,22 +1433,22 @@ private fun OrdersTab(
                                         .put("on", arm),
                                 ),
                             )
-                        }) { Text(if (arm) "Panic Sell" else "Снять Panic Sell", color = Palette.red) }
+                        }) { Text(if (arm) "Panic Sell" else tr("Снять Panic Sell"), color = Palette.red) }
                     } else {
                         TextButton(onClick = {
                             selected = null
                             onConfirm(
                                 Confirm(
-                                    title = "Отменить ордер?",
-                                    text = "Ордер на покупку ${MarketTitles.of(live.core, live.market)} будет отменён.",
-                                    action = "Отменить ордер",
+                                    title = tr("Отменить ордер?"),
+                                    text = tr("Ордер на покупку {0} будет отменён.", MarketTitles.of(live.core, live.market)),
+                                    action = tr("Отменить ордер"),
                                     request = JSONObject()
                                         .put("op", "cancel_order")
                                         .put("core", live.core)
                                         .put("uid", live.uid),
                                 ),
                             )
-                        }) { Text("Отменить ордер", color = Palette.red) }
+                        }) { Text(tr("Отменить ордер"), color = Palette.red) }
                     }
                 }
             },
@@ -1462,8 +1457,8 @@ private fun OrdersTab(
                     TextButton(onClick = {
                         selected = null
                         onChart(picked.core, picked.market)
-                    }) { Text("График") }
-                    TextButton(onClick = { selected = null }) { Text("Закрыть") }
+                    }) { Text(tr("График")) }
+                    TextButton(onClick = { selected = null }) { Text(tr("Закрыть")) }
                 }
             },
         )
@@ -1493,7 +1488,7 @@ private fun OrderCard(order: Order, coreName: String, onClick: () -> Unit) {
                 )
                 if (order.emulator) {
                     Spacer(Modifier.width(8.dp))
-                    Text("эмулятор", style = MaterialTheme.typography.labelMedium, color = Palette.textDim)
+                    Text(tr("эмулятор"), style = MaterialTheme.typography.labelMedium, color = Palette.textDim)
                 }
                 Spacer(Modifier.weight(1f))
                 val pnl = order.pnlPct
@@ -1512,11 +1507,11 @@ private fun OrderCard(order: Order, coreName: String, onClick: () -> Unit) {
             }
             Row {
                 Text(
-                    "Вход ${formatPrice(order.buyPrice)} → TP ${formatPrice(order.sellPrice)}",
+                    tr("Вход {0} → TP {1}", formatPrice(order.buyPrice), formatPrice(order.sellPrice)),
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f),
                 )
-                Text("Текущая ${formatPrice(order.price)}", style = MaterialTheme.typography.bodyMedium, color = Palette.textDim)
+                Text(tr("Текущая {0}", formatPrice(order.price)), style = MaterialTheme.typography.bodyMedium, color = Palette.textDim)
             }
             Text(
                 listOf(coreName, order.strategy).filter { it.isNotEmpty() }.joinToString(" · ") +
@@ -1533,14 +1528,14 @@ private fun OrderCard(order: Order, coreName: String, onClick: () -> Unit) {
 @Composable
 private fun OrderDetails(order: Order, coreName: String) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        DetailRow("Ядро", coreName)
-        DetailRow("Стратегия", order.strategy.ifEmpty { "вручную" })
-        DetailRow("Состояние", orderState(order))
+        DetailRow(tr("Ядро"), coreName)
+        DetailRow(tr("Стратегия"), order.strategy.ifEmpty { tr("вручную") })
+        DetailRow(tr("Состояние"), orderState(order))
         // The size in the quote currency (USDT…), as the order's money: the coins at the entry.
         val cost = order.size * order.buyPrice
-        DetailRow("Размер", if (cost > 0.0) "${formatAmount(cost)} ${order.quote}" else "—")
+        DetailRow(tr("Размер"), if (cost > 0.0) "${formatAmount(cost)} ${order.quote}" else "—")
         DetailRow("Entry price", formatPrice(order.buyPrice))
-        DetailRow("Цена TP", formatPrice(order.sellPrice))
+        DetailRow(tr("Цена TP"), formatPrice(order.sellPrice))
         // The futures' mark price where the core reports one; otherwise the last price.
         DetailRow("Mark price", formatPrice(order.markPrice ?: order.price))
         val pnl = order.pnlPct
@@ -1554,9 +1549,9 @@ private fun OrderDetails(order: Order, coreName: String) {
         }
         order.liqPrice?.let { DetailRow("Liq. price", formatPrice(it)) }
         val stop = order.stopLoss
-        if (stop != null) DetailRow("Стоп-лосс", formatPrice(stop))
+        if (stop != null) DetailRow(tr("Стоп-лосс"), formatPrice(stop))
         val take = order.takeProfit
-        if (take != null) DetailRow("Тейк-профит", formatPrice(take))
+        if (take != null) DetailRow(tr("Тейк-профит"), formatPrice(take))
     }
 }
 
@@ -1576,9 +1571,9 @@ private fun DetailRow(label: String, value: String, valueColor: Color? = null) {
 
 private fun orderState(order: Order): String = when {
     order.panicSell -> "Panic Sell"
-    order.filled -> "позиция"
-    order.pending -> "ждёт условия"
-    else -> "ждёт покупки"
+    order.filled -> tr("позиция")
+    order.pending -> tr("ждёт условия")
+    else -> tr("ждёт покупки")
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1590,7 +1585,7 @@ private fun DetectsTab(snapshot: Snapshot, onChart: (Long, String) -> Unit) {
     val coreNames = remember(snapshot.cores) { snapshot.cores.associate { it.id to it.name } }
     ListGrid(contentPadding = PaddingValues(12.dp), spacing = 6.dp) {
         if (snapshot.detects.isEmpty()) {
-            wide { EmptyNote("Детектов пока нет. Они появятся здесь, как только ядро их пришлёт.") }
+            wide { EmptyNote(tr("Детектов пока нет. Они появятся здесь, как только ядро их пришлёт.")) }
         }
         items(snapshot.detects) { detect ->
             DetectRow(
@@ -1615,7 +1610,7 @@ private fun DetectRow(detect: Detect, coreName: String, onClick: () -> Unit) {
                 Text(marketTitle(detect.core, detect.market), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (detect.alert) "алерт" else if (detect.short) "SHORT" else "LONG",
+                    if (detect.alert) tr("алерт") else if (detect.short) "SHORT" else "LONG",
                     style = MaterialTheme.typography.labelMedium,
                     color = if (detect.alert) Palette.amber else if (detect.short) Palette.red else Palette.green,
                 )
@@ -1658,7 +1653,7 @@ private fun StrategiesTab(snapshot: Snapshot, onSend: (JSONObject) -> Unit) {
 private fun StrategyCores(cores: List<Core>, onOpen: (Core) -> Unit) {
     ListGrid(contentPadding = PaddingValues(12.dp), spacing = 8.dp) {
         if (cores.isEmpty()) {
-            wide { EmptyNote("В файле нет ни одного ядра.") }
+            wide { EmptyNote(tr("В файле нет ни одного ядра.")) }
         }
         items(cores, key = { it.id }) { core ->
             Card(
@@ -1696,16 +1691,16 @@ private fun StrategyCores(cores: List<Core>, onOpen: (Core) -> Unit) {
 }
 
 private fun strategiesLine(core: Core): String = when {
-    !core.active -> "Выключено в настройках терминала"
-    !core.run.online -> "Нет связи с ядром"
-    core.strategiesTotal == 0 -> "Стратегий нет"
+    !core.active -> tr("Выключено в настройках терминала")
+    !core.run.online -> tr("Нет связи с ядром")
+    core.strategiesTotal == 0 -> tr("Стратегий нет")
     else -> {
         val engine = when (core.run.trading) {
-            true -> " · запущены"
-            false -> " · остановлены"
+            true -> tr(" · запущены")
+            false -> tr(" · остановлены")
             null -> ""
         }
-        "Отмечено ${core.strategiesChecked} из ${core.strategiesTotal}$engine"
+        tr("Отмечено {0} из {1}{2}", core.strategiesChecked, core.strategiesTotal, engine)
     }
 }
 
@@ -1753,7 +1748,7 @@ private fun CoreStrategies(
                 .padding(start = 4.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = onBack) { Text("‹ Ядра") }
+            TextButton(onClick = onBack) { Text(tr("‹ Ядра")) }
             Spacer(Modifier.width(4.dp))
             StatusDot(statusColor(core))
             Spacer(Modifier.width(8.dp))
@@ -1778,7 +1773,7 @@ private fun CoreStrategies(
                 modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                for ((key, title) in listOf("all" to "Все ${rows.size}", "on" to "Включённые $on", "off" to "Выключенные ${rows.size - on}")) {
+                for ((key, title) in listOf("all" to tr("Все {0}", rows.size), "on" to tr("Включённые {0}", on), "off" to tr("Выключенные {0}", rows.size - on))) {
                     FilterPill(title, selected = filter == key) {
                         filter = key
                         AppPrefs.setText(context, "strategies_filter", key)
@@ -1791,15 +1786,15 @@ private fun CoreStrategies(
             spacing = 6.dp,
         ) {
             if (rows.isNotEmpty() && shown.isEmpty()) {
-                wide { EmptyNote(if (filter == "on") "Включённых стратегий нет." else "Выключенных стратегий нет.") }
+                wide { EmptyNote(if (filter == "on") tr("Включённых стратегий нет.") else tr("Выключенных стратегий нет.")) }
             }
             if (rows.isEmpty()) {
                 wide {
                     EmptyNote(
                         if (core.run.online) {
-                            "У этого ядра нет стратегий."
+                            tr("У этого ядра нет стратегий.")
                         } else {
-                            "Стратегии появятся, когда ядро подключится и пришлёт их список."
+                            tr("Стратегии появятся, когда ядро подключится и пришлёт их список.")
                         },
                     )
                 }
@@ -1817,7 +1812,7 @@ private fun CoreStrategies(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                folder.ifEmpty { "Без папки" },
+                                folder.ifEmpty { tr("Без папки") },
                                 style = MaterialTheme.typography.titleSmall,
                                 color = Palette.accent,
                                 maxLines = 1,
@@ -1932,12 +1927,12 @@ internal fun LogDialog(onClose: () -> Unit) {
     val current = lines
     MoonDialog(
         onDismissRequest = onClose,
-        title = { Text("Журнал") },
+        title = { Text(tr("Журнал")) },
         text = {
             if (current == null) {
-                Text("Читаю…")
+                Text(tr("Читаю…"))
             } else if (current.isEmpty()) {
-                Text("Записей нет.")
+                Text(tr("Записей нет."))
             } else {
                 LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
                     items(current) { line ->
@@ -1955,10 +1950,10 @@ internal fun LogDialog(onClose: () -> Unit) {
             TextButton(
                 onClick = { clipboard.setText(AnnotatedString(current.orEmpty().joinToString("\n"))) },
                 enabled = !current.isNullOrEmpty(),
-            ) { Text("Скопировать") }
+            ) { Text(tr("Скопировать")) }
         },
         dismissButton = {
-            TextButton(onClick = onClose) { Text("Закрыть") }
+            TextButton(onClick = onClose) { Text(tr("Закрыть")) }
         },
     )
 }

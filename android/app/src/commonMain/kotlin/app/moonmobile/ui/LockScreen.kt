@@ -52,6 +52,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import app.moonmobile.text.tr
 
 /** The app's lock: its password, or the fingerprint or face when they are switched on. */
 @Composable
@@ -76,7 +77,7 @@ fun LockScreen() {
             delay(1_000)
         }
     }
-    val tooMany = { sec: Long -> "Слишком много неверных попыток. Подождите ${waitText(sec)}." }
+    val tooMany = { sec: Long -> tr("Слишком много неверных попыток. Подождите {0}.", waitText(sec)) }
 
     LaunchedEffect(Unit) {
         if (canBio && bio) askBiometrics(context) { AppLock.unlockByBiometrics(context) }
@@ -88,14 +89,14 @@ fun LockScreen() {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Приложение заблокировано", color = Color(0xB3FFFFFF), style = MaterialTheme.typography.bodyMedium)
+            Text(tr("Приложение заблокировано"), color = Color(0xB3FFFFFF), style = MaterialTheme.typography.bodyMedium)
             OutlinedTextField(
                 value = password,
                 onValueChange = {
                     password = it
                     error = null
                 },
-                label = { Text("Пароль на вход") },
+                label = { Text(tr("Пароль на вход")) },
                 singleLine = true,
                 enabled = !checking,
                 visualTransformation = PasswordVisualTransformation(),
@@ -130,7 +131,7 @@ fun LockScreen() {
                             AppLock.unlock()
                         } else {
                             waitSec = (AppLock.waitMs(context) + 999L) / 1000L
-                            error = "Неверный пароль"
+                            error = tr("Неверный пароль")
                         }
                     }
                 },
@@ -143,7 +144,7 @@ fun LockScreen() {
                 modifier = Modifier
                     .widthIn(max = 360.dp)
                     .fillMaxWidth(),
-            ) { Text("Войти", fontWeight = FontWeight.SemiBold) }
+            ) { Text(tr("Войти"), fontWeight = FontWeight.SemiBold) }
             if (bio && canBio) {
                 OutlinedButton(
                     onClick = { askBiometrics(context) { AppLock.unlockByBiometrics(context) } },
@@ -155,15 +156,15 @@ fun LockScreen() {
                 ) {
                     Text(
                         when {
-                            opens.finger && opens.face -> "Отпечаток или лицо"
-                            opens.face -> "Распознавание лица"
-                            else -> "Отпечаток пальца"
+                            opens.finger && opens.face -> tr("Отпечаток или лицо")
+                            opens.face -> tr("Распознавание лица")
+                            else -> tr("Отпечаток пальца")
                         },
                     )
                 }
             }
             if (Session.hasSavedPassword(context)) {
-                TextButton(onClick = { forgot = true }) { Text("Забыли пароль?", color = Color(0xB3FFFFFF)) }
+                TextButton(onClick = { forgot = true }) { Text(tr("Забыли пароль?"), color = Color(0xB3FFFFFF)) }
             }
         }
     }
@@ -217,12 +218,11 @@ fun LockScreen() {
         var wrong by remember { mutableStateOf(false) }
         MoonDialog(
             onDismissRequest = { forgot = false },
-            title = { Text("Забыли пароль на вход") },
+            title = { Text(tr("Забыли пароль на вход")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Введите пароль servers.enc. Пароль на вход и вход по отпечатку и лицу будут " +
-                            "сняты — задайте их заново в «Настройки → Безопасность».",
+                        tr("Введите пароль servers.enc. Пароль на вход и вход по отпечатку и лицу будут сняты — задайте их заново в «Настройки → Безопасность»."),
                     )
                     OutlinedTextField(
                         value = serversPassword,
@@ -230,7 +230,7 @@ fun LockScreen() {
                             serversPassword = it
                             wrong = false
                         },
-                        label = { Text("Пароль servers.enc") },
+                        label = { Text(tr("Пароль servers.enc")) },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -238,7 +238,7 @@ fun LockScreen() {
                     if (waitSec > 0L) {
                         Text(tooMany(waitSec), color = Palette.red)
                     } else if (wrong) {
-                        Text("Не тот пароль", color = Palette.red)
+                        Text(tr("Не тот пароль"), color = Palette.red)
                     }
                 }
             },
@@ -252,13 +252,13 @@ fun LockScreen() {
                         wrong = true
                         waitSec = (AppLock.waitMs(context) + 999L) / 1000L
                     }
-                }) { Text("Снять блокировку") }
+                }) { Text(tr("Снять блокировку")) }
             },
-            dismissButton = { TextButton(onClick = { forgot = false }) { Text("Отмена") } },
+            dismissButton = { TextButton(onClick = { forgot = false }) { Text(tr("Отмена")) } },
         )
     }
 }
 
 /** «30 с», «2 мин 0 с»: how long the lock screen still waits. */
 private fun waitText(sec: Long): String =
-    if (sec < 60L) "$sec с" else "${sec / 60L} мин ${sec % 60L} с"
+    if (sec < 60L) tr("{0} с", sec) else tr("{0} мин {1} с", sec / 60L, sec % 60L)
