@@ -10,6 +10,7 @@ import platform.Foundation.NSCachesDirectory
 import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSFileSize
+import platform.Foundation.NSLocale
 import platform.Foundation.NSNumber
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
 import platform.Foundation.NSString
@@ -18,6 +19,7 @@ import platform.Foundation.NSURLIsExcludedFromBackupKey
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.NSUserDefaults
 import platform.Foundation.NSUserDomainMask
+import platform.Foundation.preferredLanguages
 import platform.Foundation.stringWithContentsOfFile
 import app.moonmobile.text.tr
 
@@ -148,7 +150,7 @@ actual object Platform {
 
     /** The first of the languages the owner put in iOS's settings. */
     actual fun systemLanguage(): String =
-        (platform.Foundation.NSLocale.preferredLanguages.firstOrNull() as? String).orEmpty()
+        (NSLocale.preferredLanguages.firstOrNull() as? String).orEmpty()
 
     actual fun appVersion(context: PlatformContext): String =
         NSBundle.mainBundle.infoDictionary?.get("MMVersionName") as? String
