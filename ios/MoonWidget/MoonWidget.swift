@@ -24,6 +24,8 @@ struct WidgetData {
     let losses: Int
     let kinds: [Kind]
     let updated: Date?
+    /// The app's language, as it was when it left the state.
+    let lang: String
 
     var alarm: Bool { !connected || !offline.isEmpty || online < total }
 
@@ -46,11 +48,12 @@ struct WidgetData {
         }
         let ms = (o["updated"] as? NSNumber)?.doubleValue ?? 0
         updated = ms > 0 ? Date(timeIntervalSince1970: ms / 1000) : nil
+        lang = (o["lang"] as? String) ?? Words.phoneLang
     }
 
     init(
         connected: Bool, online: Int, total: Int, offline: [String], positions: Int,
-        trades: Int, wins: Int, losses: Int, kinds: [Kind], updated: Date?
+        trades: Int, wins: Int, losses: Int, kinds: [Kind], updated: Date?, lang: String = Words.phoneLang
     ) {
         self.connected = connected
         self.online = online
@@ -62,6 +65,7 @@ struct WidgetData {
         self.losses = losses
         self.kinds = kinds
         self.updated = updated
+        self.lang = lang
     }
 
     /// For the widget gallery.
@@ -99,7 +103,7 @@ struct MoonProvider: TimelineProvider {
         if let json = kept.json, let data = WidgetData(json: json) {
             return MoonEntry(date: Date(), data: data, note: "")
         }
-        return MoonEntry(date: Date(), data: nil, note: WidgetStore.describe())
+        return MoonEntry(date: Date(), data: nil, note: WidgetStore.describe(Words.phoneLang))
     }
 }
 
@@ -165,7 +169,7 @@ struct MoonWidgetView: View {
                 }
                 cores(data).font(.system(size: wide ? 15 : 14, weight: .semibold)).lineLimit(2)
                 if data.connected {
-                    Text(data.positions > 0 ? "Позиции: есть (\(data.positions))" : "Позиций нет")
+                    Text(data.positions > 0 ? Words.t("Позиции: есть ({0})", data.lang, "\(data.positions)") : Words.t("Позиций нет", data.lang))
                         .font(.system(size: 13))
                         .foregroundColor(Ink.text)
                 }
@@ -175,7 +179,7 @@ struct MoonWidgetView: View {
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 Text("MoonMobile").font(.system(size: 12, weight: .semibold)).foregroundColor(Ink.dim)
-                Text("Откройте приложение и подключитесь к ядрам")
+                Text(Words.t("Откройте приложение и подключитесь к ядрам", Words.phoneLang))
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(Ink.text)
                 Text(entry.note).font(.system(size: 10)).foregroundColor(Ink.dim).lineLimit(3)
@@ -184,17 +188,22 @@ struct MoonWidgetView: View {
     }
 
     private func cores(_ data: WidgetData) -> Text {
-        if !data.connected { return Text("Нет подключения к ядрам").foregroundColor(Ink.red) }
+        let lang = data.lang
+        if !data.connected { return Text(Words.t("Нет подключения к ядрам", lang)).foregroundColor(Ink.red) }
         if !data.offline.isEmpty {
-            return Text(wide ? "Нет связи: \(data.offline.joined(separator: ", "))" : "Ядра \(data.online)/\(data.total)")
-                .foregroundColor(Ink.red)
+            return Text(
+                wide
+                    ? Words.t("Нет связи: {0}", lang, data.offline.joined(separator: ", "))
+                    : Words.t("Ядра {0}/{1}", lang, "\(data.online)", "\(data.total)")
+            )
+            .foregroundColor(Ink.red)
         }
-        return Text("Ядра \(data.online)/\(data.total) на связи").foregroundColor(Ink.text)
+        return Text(Words.t("Ядра {0}/{1} на связи", lang, "\(data.online)", "\(data.total)")).foregroundColor(Ink.text)
     }
 
     /// "Сделки за сутки: 14  +11 −3", the plus green and the minus red.
     private func trades(_ data: WidgetData) -> Text {
-        var line = Text(wide ? "Сделки за сутки: \(data.trades)" : "Сделки: \(data.trades)").foregroundColor(Ink.text)
+        var line = Text(Words.t(wide ? "Сделки за сутки: {0}" : "Сделки: {0}", data.lang, "\(data.trades)")).foregroundColor(Ink.text)
         if data.trades > 0 {
             line = line + Text("  ") + Text("+\(data.wins)").foregroundColor(Ink.green) + Text(" ")
                 + Text("−\(data.losses)").foregroundColor(Ink.red)
@@ -241,7 +250,7 @@ struct MoonWidget: Widget {
             MoonWidgetView(entry: entry)
         }
         .configurationDisplayName("MoonMobile")
-        .description("Ядра, позиции и сделки за сутки.")
+        .description(Words.t("Ядра, позиции и сделки за сутки.", Words.phoneLang))
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }

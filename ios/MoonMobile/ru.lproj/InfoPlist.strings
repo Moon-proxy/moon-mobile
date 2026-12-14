@@ -1,0 +1,3 @@
+/* The system prompts' reasons, in the app's languages: iOS shows the one for the phone's. */
+"NSLocalNetworkUsageDescription" = "MoonMobile подключается к ядрам Moonbot, в том числе в локальной сети.";
+"NSFaceIDUsageDescription" = "Вход в MoonMobile по Face ID вместо пароля приложения.";

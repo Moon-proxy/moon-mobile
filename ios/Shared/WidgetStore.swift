@@ -124,13 +124,13 @@ enum WidgetStore {
         return (nil, .none)
     }
 
-    /// What the signature allows, in a line for the settings.
-    static func describe() -> String {
+    /// What the signature allows, in a line for the settings, in [lang].
+    static func describe(_ lang: String = Words.appLang) -> String {
         let named = (entitlements["com.apple.security.application-groups"] as? [String]) ?? []
         let folder = groupFile() != nil
         var parts: [String] = []
-        parts.append(folder ? "App Group: есть" : (named.isEmpty ? "App Group: подпись не выдала" : "App Group: недоступна"))
-        parts.append(team.map { "команда \($0)" } ?? "профиль подписи не найден")
+        parts.append(Words.t(folder ? "App Group: есть" : (named.isEmpty ? "App Group: подпись не выдала" : "App Group: недоступна"), lang))
+        parts.append(team.map { Words.t("команда {0}", lang, $0) } ?? Words.t("профиль подписи не найден", lang))
         return parts.joined(separator: " · ")
     }
 }
