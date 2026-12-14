@@ -101,7 +101,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag=$(gh release list --limit 1 --json tagName --jq '.[0].tagName' || true)
+          # The newest real release: a branch's test build is a pre-release and is skipped.
+          tag=$(gh release list --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName' || true)
           echo "MM_VERSION_NAME=${tag#v}" >> "$GITHUB_ENV"
           echo "Version: ${tag#v}"
 
