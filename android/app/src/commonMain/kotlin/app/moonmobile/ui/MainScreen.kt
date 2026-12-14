@@ -293,13 +293,16 @@ fun MainScreen(state: AppState) {
                         title = {
                             Column {
                                 Text("MoonMobile", style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    headerLine(state, snapshot),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (state.link != null) Palette.red else Palette.textDim,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                // Only what needs attention: how the app is connected is in Settings.
+                                headerLine(state, snapshot)?.let { line ->
+                                    Text(
+                                        line,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (state.link != null) Palette.red else Palette.textDim,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         },
                         actions = {
@@ -629,14 +632,16 @@ private fun exitWarnings(snapshot: Snapshot?, controlOff: Set<Long>): List<Strin
     }
 }
 
-private fun headerLine(state: AppState, snapshot: Snapshot?): String {
-    if (state.link != null) return "нет связи со станцией · переподключаюсь"
-    if (snapshot == null) return "подключение…"
-    val ready = snapshot.cores.count { it.status == "ready" }
-    val active = snapshot.cores.count { it.active }
-    val demo = if (state.demo) "демо · " else ""
-    val via = if (state.viaStation) "через станцию · " else ""
-    return "${demo}${via}на связи $ready из $active"
+/**
+ * The line under the app's name, only when something there needs saying: the link to the station
+ * lost, the app still connecting, the demo. None in the ordinary case — the way the app is
+ * connected and how many cores answer are in Settings and on the cores' cards.
+ */
+private fun headerLine(state: AppState, snapshot: Snapshot?): String? = when {
+    state.link != null -> "нет связи со станцией · переподключаюсь"
+    snapshot == null -> "подключение…"
+    state.demo -> "демо"
+    else -> null
 }
 
 private fun tabLabel(index: Int, title: String, snapshot: Snapshot?): String {
