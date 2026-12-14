@@ -78,7 +78,8 @@ object I18n {
         }
 
     private fun use(context: PlatformContext, code: String) {
-        tables = if (code == "ru") Tables.NONE else Tables.of(readAssetText(context, "lang_$code.tsv"))
+        // A table that will not read leaves the texts Russian rather than the app closed.
+        tables = if (code == "ru") Tables.NONE else Tables.of(runCatching { readAssetText(context, "lang_$code.tsv") }.getOrDefault(""))
         lang = code
         // The bridge draws the chart's captions in it.
         runCatching { Native.call(JSONObject().put("op", "lang").put("lang", code).toString()) }

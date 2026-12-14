@@ -328,5 +328,5 @@ actual fun rememberAmbientDark(): Boolean? {
     return dark
 }
 
-actual val ambientNote: String =
+actual val ambientNote: String get() =
     tr("Тёмная в темноте, светлая при ярком свете. iPhone не даёт приложениям датчик освещённости, поэтому тема следует за яркостью экрана: включите «Автояркость» (Настройки → Универсальный доступ → Дисплей и размер текста).")

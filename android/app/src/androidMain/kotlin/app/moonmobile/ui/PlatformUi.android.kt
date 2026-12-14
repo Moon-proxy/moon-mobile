@@ -422,5 +422,5 @@ actual fun rememberAmbientDark(): Boolean? {
     return dark
 }
 
-actual val ambientNote: String =
+actual val ambientNote: String get() =
     tr("Тёмная в темноте, светлая при ярком свете: решает датчик освещённости телефона. Меняется, когда новый свет держится несколько секунд. Пока датчик не ответил — как в системе.")

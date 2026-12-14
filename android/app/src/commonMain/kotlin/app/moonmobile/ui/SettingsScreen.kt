@@ -1186,7 +1186,7 @@ private fun ChangesDialog(onClose: () -> Unit) {
 }
 
 /** Periods the log is exported for. */
-private val LOG_PERIODS = listOf(
+private val LOG_PERIODS get() = listOf(
     3_600_000L to tr("последний час"),
     6 * 3_600_000L to tr("6 часов"),
     86_400_000L to tr("сутки"),

@@ -80,6 +80,8 @@ internal fun ExportDialog(
             put("format", format.extension)
             put("path", file)
             put("tz", timeZoneId())
+            // The file's headings and totals in the app's language.
+            put("lang", app.moonmobile.text.I18n.lang)
         }
         val reply = Session.call(ask)
         if (!reply.ok) {

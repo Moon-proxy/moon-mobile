@@ -45,7 +45,7 @@ actual object HomeWidget {
         return providers(context).any { manager.getAppWidgetIds(it).isNotEmpty() }
     }
 
-    actual val howToPlace: String =
+    actual val howToPlace: String get() =
         tr("На Android: долгое нажатие на рабочем столе → Виджеты → MoonMobile, широкий или квадратный. Рамка красная, если хоть одно ядро без связи. Нажатие на виджет открывает приложение.")
 
     actual fun status(): String? = null
