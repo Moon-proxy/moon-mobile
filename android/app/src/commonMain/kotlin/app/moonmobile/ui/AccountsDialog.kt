@@ -47,6 +47,8 @@ internal data class WalletAsset(
     val amount: Double,
     /** In USDT; USDT and USDC at one dollar. */
     val value: Double?,
+    /** When [value] is at the coin's last known price, not a current one: when it was seen. */
+    val priceAtMs: Long? = null,
 )
 
 /** One wallet of an exchange account: spot, futures, coin-margined, or a single shared one. */
@@ -117,6 +119,7 @@ internal fun parseAccounts(json: JSONObject): Accounts {
                             coin = r.optString("coin"),
                             amount = r.num("amount") ?: 0.0,
                             value = r.num("value"),
+                            priceAtMs = if (r.has("price_at_ms")) r.optLong("price_at_ms") else null,
                         )
                     },
                     smallCount = w.optInt("small_count"),
@@ -390,6 +393,13 @@ private fun WalletBlock(wallet: Wallet, hidden: Boolean, money: (Double?) -> Str
             )
         }
         for (asset in wallet.assets) AssetLine(asset, hidden, money)
+        if (wallet.assets.any { it.priceAtMs != null }) {
+            Text(
+                tr("≈ — по последней известной цене: сейчас курса монеты нет"),
+                style = MaterialTheme.typography.labelSmall,
+                color = Palette.textDim,
+            )
+        }
         if (wallet.smallCount > 0) {
             val worth = if (wallet.smallUsdt > 0.0) tr(" на {0} USDT", money(wallet.smallUsdt)) else ""
             Text(
@@ -415,7 +425,7 @@ private fun AssetLine(asset: WalletAsset, hidden: Boolean, money: (Double?) -> S
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            asset.value?.let { "${money(it)} $" } ?: tr("без цены"),
+            asset.value?.let { (if (asset.priceAtMs != null) "≈ " else "") + "${money(it)} $" } ?: tr("без цены"),
             style = MaterialTheme.typography.bodyMedium,
         )
     }

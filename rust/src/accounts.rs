@@ -37,6 +37,33 @@ const DUST_USDT: f64 = 1.0;
 /// A core's wallet list is asked for again no sooner than this.
 const REFRESH_EVERY: Duration = Duration::from_secs(30);
 
+/// A coin priced now leaves its price for later; one with no price now is worth what it was last
+/// seen at — a coin whose only price stood on an order it no longer has would otherwise drop out
+/// of the balance ([`crate::coin_prices`]).
+fn remembered_prices(exchange: &str, assets: &mut [AssetDto], now: i64) {
+    for asset in assets {
+        if asset.kind != "coin" || stable(&asset.coin) || !(asset.amount > 0.0) {
+            continue;
+        }
+        match asset.value {
+            Some(value) if value > 0.0 => crate::coin_prices::note(exchange, &asset.coin, value / asset.amount, now),
+            _ => {
+                if let Some(seen) = crate::coin_prices::last(exchange, &asset.coin, now) {
+                    asset.value = Some(asset.amount * seen.usd);
+                    asset.price_at_ms = Some(seen.at_ms);
+                }
+            }
+        }
+    }
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
 /// When each core's wallet list was last asked for.
 static ASKED: Mutex<Option<HashMap<CoreId, Instant>>> = Mutex::new(None);
 
@@ -119,6 +146,10 @@ pub struct AssetDto {
     /// its own even with no price, where another coin without one is counted among the small.
     #[serde(skip)]
     pub in_order: bool,
+    /// When `value` is the coin's last known price and not a current one: when that price was
+    /// seen, Unix ms ([`crate::coin_prices`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub price_at_ms: Option<i64>,
 }
 
 struct Member {
@@ -452,11 +483,14 @@ fn wallet(session: &SessionManager, members: &[&Member], refresh: bool) -> Walle
         }
     }
 
-    let assets = wallet_assets(session, members, kind);
+    let mut assets = wallet_assets(session, members, kind);
+    if let Some(exchange) = resolved.map(|r| r.brand.slug()) {
+        remembered_prices(exchange, &mut assets, now_ms());
+        crate::coin_prices::save_if_due();
+    }
     // The wallet is worth what its coins are; while none has a price, what the core says.
     let priced: Vec<f64> = assets.iter().filter_map(|a| a.value).collect();
     let total = if priced.is_empty() { usable.then_some(kept.figures.total) } else { Some(priced.iter().sum()) };
-    let mut assets = assets;
     // The account's own currency always shows; a coin worth under a dollar, or with no price, is
     // counted among the small ones.
     let mut small_count = 0u32;
@@ -512,6 +546,7 @@ fn wallet_assets(session: &SessionManager, members: &[&Member], kind: &str) -> V
             (value_usdt.is_finite() && value_usdt > 0.0).then_some(value_usdt)
         },
         in_order: false,
+        price_at_ms: None,
     };
 
     // The currencies the wallet's cores trade against: cash here, whichever core states them.
@@ -637,7 +672,7 @@ fn lines_of_lists(own: &[String], listed: impl IntoIterator<Item = Listed>) -> V
             (row.value_usdt.is_finite() && row.value_usdt > 0.0).then_some(row.value_usdt)
         };
         let kind = if own.contains(&row.coin) { "cash" } else { "coin" };
-        keep_larger(&mut by_coin, AssetDto { kind, coin: row.coin, amount: row.total, value, in_order: false });
+        keep_larger(&mut by_coin, AssetDto { kind, coin: row.coin, amount: row.total, value, in_order: false, price_at_ms: None });
     }
     by_coin
 }
@@ -730,6 +765,7 @@ fn coins_of(own: &str, rows: &[Row], holdings: impl Iterator<Item = Holding>) ->
         amount,
         value: if stable(coin) { Some(amount) } else { value.filter(|v| v.is_finite() && *v > 0.0) },
         in_order,
+        price_at_ms: None,
     };
     let mut coins: Vec<AssetDto> = Vec::new();
     for row in rows {
@@ -951,7 +987,7 @@ fn ask_wallets(session: &SessionManager, core: CoreId) {
 
 #[cfg(test)]
 mod tests {
-    use super::{
+    use super::{remembered_prices, 
         coins_of, held_amount, held_in_orders, holding_terms, keep_larger, lines_of_lists, one_per_kind, small,
         stable_hash, tie, worth_of, AssetDto, CoinsWorth, Gathered, Holding, Listed, Row, Standing, WalletDto,
     };
@@ -982,7 +1018,7 @@ mod tests {
         let coins = [
             coin("HYPE", 100.0, 3_000.0),
             coin("SOL", 2.0, 300.0),
-            AssetDto { kind: "coin", coin: "PURR".into(), amount: 5.0, value: None, in_order: false },
+            AssetDto { kind: "coin", coin: "PURR".into(), amount: 5.0, value: None, in_order: false, price_at_ms: None },
         ];
         assert_eq!(worth_of(&coins), Some(CoinsWorth { usdt: 3_300.0, coins: 3, unpriced: 1 }));
     }
@@ -1072,12 +1108,12 @@ mod tests {
         assert!(!small(&coins[0]));
         // A coin without a price that no order holds is one of the small; so is a priced one
         // under a dollar, in an order or not.
-        assert!(small(&AssetDto { kind: "coin", coin: "JUNK".into(), amount: 9.0, value: None, in_order: false }));
-        assert!(small(&AssetDto { kind: "coin", coin: "DUST".into(), amount: 9.0, value: Some(0.4), in_order: true }));
+        assert!(small(&AssetDto { kind: "coin", coin: "JUNK".into(), amount: 9.0, value: None, in_order: false, price_at_ms: None }));
+        assert!(small(&AssetDto { kind: "coin", coin: "DUST".into(), amount: 9.0, value: Some(0.4), in_order: true, price_at_ms: None }));
         // The wallet's list states the coin larger and without a price: the amount is the
         // list's, the price the order's, and the mark stays.
-        let mut wallet = vec![AssetDto { kind: "coin", coin: "USOL".into(), amount: 20.0, value: None, in_order: false }];
-        keep_larger(&mut wallet, AssetDto { kind: "coin", coin: "USOL".into(), amount: 12.0, value: Some(1_200.0), in_order: true });
+        let mut wallet = vec![AssetDto { kind: "coin", coin: "USOL".into(), amount: 20.0, value: None, in_order: false, price_at_ms: None }];
+        keep_larger(&mut wallet, AssetDto { kind: "coin", coin: "USOL".into(), amount: 12.0, value: Some(1_200.0), in_order: true, price_at_ms: None });
         assert_eq!((wallet[0].amount, wallet[0].value, wallet[0].in_order), (20.0, Some(2_000.0), true));
     }
 
@@ -1094,7 +1130,7 @@ mod tests {
         assert_eq!(held[0].value, Some(3_000.0), "priced by the order's market in a dollar coin");
         assert_eq!(held[1].value, None, "a price in BTC is not dollars");
         for h in held {
-            keep_larger(&mut wallet, AssetDto { kind: "coin", coin: h.coin, amount: h.amount, value: h.value, in_order: true });
+            keep_larger(&mut wallet, AssetDto { kind: "coin", coin: h.coin, amount: h.amount, value: h.value, in_order: true, price_at_ms: None });
         }
         let hype = wallet.iter().find(|a| a.coin == "HYPE").unwrap();
         assert_eq!((hype.amount, hype.value), (100.0, Some(3_000.0)), "the floor replaces the free dust");
@@ -1104,8 +1140,31 @@ mod tests {
         assert_eq!(full[0].amount, 120.0);
     }
 
+    #[test]
+    fn a_coin_that_lost_its_order_keeps_the_price_it_was_last_seen_at() {
+        // USOL priced only by the order it stood in: 86.71 coins worth 4 988.67 $.
+        let exchange = "test-remembered";
+        let mut with_order = vec![coin("USOL", 86.71, 4_988.67), coin("USDC", 8_755.29, 8_755.29)];
+        remembered_prices(exchange, &mut with_order, 1_000);
+        // The order is cancelled: the coin is back in the wallet with no price.
+        let mut after = vec![
+            AssetDto { kind: "coin", coin: "USOL".into(), amount: 86.71, value: None, in_order: false, price_at_ms: None },
+            coin("USDC", 8_755.29, 8_755.29),
+        ];
+        remembered_prices(exchange, &mut after, 61_000);
+        let usol = &after[0];
+        assert!((usol.value.unwrap() - 4_988.67).abs() < 0.01);
+        assert_eq!(usol.price_at_ms, Some(1_000));
+        assert!(!small(usol));
+        assert_eq!(after[1].price_at_ms, None, "a stable coin is never priced from memory");
+        // A month and more later the old price is let go.
+        let mut much_later = vec![AssetDto { kind: "coin", coin: "USOL".into(), amount: 86.71, value: None, in_order: false, price_at_ms: None }];
+        remembered_prices(exchange, &mut much_later, 1_000 + 31 * 24 * 3_600_000);
+        assert_eq!(much_later[0].value, None);
+    }
+
     fn coin(name: &str, amount: f64, value: f64) -> AssetDto {
-        AssetDto { kind: "coin", coin: name.to_owned(), amount, value: Some(value), in_order: false }
+        AssetDto { kind: "coin", coin: name.to_owned(), amount, value: Some(value), in_order: false, price_at_ms: None }
     }
 
     #[test]
