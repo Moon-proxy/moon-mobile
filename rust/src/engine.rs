@@ -6,7 +6,7 @@
 //! the session; they read the latest snapshot and queue commands.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, JoinHandle};
@@ -41,6 +41,19 @@ const PUBLISH_EVERY: Duration = Duration::from_millis(250);
 /// A snapshot is rebuilt at least this often while anything is connected, so a state that
 /// changes by the clock alone (a timed-out stage, a stale flag) still reaches the client.
 const PUBLISH_IDLE: Duration = Duration::from_secs(2);
+/// Nobody has read a snapshot for this long: no app polls this engine. The station's gateway
+/// runs day and night, mostly with no phone attached, and a snapshot of every core four times a
+/// second would then be built for no one.
+const UNREAD_AFTER_MS: i64 = 10_000;
+/// How often the snapshot is rebuilt while nobody reads it: the first read after a pause gets a
+/// state at most this old, and wakes the owner for a fresh one.
+const PUBLISH_UNREAD: Duration = Duration::from_secs(5);
+/// The shortest time between two passes of the owner. A feed message wakes it at once, and with
+/// many cores they come thousands a second: one pass per message spends the time waking up.
+/// Messages wait in their queues meanwhile and are all taken in the next pass.
+const PASS_MIN: Duration = Duration::from_millis(50);
+/// The same while nobody reads the snapshot.
+const PASS_MIN_UNREAD: Duration = Duration::from_millis(500);
 /// Provider election and its wall-clock linger are re-run this often while market data is on,
 /// as the desktop does.
 const OPEN_SYNC_EVERY: Duration = Duration::from_secs(1);
@@ -165,6 +178,8 @@ struct Shared {
     body: Mutex<Arc<str>>,
     /// Bumped whenever `body` changes. 0 means nothing was published yet.
     rev: AtomicU64,
+    /// When a snapshot was last read, Unix ms: whether anyone polls this engine now.
+    read_at_ms: AtomicI64,
     stop: AtomicBool,
     mode: MarketData,
     /// Every configured core.
@@ -326,6 +341,7 @@ impl Engine {
             core_names: Mutex::new(Arc::new(HashMap::new())),
             body: Mutex::new(Arc::from("{}")),
             rev: AtomicU64::new(0),
+            read_at_ms: AtomicI64::new(moon_core::util::now_unix_ms_i64()),
             stop: AtomicBool::new(false),
             mode: market_data,
             cores: config.servers.iter().map(|s| s.id).collect(),
@@ -398,6 +414,14 @@ impl Engine {
     /// The latest snapshot in its envelope, or the short "unchanged" reply when the caller
     /// already holds revision `since`.
     pub fn snapshot(&self, since: Option<u64>) -> String {
+        // A read after a pause wakes the owner, which has been building snapshots rarely while
+        // nobody read them: the next one is built at once.
+        let now_ms = moon_core::util::now_unix_ms_i64();
+        if now_ms - self.shared.read_at_ms.swap(now_ms, Ordering::AcqRel) > UNREAD_AFTER_MS {
+            if let Some(owner) = &self.owner {
+                owner.thread().unpark();
+            }
+        }
         // Revision first, then the body: a publish between the two reads hands the caller a
         // body newer than the revision it is labelled with, which only costs one extra fetch.
         // The other order could label an old body with a new revision and hide a change.
@@ -1356,6 +1380,8 @@ fn run(mut config: AppConfig, market_data: MarketData, jobs: Receiver<Job>, shar
     let mut watch_asked: HashSet<CoreId> = HashSet::new();
     let mut dirty = true;
     let mut last_publish = Instant::now() - PUBLISH_IDLE;
+    let mut last_tick = last_publish;
+    let mut last_pass = Instant::now();
     // Log files past their ten days go at start and every hour while the app runs.
     crate::logs::purge();
     let mut last_purge = Instant::now();
@@ -1372,6 +1398,14 @@ fn run(mut config: AppConfig, market_data: MarketData, jobs: Receiver<Job>, shar
 
     while !shared.stop.load(Ordering::Acquire) {
         thread::park_timeout(if open_charts.is_empty() { IDLE_PARK } else { CHART_PARK });
+        // Passes spaced apart: a feed message cuts the park short, and the next waits its turn.
+        let unread = moon_core::util::now_unix_ms_i64() - shared.read_at_ms.load(Ordering::Acquire) > UNREAD_AFTER_MS;
+        let gap = last_pass.elapsed();
+        let least = if unread { PASS_MIN_UNREAD } else { PASS_MIN };
+        if gap < least {
+            thread::sleep(least - gap);
+        }
+        last_pass = Instant::now();
         if shared.stop.load(Ordering::Acquire) {
             break;
         }
@@ -1462,18 +1496,25 @@ fn run(mut config: AppConfig, market_data: MarketData, jobs: Receiver<Job>, shar
         }
         // A restart under way is looked in on every pass that publishes, at the lively pace.
         dirty |= reboots.any();
-        let since_publish = now.duration_since(last_publish);
-        if (dirty && since_publish >= PUBLISH_EVERY) || since_publish >= PUBLISH_IDLE {
+        let since_tick = now.duration_since(last_tick);
+        if (dirty && since_tick >= PUBLISH_EVERY) || since_tick >= PUBLISH_IDLE {
+            // What the engine carries through on its own — restarts, stops waiting for their
+            // order, a core being added — keeps its pace whether anyone reads or not.
             reboots.tick(&session);
-            // A thumbnail filled in during the publish asks for the next one.
             tick_stops(&session, &mut stops, &mut mine);
             ask_watchers(&session, &config, &mut watch_asked);
             if let Some(add) = adding.as_mut() {
                 tick_add(&mut session, &mut config, add);
             }
-            let added = adding.as_ref().map(PendingAdd::dto);
-            dirty = publish(&session, &config, &shared, &badges, &mut sparks_asked, &mut watch, added, &mine, &reboots);
-            last_publish = now;
+            last_tick = now;
+            // The snapshot is for whoever reads it: while nobody does, it is built rarely.
+            let read = moon_core::util::now_unix_ms_i64() - shared.read_at_ms.load(Ordering::Acquire) <= UNREAD_AFTER_MS;
+            if read || now.duration_since(last_publish) >= PUBLISH_UNREAD {
+                let added = adding.as_ref().map(PendingAdd::dto);
+                // A thumbnail filled in during the publish asks for the next one.
+                dirty = publish(&session, &config, &shared, &badges, &mut sparks_asked, &mut watch, added, &mine, &reboots);
+                last_publish = now;
+            }
         }
     }
 

@@ -77,3 +77,25 @@ index 356fa38..db4a0c1 100644
  /// Build one wake pair. Every [`FeedWakeTx`] clone shares this latch.
  ///
  /// Returns:
+diff --git a/crates/moon-core/src/session/coordinator.rs b/crates/moon-core/src/session/coordinator.rs
+index 6cd0a03..06a0399 100644
+--- a/crates/moon-core/src/session/coordinator.rs
++++ b/crates/moon-core/src/session/coordinator.rs
+@@ -434,11 +434,16 @@ impl SessionManager {
+     /// only its own markets' trades (`retain`), so its client stamps only those, and a handful of
+     /// quiet markets would read as a silent core whose markets no other core holds. In `PerCore`
+     /// mode every core serves only itself, so there is nothing to prefer instead.
++    ///
++    /// With scoped trades (`feed::scoped_trades`) no provider holds its core's whole stream: it
++    /// keeps the markets it is asked to serve, and none at all while no chart is open. Its silence
++    /// says nothing about its core, and watching it would move every group's seat from core to
++    /// core every `silence::SILENCE_LIMIT` for as long as the host runs.
+     fn watch_silent_providers(&mut self, now: Instant) {
+         let sessions: HashSet<CoreId> = self.sessions.iter().map(|s| s.id).collect();
+         self.silent_providers
+             .retain(|core| sessions.contains(&core));
+-        let watched: Vec<CoreId> = if self.mode == MarketDataMode::Dedup {
++        let watched: Vec<CoreId> = if self.mode == MarketDataMode::Dedup && !crate::feed::scoped_trades() {
+             self.sessions
+                 .iter()
+                 .map(|s| s.id)
