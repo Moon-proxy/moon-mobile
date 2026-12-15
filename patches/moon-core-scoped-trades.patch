@@ -48,11 +48,26 @@ index c07b42a..ba40e79 100644
 +
  #[cfg(test)]
  mod tests;
+diff --git a/crates/moon-core/src/feed/live/mod.rs b/crates/moon-core/src/feed/live/mod.rs
+index dbf15cd..2bb19ff 100644
+--- a/crates/moon-core/src/feed/live/mod.rs
++++ b/crates/moon-core/src/feed/live/mod.rs
+@@ -289,6 +289,10 @@ pub(super) fn run(
+                 })
+             }
+         }
++        // A host on the station's profile (`feed::compact_clients`), with the most it allows.
++        None if crate::feed::compact_clients() => {
++            client_cfg.with_market_history(MarketHistorySizing::compact_with_budget_percent(200))
++        }
+         None => client_cfg.with_market_history(MarketHistorySizing::auto_with_budget_percent(
+             chart_memory_percent,
+         )),
 diff --git a/crates/moon-core/src/feed/mod.rs b/crates/moon-core/src/feed/mod.rs
-index 356fa38..db4a0c1 100644
+index 356fa38..6126edb 100644
 --- a/crates/moon-core/src/feed/mod.rs
 +++ b/crates/moon-core/src/feed/mod.rs
-@@ -132,6 +132,24 @@ impl FeedWakeRx {
+@@ -132,6 +132,43 @@ impl FeedWakeRx {
      }
  }
  
@@ -72,6 +87,25 @@ index 356fa38..db4a0c1 100644
 +/// Whether providers retain trades for their served markets only.
 +pub fn scoped_trades() -> bool {
 +    SCOPED_TRADES.load(Ordering::Acquire)
++}
++
++/// Whether a terminal's core clients run on the station's compact profile.
++///
++/// Off, each client keeps desktop-sized rings, asks its core for full candles by itself and waits
++/// 5 ms on an idle socket — two loops per core, each awake 200 times a second. A host that runs
++/// day and night next to the station, with dozens of cores and no screen of its own, pays that
++/// many times over; on, its clients take the station's profile: smaller rings, no automatic
++/// full-candle downloads and a 30 ms idle wait (packets still wake it at once).
++static COMPACT_CLIENTS: AtomicBool = AtomicBool::new(false);
++
++/// Choose the compact client profile for every core client started after this. Process-wide.
++pub fn set_compact_clients(on: bool) {
++    COMPACT_CLIENTS.store(on, Ordering::Release);
++}
++
++/// Whether core clients start on the compact profile.
++pub fn compact_clients() -> bool {
++    COMPACT_CLIENTS.load(Ordering::Acquire)
 +}
 +
  /// Build one wake pair. Every [`FeedWakeTx`] clone shares this latch.

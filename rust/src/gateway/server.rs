@@ -137,6 +137,10 @@ fn set_mode(path: &Path, mode: u32) {
 
 /// Open the engine on the station's cores.
 fn start(data: &str, demo: bool, runtime: PathBuf) -> State {
+    // The station's own client profile for every core (`feed::compact_clients`): the gateway runs
+    // beside the station day and night, often with dozens of cores, and the terminal's profile
+    // kept two of four CPUs busy where the station, with the same cores, took a few per cent.
+    moon_core::feed::set_compact_clients(true);
     let (cores, note) = if demo {
         (None, String::new())
     } else {
