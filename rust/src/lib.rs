@@ -23,6 +23,7 @@ mod frame;
 mod i18n;
 mod reboot;
 mod coin_prices;
+mod hl_prices;
 mod watch;
 #[cfg(feature = "ffi")]
 mod ffi;

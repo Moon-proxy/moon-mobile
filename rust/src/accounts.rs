@@ -37,13 +37,20 @@ const DUST_USDT: f64 = 1.0;
 /// A core's wallet list is asked for again no sooner than this.
 const REFRESH_EVERY: Duration = Duration::from_secs(30);
 
-/// A coin priced now leaves its price for later; one with no price now is worth what it was last
-/// seen at — a coin whose only price stood on an order it no longer has would otherwise drop out
-/// of the balance ([`crate::coin_prices`]).
-fn remembered_prices(exchange: &str, assets: &mut [AssetDto], now: i64) {
+/// Price the wallet's coins that have no price from their core: by the exchange's public price
+/// where `public` has one, else by the last price the coin was seen at, marked as such. A coin
+/// priced either way by its core or by the exchange leaves its price for later: a coin whose only
+/// price stood on an order it no longer has would otherwise drop out of the balance
+/// ([`crate::coin_prices`]).
+fn fill_prices(exchange: &str, assets: &mut [AssetDto], now: i64, public: impl Fn(&str) -> Option<f64>) {
     for asset in assets {
         if asset.kind != "coin" || stable(&asset.coin) || !(asset.amount > 0.0) {
             continue;
+        }
+        if !asset.value.is_some_and(|value| value > 0.0) {
+            if let Some(price) = public(&asset.coin) {
+                asset.value = Some(asset.amount * price);
+            }
         }
         match asset.value {
             Some(value) if value > 0.0 => crate::coin_prices::note(exchange, &asset.coin, value / asset.amount, now),
@@ -485,7 +492,10 @@ fn wallet(session: &SessionManager, members: &[&Member], refresh: bool) -> Walle
 
     let mut assets = wallet_assets(session, members, kind);
     if let Some(exchange) = resolved.map(|r| r.brand.slug()) {
-        remembered_prices(exchange, &mut assets, now_ms());
+        // Hyperliquid states every spot pair's price in public: a coin its core does not price
+        // takes the exchange's own ([`crate::hl_prices`]).
+        let public = |coin: &str| if exchange == "hyperliquid" { crate::hl_prices::price(coin) } else { None };
+        fill_prices(exchange, &mut assets, now_ms(), public);
         crate::coin_prices::save_if_due();
     }
     // The wallet is worth what its coins are; while none has a price, what the core says.
@@ -987,7 +997,7 @@ fn ask_wallets(session: &SessionManager, core: CoreId) {
 
 #[cfg(test)]
 mod tests {
-    use super::{remembered_prices, 
+    use super::{fill_prices, 
         coins_of, held_amount, held_in_orders, holding_terms, keep_larger, lines_of_lists, one_per_kind, small,
         stable_hash, tie, worth_of, AssetDto, CoinsWorth, Gathered, Holding, Listed, Row, Standing, WalletDto,
     };
@@ -1145,13 +1155,13 @@ mod tests {
         // USOL priced only by the order it stood in: 86.71 coins worth 4 988.67 $.
         let exchange = "test-remembered";
         let mut with_order = vec![coin("USOL", 86.71, 4_988.67), coin("USDC", 8_755.29, 8_755.29)];
-        remembered_prices(exchange, &mut with_order, 1_000);
+        fill_prices(exchange, &mut with_order, 1_000, |_| None);
         // The order is cancelled: the coin is back in the wallet with no price.
         let mut after = vec![
             AssetDto { kind: "coin", coin: "USOL".into(), amount: 86.71, value: None, in_order: false, price_at_ms: None },
             coin("USDC", 8_755.29, 8_755.29),
         ];
-        remembered_prices(exchange, &mut after, 61_000);
+        fill_prices(exchange, &mut after, 61_000, |_| None);
         let usol = &after[0];
         assert!((usol.value.unwrap() - 4_988.67).abs() < 0.01);
         assert_eq!(usol.price_at_ms, Some(1_000));
@@ -1159,8 +1169,30 @@ mod tests {
         assert_eq!(after[1].price_at_ms, None, "a stable coin is never priced from memory");
         // A month and more later the old price is let go.
         let mut much_later = vec![AssetDto { kind: "coin", coin: "USOL".into(), amount: 86.71, value: None, in_order: false, price_at_ms: None }];
-        remembered_prices(exchange, &mut much_later, 1_000 + 31 * 24 * 3_600_000);
+        fill_prices(exchange, &mut much_later, 1_000 + 31 * 24 * 3_600_000, |_| None);
         assert_eq!(much_later[0].value, None);
+    }
+
+    #[test]
+    fn a_coin_its_core_does_not_price_takes_the_exchange_price_and_counts() {
+        let exchange = "test-public";
+        let unpriced = |name: &str, amount: f64| AssetDto { kind: "coin", coin: name.into(), amount, value: None, in_order: false, price_at_ms: None };
+        let mut wallet = vec![unpriced("USOL", 86.71), unpriced("UETH", 0.5), coin("USDC", 8_755.29, 8_755.29), unpriced("JUNK", 3.0)];
+        let public = |coin: &str| match coin {
+            "USOL" => Some(57.53),
+            "UETH" => Some(2_950.0),
+            _ => None,
+        };
+        fill_prices(exchange, &mut wallet, 1_000, public);
+        assert!((wallet[0].value.unwrap() - 86.71 * 57.53).abs() < 1e-6);
+        assert_eq!(wallet[0].price_at_ms, None, "a current price, not a remembered one");
+        assert_eq!(wallet[1].value, Some(1_475.0));
+        assert!(!small(&wallet[0]) && !small(&wallet[1]));
+        assert_eq!(wallet[3].value, None, "a coin no one prices stays unpriced");
+        // The exchange's price is remembered too, for when the exchange cannot be reached.
+        let mut later = vec![unpriced("USOL", 86.71)];
+        fill_prices(exchange, &mut later, 2_000, |_| None);
+        assert_eq!(later[0].price_at_ms, Some(1_000));
     }
 
     fn coin(name: &str, amount: f64, value: f64) -> AssetDto {

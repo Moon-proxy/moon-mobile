@@ -57,6 +57,9 @@ zip = { version = "9.0.3", default-features = false, features = ["deflate-flate2
 russh = { version = "0.65", default-features = false, features = ["ring", "rsa"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "io-util", "sync", "macros"] }
 flate2 = "1"
+# Hyperliquid's public spot prices (src/hl_prices.rs); the version and features moon-core
+# already builds with for its report valuation, so nothing new is compiled.
+ureq = { version = "3", features = ["json"] }
 
 [[bin]]
 name = "moonmobile-gateway"
