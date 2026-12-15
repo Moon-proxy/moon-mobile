@@ -31,6 +31,8 @@ struct Prices {
     /// When they were last asked for, answered or not.
     asked: Option<Instant>,
     asking: bool,
+    /// Coins already logged as missing from the answer, so each is logged once.
+    missing: std::collections::HashSet<String>,
 }
 
 static PRICES: Mutex<Option<Prices>> = Mutex::new(None);
@@ -41,6 +43,9 @@ pub fn price(coin: &str) -> Option<f64> {
     let mut guard = PRICES.lock().unwrap_or_else(|e| e.into_inner());
     let prices = guard.get_or_insert_with(Prices::default);
     if !prices.asking && prices.asked.is_none_or(|at| at.elapsed() >= REFRESH) {
+        if prices.asked.is_none() {
+            log::info!("hyperliquid: {coin} has no price from its core; asking the exchange");
+        }
         prices.asking = true;
         prices.asked = Some(Instant::now());
         if std::thread::Builder::new().name("hl-prices".into()).spawn(refresh).is_err() {
@@ -50,7 +55,12 @@ pub fn price(coin: &str) -> Option<f64> {
     if prices.answered.is_none_or(|at| at.elapsed() > KEEP) {
         return None;
     }
-    prices.by_coin.get(&coin.to_ascii_uppercase()).copied()
+    let coin = coin.to_ascii_uppercase();
+    let found = prices.by_coin.get(&coin).copied();
+    if found.is_none() && prices.missing.insert(coin.clone()) {
+        log::warn!("hyperliquid: {coin} is not among the {} spot coins the exchange prices", prices.by_coin.len());
+    }
+    found
 }
 
 fn refresh() {
@@ -60,6 +70,9 @@ fn refresh() {
     prices.asking = false;
     match answer {
         Ok(by_coin) if !by_coin.is_empty() => {
+            if prices.answered.is_none() {
+                log::info!("hyperliquid: spot prices read for {} coins", by_coin.len());
+            }
             prices.by_coin = by_coin;
             prices.answered = Some(Instant::now());
         }
