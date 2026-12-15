@@ -247,6 +247,26 @@ jobs:
             --notes-file release-notes.md \
             --latest
 
+      # A test build from a branch: a pre-release, so the APK has a plain link that opens in any
+      # browser without signing in to GitHub. Phones never take it as an update: they read
+      # releases/latest, which skips pre-releases, and its tag (test-v…) is not counted when the
+      # next version is chosen.
+      - name: Publish test pre-release
+        if: github.ref != 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="test-v${MM_VERSION_NAME%-test}-${{ github.run_number }}"
+          apk="out/MoonMobile-v${MM_VERSION_NAME}.apk"
+          gh release create "$tag" "$apk" \
+            --target "${{ github.sha }}" \
+            --prerelease \
+            --title "MoonMobile v${MM_VERSION_NAME} (сборка ${{ github.run_number }})" \
+            --notes "Тестовая сборка из ветки ${GITHUB_REF_NAME}, коммит ${{ github.sha }}. Обновлением в приложении не приходит."
+          link="https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/$(basename "$apk")"
+          echo "APK: $link"
+          echo "APK: $link" >> "$GITHUB_STEP_SUMMARY"
+
       # The old update server, for phones on v1.45b and older: they look there, not at GitHub.
       # The APK and then version.json (so a phone never sees a version whose file is not there
       # yet) go to it over SSH with the key from MM_SECRETS; the three newest APKs stay. Once the

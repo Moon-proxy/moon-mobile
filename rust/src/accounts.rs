@@ -13,6 +13,12 @@
 //! account's uid, other exchanges by their account id or address, as each core stated it — so one
 //! account shows once with its spot, futures and coin-margined wallets inside. The account's
 //! number is never shown: the app gets a stable hash of it to keep the name the user gives it.
+//!
+//! A core that never stated its account (a Binance core whose `AuthCheck` carried no uid) cannot
+//! be placed, and its wallet would stand alone — counted again when it is in fact the wallet of an
+//! account listed above. The user can say whose it is ([`set_links`]): the wallet then joins that
+//! account, and where the account already has a wallet of that market, it is that wallet and is
+//! not counted again.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -31,8 +37,55 @@ const DUST_USDT: f64 = 1.0;
 /// A core's wallet list is asked for again no sooner than this.
 const REFRESH_EVERY: Duration = Duration::from_secs(30);
 
+/// Price the wallet's coins that have no price from their core: by the exchange's public price
+/// where `public` has one, else by the last price the coin was seen at, marked as such. A coin
+/// priced either way by its core or by the exchange leaves its price for later: a coin whose only
+/// price stood on an order it no longer has would otherwise drop out of the balance
+/// ([`crate::coin_prices`]).
+fn fill_prices(exchange: &str, assets: &mut [AssetDto], now: i64, public: impl Fn(&str) -> Option<f64>) {
+    for asset in assets {
+        if asset.kind != "coin" || stable(&asset.coin) || !(asset.amount > 0.0) {
+            continue;
+        }
+        if !asset.value.is_some_and(|value| value > 0.0) {
+            if let Some(price) = public(&asset.coin) {
+                asset.value = Some(asset.amount * price);
+            }
+        }
+        match asset.value {
+            Some(value) if value > 0.0 => crate::coin_prices::note(exchange, &asset.coin, value / asset.amount, now),
+            _ => {
+                if let Some(seen) = crate::coin_prices::last(exchange, &asset.coin, now) {
+                    asset.value = Some(asset.amount * seen.usd);
+                    asset.price_at_ms = Some(seen.at_ms);
+                }
+            }
+        }
+    }
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
 /// When each core's wallet list was last asked for.
 static ASKED: Mutex<Option<HashMap<CoreId, Instant>>> = Mutex::new(None);
+
+/// The accounts the user tied cores of unknown account to: core name → account key.
+static LINKS: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+
+/// Replace the user's ties of cores to accounts (core name → the account's `key`). The phone
+/// keeps them and sends them at each connection and on each change.
+pub fn set_links(links: HashMap<String, String>) {
+    *LINKS.lock().unwrap_or_else(|e| e.into_inner()) = Some(links);
+}
+
+fn links() -> HashMap<String, String> {
+    LINKS.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
+}
 
 #[derive(Serialize)]
 pub struct AccountsDto {
@@ -60,6 +113,9 @@ pub struct ExchangeAccountDto {
     /// The sum of its wallets' balances; `None` while none has one.
     pub total: Option<f64>,
     pub wallets: Vec<WalletDto>,
+    /// Cores of unknown account the user tied to this one: their wallet joined it, or was this
+    /// account's own wallet and was not counted again.
+    pub linked: Vec<String>,
 }
 
 /// One wallet of an account: spot, futures, coin-margined, or the one wallet of an exchange that
@@ -97,6 +153,10 @@ pub struct AssetDto {
     /// its own even with no price, where another coin without one is counted among the small.
     #[serde(skip)]
     pub in_order: bool,
+    /// When `value` is the coin's last known price and not a current one: when that price was
+    /// seen, Unix ms ([`crate::coin_prices`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub price_at_ms: Option<i64>,
 }
 
 struct Member {
@@ -206,7 +266,8 @@ pub fn accounts(session: &SessionManager, config: &AppConfig, refresh: bool) -> 
         wallets.push((owner, kept.id, wallet(session, &ordered, refresh)));
     }
 
-    let accounts = gather(session, wallets);
+    let names: HashMap<CoreId, String> = members.iter().map(|m| (m.id, m.name.clone())).collect();
+    let accounts = gather(session, wallets, &names, &links());
     // What the accounts here hold together; the main screen's total is this same figure.
     let totals: Vec<f64> = accounts.iter().filter_map(|a| a.total).collect();
     let total = if totals.is_empty() { sum.total } else { Some(totals.iter().sum()) };
@@ -252,22 +313,53 @@ fn stable_hash(text: &str) -> u64 {
     hash
 }
 
+/// An exchange account while its wallets are gathered.
+struct Gathered {
+    exchange: String,
+    brand: String,
+    /// The account's number on the exchange; `None` for a core that stated none.
+    id: Option<String>,
+    key: String,
+    wallets: Vec<WalletDto>,
+    linked: Vec<String>,
+}
+
+/// Put the wallet of core `name`, which the user tied to the account `key`, into that account.
+/// A wallet of a market the account already has is that same wallet, read by another core: it is
+/// not added, so not counted again. Of a market the account lacks, it is the account's wallet of
+/// that market. Gives the wallet back when no known account has that key now.
+fn tie(gathered: &mut [Gathered], key: &str, name: String, wallet: WalletDto) -> Option<WalletDto> {
+    let Some(account) = gathered.iter_mut().find(|g| g.key == key && g.id.is_some()) else {
+        return Some(wallet);
+    };
+    if !account.wallets.iter().any(|w| w.kind == wallet.kind) {
+        account.wallets.push(wallet);
+    }
+    account.linked.push(name);
+    None
+}
+
 /// The wallets gathered into their exchange accounts. Accounts go by exchange name; one
 /// exchange's known accounts are numbered by their account number (shorter first, so numeric
 /// uids count up), and a wallet whose account is unknown stands alone after them.
 fn gather(
     session: &SessionManager,
     wallets: Vec<(Option<(Brand, String)>, CoreId, WalletDto)>,
+    names: &HashMap<CoreId, String>,
+    links: &HashMap<String, String>,
 ) -> Vec<ExchangeAccountDto> {
-    struct Gathered {
-        exchange: String,
-        brand: String,
-        id: Option<String>,
-        key: String,
-        wallets: Vec<WalletDto>,
-    }
     let mut gathered: Vec<Gathered> = Vec::new();
+    // Wallets of unknown account the user tied to an account: placed once the accounts stand.
+    let mut tied: Vec<(String, String, CoreId, WalletDto)> = Vec::new();
     for (owner, core, wallet) in wallets {
+        if owner.is_none() {
+            if let Some(name) = names.get(&core) {
+                if let Some(key) = links.get(name) {
+                    tied.push((key.clone(), name.clone(), core, wallet));
+                    continue;
+                }
+            }
+        }
         let venue = session.core_venues().get(&core);
         let resolved = venue.and_then(|v| v.resolved());
         let exchange = match resolved {
@@ -280,16 +372,39 @@ fn gather(
                 let key = format!("{}:{:016x}", owner_brand.slug(), stable_hash(&format!("{}:{id}", owner_brand.slug())));
                 match gathered.iter_mut().find(|g| g.key == key) {
                     Some(account) => account.wallets.push(wallet),
-                    None => gathered.push(Gathered { exchange, brand, id: Some(id), key, wallets: vec![wallet] }),
+                    None => gathered.push(Gathered {
+                        exchange,
+                        brand,
+                        id: Some(id),
+                        key,
+                        wallets: vec![wallet],
+                        linked: Vec::new(),
+                    }),
                 }
             }
-            None => gathered.push(Gathered {
-                exchange,
-                brand,
-                id: None,
-                key: format!("core:{core}"),
-                wallets: vec![wallet],
-            }),
+            None => gathered.push(unknown(session, core, wallet)),
+        }
+    }
+    // An account not listed now (its cores off) leaves a tied wallet standing alone, as before
+    // the tie.
+    for (key, name, core, wallet) in tied {
+        if let Some(wallet) = tie(&mut gathered, &key, name, wallet) {
+            gathered.push(unknown(session, core, wallet));
+        }
+    }
+    fn unknown(session: &SessionManager, core: CoreId, wallet: WalletDto) -> Gathered {
+        let venue = session.core_venues().get(&core);
+        let resolved = venue.and_then(|v| v.resolved());
+        Gathered {
+            exchange: match resolved {
+                Some(r) => r.brand.display().to_string(),
+                None => venue.map(|v| v.reported.clone()).unwrap_or_default(),
+            },
+            brand: resolved.map(|r| r.brand.slug().to_string()).unwrap_or_default(),
+            id: None,
+            key: format!("core:{core}"),
+            wallets: vec![wallet],
+            linked: Vec::new(),
         }
     }
     // Known accounts in account-number order, unknown ones after, exchanges by name.
@@ -322,6 +437,7 @@ fn gather(
             known: account.id.is_some(),
             total: (!totals.is_empty()).then(|| totals.iter().sum()),
             wallets,
+            linked: account.linked,
         });
     }
     // An exchange with a single known account gets no number.
@@ -374,11 +490,17 @@ fn wallet(session: &SessionManager, members: &[&Member], refresh: bool) -> Walle
         }
     }
 
-    let assets = wallet_assets(session, members, kind);
+    let mut assets = wallet_assets(session, members, kind);
+    if let Some(exchange) = resolved.map(|r| r.brand.slug()) {
+        // Hyperliquid states every spot pair's price in public: a coin its core does not price
+        // takes the exchange's own ([`crate::hl_prices`]).
+        let public = |coin: &str| if exchange == "hyperliquid" { crate::hl_prices::price(coin) } else { None };
+        fill_prices(exchange, &mut assets, now_ms(), public);
+        crate::coin_prices::save_if_due();
+    }
     // The wallet is worth what its coins are; while none has a price, what the core says.
     let priced: Vec<f64> = assets.iter().filter_map(|a| a.value).collect();
     let total = if priced.is_empty() { usable.then_some(kept.figures.total) } else { Some(priced.iter().sum()) };
-    let mut assets = assets;
     // The account's own currency always shows; a coin worth under a dollar, or with no price, is
     // counted among the small ones.
     let mut small_count = 0u32;
@@ -434,6 +556,7 @@ fn wallet_assets(session: &SessionManager, members: &[&Member], kind: &str) -> V
             (value_usdt.is_finite() && value_usdt > 0.0).then_some(value_usdt)
         },
         in_order: false,
+        price_at_ms: None,
     };
 
     // The currencies the wallet's cores trade against: cash here, whichever core states them.
@@ -559,7 +682,7 @@ fn lines_of_lists(own: &[String], listed: impl IntoIterator<Item = Listed>) -> V
             (row.value_usdt.is_finite() && row.value_usdt > 0.0).then_some(row.value_usdt)
         };
         let kind = if own.contains(&row.coin) { "cash" } else { "coin" };
-        keep_larger(&mut by_coin, AssetDto { kind, coin: row.coin, amount: row.total, value, in_order: false });
+        keep_larger(&mut by_coin, AssetDto { kind, coin: row.coin, amount: row.total, value, in_order: false, price_at_ms: None });
     }
     by_coin
 }
@@ -652,6 +775,7 @@ fn coins_of(own: &str, rows: &[Row], holdings: impl Iterator<Item = Holding>) ->
         amount,
         value: if stable(coin) { Some(amount) } else { value.filter(|v| v.is_finite() && *v > 0.0) },
         in_order,
+        price_at_ms: None,
     };
     let mut coins: Vec<AssetDto> = Vec::new();
     for row in rows {
@@ -873,9 +997,9 @@ fn ask_wallets(session: &SessionManager, core: CoreId) {
 
 #[cfg(test)]
 mod tests {
-    use super::{
+    use super::{fill_prices, 
         coins_of, held_amount, held_in_orders, holding_terms, keep_larger, lines_of_lists, one_per_kind, small,
-        stable_hash, worth_of, AssetDto, CoinsWorth, Holding, Listed, Row, Standing,
+        stable_hash, tie, worth_of, AssetDto, CoinsWorth, Gathered, Holding, Listed, Row, Standing, WalletDto,
     };
     use moon_core::venue::MarketKind;
 
@@ -904,7 +1028,7 @@ mod tests {
         let coins = [
             coin("HYPE", 100.0, 3_000.0),
             coin("SOL", 2.0, 300.0),
-            AssetDto { kind: "coin", coin: "PURR".into(), amount: 5.0, value: None, in_order: false },
+            AssetDto { kind: "coin", coin: "PURR".into(), amount: 5.0, value: None, in_order: false, price_at_ms: None },
         ];
         assert_eq!(worth_of(&coins), Some(CoinsWorth { usdt: 3_300.0, coins: 3, unpriced: 1 }));
     }
@@ -994,12 +1118,12 @@ mod tests {
         assert!(!small(&coins[0]));
         // A coin without a price that no order holds is one of the small; so is a priced one
         // under a dollar, in an order or not.
-        assert!(small(&AssetDto { kind: "coin", coin: "JUNK".into(), amount: 9.0, value: None, in_order: false }));
-        assert!(small(&AssetDto { kind: "coin", coin: "DUST".into(), amount: 9.0, value: Some(0.4), in_order: true }));
+        assert!(small(&AssetDto { kind: "coin", coin: "JUNK".into(), amount: 9.0, value: None, in_order: false, price_at_ms: None }));
+        assert!(small(&AssetDto { kind: "coin", coin: "DUST".into(), amount: 9.0, value: Some(0.4), in_order: true, price_at_ms: None }));
         // The wallet's list states the coin larger and without a price: the amount is the
         // list's, the price the order's, and the mark stays.
-        let mut wallet = vec![AssetDto { kind: "coin", coin: "USOL".into(), amount: 20.0, value: None, in_order: false }];
-        keep_larger(&mut wallet, AssetDto { kind: "coin", coin: "USOL".into(), amount: 12.0, value: Some(1_200.0), in_order: true });
+        let mut wallet = vec![AssetDto { kind: "coin", coin: "USOL".into(), amount: 20.0, value: None, in_order: false, price_at_ms: None }];
+        keep_larger(&mut wallet, AssetDto { kind: "coin", coin: "USOL".into(), amount: 12.0, value: Some(1_200.0), in_order: true, price_at_ms: None });
         assert_eq!((wallet[0].amount, wallet[0].value, wallet[0].in_order), (20.0, Some(2_000.0), true));
     }
 
@@ -1016,7 +1140,7 @@ mod tests {
         assert_eq!(held[0].value, Some(3_000.0), "priced by the order's market in a dollar coin");
         assert_eq!(held[1].value, None, "a price in BTC is not dollars");
         for h in held {
-            keep_larger(&mut wallet, AssetDto { kind: "coin", coin: h.coin, amount: h.amount, value: h.value, in_order: true });
+            keep_larger(&mut wallet, AssetDto { kind: "coin", coin: h.coin, amount: h.amount, value: h.value, in_order: true, price_at_ms: None });
         }
         let hype = wallet.iter().find(|a| a.coin == "HYPE").unwrap();
         assert_eq!((hype.amount, hype.value), (100.0, Some(3_000.0)), "the floor replaces the free dust");
@@ -1026,8 +1150,53 @@ mod tests {
         assert_eq!(full[0].amount, 120.0);
     }
 
+    #[test]
+    fn a_coin_that_lost_its_order_keeps_the_price_it_was_last_seen_at() {
+        // USOL priced only by the order it stood in: 86.71 coins worth 4 988.67 $.
+        let exchange = "test-remembered";
+        let mut with_order = vec![coin("USOL", 86.71, 4_988.67), coin("USDC", 8_755.29, 8_755.29)];
+        fill_prices(exchange, &mut with_order, 1_000, |_| None);
+        // The order is cancelled: the coin is back in the wallet with no price.
+        let mut after = vec![
+            AssetDto { kind: "coin", coin: "USOL".into(), amount: 86.71, value: None, in_order: false, price_at_ms: None },
+            coin("USDC", 8_755.29, 8_755.29),
+        ];
+        fill_prices(exchange, &mut after, 61_000, |_| None);
+        let usol = &after[0];
+        assert!((usol.value.unwrap() - 4_988.67).abs() < 0.01);
+        assert_eq!(usol.price_at_ms, Some(1_000));
+        assert!(!small(usol));
+        assert_eq!(after[1].price_at_ms, None, "a stable coin is never priced from memory");
+        // A month and more later the old price is let go.
+        let mut much_later = vec![AssetDto { kind: "coin", coin: "USOL".into(), amount: 86.71, value: None, in_order: false, price_at_ms: None }];
+        fill_prices(exchange, &mut much_later, 1_000 + 31 * 24 * 3_600_000, |_| None);
+        assert_eq!(much_later[0].value, None);
+    }
+
+    #[test]
+    fn a_coin_its_core_does_not_price_takes_the_exchange_price_and_counts() {
+        let exchange = "test-public";
+        let unpriced = |name: &str, amount: f64| AssetDto { kind: "coin", coin: name.into(), amount, value: None, in_order: false, price_at_ms: None };
+        let mut wallet = vec![unpriced("USOL", 86.71), unpriced("UETH", 0.5), coin("USDC", 8_755.29, 8_755.29), unpriced("JUNK", 3.0)];
+        let public = |coin: &str| match coin {
+            "USOL" => Some(57.53),
+            "UETH" => Some(2_950.0),
+            _ => None,
+        };
+        fill_prices(exchange, &mut wallet, 1_000, public);
+        assert!((wallet[0].value.unwrap() - 86.71 * 57.53).abs() < 1e-6);
+        assert_eq!(wallet[0].price_at_ms, None, "a current price, not a remembered one");
+        assert_eq!(wallet[1].value, Some(1_475.0));
+        assert!(!small(&wallet[0]) && !small(&wallet[1]));
+        assert_eq!(wallet[3].value, None, "a coin no one prices stays unpriced");
+        // The exchange's price is remembered too, for when the exchange cannot be reached.
+        let mut later = vec![unpriced("USOL", 86.71)];
+        fill_prices(exchange, &mut later, 2_000, |_| None);
+        assert_eq!(later[0].price_at_ms, Some(1_000));
+    }
+
     fn coin(name: &str, amount: f64, value: f64) -> AssetDto {
-        AssetDto { kind: "coin", coin: name.to_owned(), amount, value: Some(value), in_order: false }
+        AssetDto { kind: "coin", coin: name.to_owned(), amount, value: Some(value), in_order: false, price_at_ms: None }
     }
 
     #[test]
@@ -1046,6 +1215,52 @@ mod tests {
         assert_eq!(wallet.len(), 3, "one line per coin");
         let worth: f64 = wallet.iter().filter_map(|a| a.value).sum();
         assert_eq!(worth, 500.0 + 450.0 + 1_500.0);
+    }
+
+    fn futures(total: f64) -> WalletDto {
+        WalletDto {
+            kind: "futures",
+            currency: "USDT".into(),
+            cores: vec!["Binance-F".into()],
+            state: "live",
+            total: Some(total),
+            assets: Vec::new(),
+            small_count: 0,
+            small_usdt: 0.0,
+        }
+    }
+
+    fn account(key: &str, wallets: Vec<WalletDto>) -> Gathered {
+        Gathered {
+            exchange: "Binance".into(),
+            brand: "binance".into(),
+            id: Some("1001".into()),
+            key: key.into(),
+            wallets,
+            linked: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_tied_core_of_unknown_account_is_counted_once_in_the_account_it_belongs_to() {
+        // The account already has the futures wallet: the tied core reads the same money.
+        let mut gathered = vec![account("binance:a", vec![futures(6_964.71)])];
+        assert!(tie(&mut gathered, "binance:a", "Binance-F3".into(), futures(6_964.71)).is_none());
+        assert_eq!(gathered[0].wallets.len(), 1);
+        assert_eq!(gathered[0].linked, vec!["Binance-F3".to_string()]);
+
+        // An account with only spot gains the futures wallet the tied core reads.
+        let mut spot = futures(100.0);
+        spot.kind = "spot";
+        let mut gathered = vec![account("binance:b", vec![spot])];
+        assert!(tie(&mut gathered, "binance:b", "Binance-F3".into(), futures(6_964.71)).is_none());
+        assert_eq!(gathered[0].wallets.len(), 2);
+
+        // An account not listed now, or one not known: the wallet comes back to stand alone.
+        let mut gathered = vec![account("binance:a", vec![futures(1.0)])];
+        assert!(tie(&mut gathered, "binance:c", "Binance-F3".into(), futures(2.0)).is_some());
+        gathered[0].id = None;
+        assert!(tie(&mut gathered, "binance:a", "Binance-F3".into(), futures(2.0)).is_some());
     }
 
     #[test]

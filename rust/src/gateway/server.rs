@@ -425,6 +425,9 @@ DynamicUser=yes
 ExecStart=/opt/moonmobile/bin/moonmobile-gateway serve
 Restart=always
 RestartSec=5
+# The station's own work comes first: short of CPU, the server gives the gateway what is left.
+CPUWeight=20
+Nice=10
 StateDirectory=moonmobile-gateway
 StateDirectoryMode=0700
 RuntimeDirectory=moonmobile-gateway

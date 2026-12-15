@@ -372,6 +372,8 @@ object Session {
                 return@launch
             }
             onOpened()
+            // The user's ties of cores to accounts, before the first balance is read.
+            runCatching { Native.call(AccountLinks.request(app).toString()) }
             // The logger is up now: apply the log-file switch and note the app's version.
             setLogFiles(app, AppPrefs.flag(app, "log_files", true))
             log("MoonMobile ${appVersion(app)}: подключение открыто")

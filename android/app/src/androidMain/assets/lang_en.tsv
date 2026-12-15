@@ -988,3 +988,12 @@ SSH защищён: вход только по ключу, без root.	SSH secu
 без ключа на станции: {0}	no key on the station: {0}
 На станции нет ядер.	The station has no cores.
 Это делается в приложении, не на станции.	This is done in the app, not on the station.
+Аккаунт не определён: ядро не сообщило номер аккаунта, и его деньги могут быть посчитаны второй раз. Удерживайте его, чтобы указать, чей это счёт.	Account not identified: the core did not state its account number, so its money may be counted twice. Hold it to say whose account it is.
+Ядро {0} привязано сюда вручную	Core {0} tied here by hand
+Отвязать	Untie
+Чей это счёт?	Whose account is it?
+Ядро {0} не сообщило номер аккаунта {1}. Выберите аккаунт, на котором оно торгует: его кошелёк войдёт туда и не будет посчитан второй раз.	Core {0} did not state its {1} account number. Choose the account it trades on: its wallet will join that account and will not be counted twice.
+Других аккаунтов {0} в списке нет.	There are no other {0} accounts in the list.
+Если это отдельный аккаунт, ничего не выбирайте. Отвязать можно в раскрытом аккаунте.	If it is a separate account, choose nothing. A tie can be undone in the expanded account.
+Назвать	Name
+≈ — по последней известной цене: сейчас курса монеты нет	≈ — at the last known price: the coin has no rate right now
