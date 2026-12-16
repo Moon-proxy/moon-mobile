@@ -35,7 +35,10 @@ use std::io::{Read, Write};
 ///    writes it in Russian whatever the phone speaks.
 /// 8: `account_links`, the user's ties of cores of unknown account to accounts, and the accounts'
 ///    `linked`; a gateway before this counts such a core's wallet again.
-pub const PROTOCOL: u32 = 8;
+/// 9: nothing on the wire changed. The gateway's core clients run on the station's compact
+///    profile (`feed::compact_clients`); one before this keeps a station's CPU busy with dozens
+///    of cores, so the phone asks for the update.
+pub const PROTOCOL: u32 = 9;
 
 /// Where the gateway's binary lives on the server.
 pub const BINARY: &str = "/opt/moonmobile/bin/moonmobile-gateway";
