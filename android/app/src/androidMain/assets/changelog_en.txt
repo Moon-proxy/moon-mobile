@@ -1,5 +1,5 @@
 v1.54b
-! The ping shows the real delay: the first number is from the phone to the core (through the station, including the way to it), the second from the core to the exchange.
+! The ping shows the real delay to the core and to the exchange.
 
 v1.53b
 ! The gateway on the station loads the server less. The app will ask to update the gateway.
