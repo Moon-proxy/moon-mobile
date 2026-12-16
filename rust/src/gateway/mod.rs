@@ -55,6 +55,9 @@ pub const CALL: u8 = 3;
 pub const SNAPSHOT: u8 = 4;
 /// A chart's data ([`charts::Request`]): answered with `CHART_DATA`, or `JSON` naming an error.
 pub const CHART: u8 = 6;
+/// Nothing asked: answered at once, so its round trip is the road to the station alone — the
+/// phone's ping. A gateway before this answers it as an unknown request, just as quickly.
+pub const PING: u8 = 7;
 
 // Replies.
 /// `flags:u8 | json`; flag 1: the json is deflated.

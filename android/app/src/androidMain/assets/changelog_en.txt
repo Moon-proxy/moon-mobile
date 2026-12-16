@@ -1,3 +1,6 @@
+v1.54b
+! The ping through the station is shown correctly.
+
 v1.53b
 ! The gateway on the station loads the server less. The app will ask to update the gateway.
 
