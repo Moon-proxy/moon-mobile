@@ -1,5 +1,5 @@
 v1.54b
-! El ping a través de la estación se muestra correctamente.
+! El ping muestra el retraso real: el primer número va del teléfono al núcleo (por la estación, incluido el camino hasta ella), el segundo del núcleo al exchange.
 
 v1.53b
 ! La pasarela de la estación carga menos el servidor. La app pedirá actualizar la pasarela.
