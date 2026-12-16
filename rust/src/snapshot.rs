@@ -63,9 +63,11 @@ pub struct EventDto {
 /// How a core's machine and its connections are doing, as the core reports it.
 #[derive(Serialize, Default)]
 pub struct HealthDto {
-    /// Ping between this phone and the core, one way, as Moonbot prints it.
+    /// Round trip between this engine and the core. Through a station that is the station's;
+    /// the phone adds its own round trip to the station (`link_ms`) for the road to the core.
     pub ping_ms: Option<u32>,
-    /// How long the core's order requests take to the exchange.
+    /// How long the core's order requests take to the exchange: the only figure a core gives of
+    /// its road to the exchange, and the one Moonbot's own latency stop watches.
     pub exchange_ms: Option<u32>,
     /// Load of the core's whole machine, and of the Moonbot process, percent.
     pub cpu_pct: Option<u8>,
@@ -389,7 +391,9 @@ pub fn build(
             balance,
             server_version: data.and_then(|d| d.server_version),
             health: data.map_or_else(HealthDto::default, |d| HealthDto {
-                ping_ms: d.sys.round_trip_ms.map(|rtt| rtt.div_ceil(2)),
+                // The whole round trip, as a ping is read: through a station the phone's own
+                // round trip to it is added on top, and the two make the road to the core and back.
+                ping_ms: d.sys.round_trip_ms,
                 exchange_ms: d.sys.order_api_latency_ms.map(u32::from),
                 cpu_pct: d.sys.system_cpu_percent,
                 cpu_process_pct: d.sys.process_cpu_percent,

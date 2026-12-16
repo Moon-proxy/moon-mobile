@@ -339,6 +339,7 @@ fn answer(state: &State, books: &Mutex<Books>, kind: u8, body: &[u8]) -> (u8, Ve
             reply_text(&crate::snapshot(since))
         }
         super::CHART => chart(body, books),
+        super::PING => reply(json!({ "ok": true })),
         _ => refuse("bad_request", "unknown request"),
     }
 }

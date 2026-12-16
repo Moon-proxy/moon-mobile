@@ -23,7 +23,7 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, ReadHalf, WriteHalf};
 
 use super::charts::Charts;
-use super::{Frame, CALL, CHART, CHART_DATA, FILE, HELLO, JSON, OPEN, SNAPSHOT};
+use super::{Frame, CALL, CHART, CHART_DATA, FILE, HELLO, JSON, OPEN, PING, SNAPSHOT};
 use crate::api::{ApiError, ApiResult, ChartRequest};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
@@ -89,13 +89,17 @@ pub struct Client {
     stopped: AtomicBool,
     /// What the gateway said at `HELLO`.
     hello: Mutex<Value>,
-    /// How long the last few snapshot round trips took, in milliseconds: the phone's ping to
-    /// the station is the shortest of them.
+    /// How long the last few `PING` round trips took, in milliseconds: the phone's ping to the
+    /// station is the shortest of them.
     rounds: Mutex<VecDeque<u32>>,
+    /// When the station was last pinged.
+    pinged: Mutex<Option<Instant>>,
 }
 
-/// How many snapshot round trips the link's ping is taken over.
+/// How many round trips the link's ping is taken over.
 const ROUNDS_KEPT: usize = 10;
+/// How often the station is pinged while snapshots are asked for.
+const PING_EVERY: Duration = Duration::from_secs(2);
 
 /// Checks the host key against the pin the station's setup confirmed.
 struct Pin {
@@ -143,6 +147,7 @@ impl Client {
             stopped: AtomicBool::new(false),
             hello: Mutex::new(Value::Null),
             rounds: Mutex::new(VecDeque::with_capacity(ROUNDS_KEPT)),
+            pinged: Mutex::new(None),
         };
         // The first login says plainly what is wrong; later ones only that the link is down.
         let link = client.dial()?;
@@ -350,27 +355,41 @@ impl Client {
 
     /// The gateway's latest snapshot, as the local engine's `snapshot` would give it.
     pub fn snapshot(&self, since: i64) -> String {
-        let asked = Instant::now();
+        self.ping_if_due();
         let reply = self.ask(SNAPSHOT, &since.to_be_bytes(), Duration::from_secs(10)).and_then(reply_json);
         match reply {
-            Ok(text) => {
-                let took = u32::try_from(asked.elapsed().as_millis()).unwrap_or(u32::MAX);
-                with_link_ms(text, self.link_ms(took))
-            }
+            Ok(text) => with_link_ms(text, self.link_ms()),
             Err(e) => e.to_json().to_string(),
         }
     }
 
-    /// Note one snapshot round trip and return the phone's ping to the station: the shortest of
-    /// the last few. A round trip that carried a changed snapshot also carried its building and
-    /// its bytes; one that carried "nothing changed" is the road alone, and it is the shortest.
-    fn link_ms(&self, took: u32) -> u32 {
+    /// Time one `PING` round trip, every [`PING_EVERY`]. A snapshot's round trip is no measure of
+    /// the road: with live cores nearly every one carries a changed snapshot, its building and
+    /// its bytes, and the ping read off them came out two and three times the real one.
+    fn ping_if_due(&self) {
+        {
+            let mut pinged = self.pinged.lock().unwrap_or_else(|e| e.into_inner());
+            if pinged.is_some_and(|at| at.elapsed() < PING_EVERY) {
+                return;
+            }
+            *pinged = Some(Instant::now());
+        }
+        let asked = Instant::now();
+        if self.ask(PING, &[], Duration::from_secs(5)).is_err() {
+            return;
+        }
+        let took = u32::try_from(asked.elapsed().as_millis()).unwrap_or(u32::MAX);
         let mut rounds = self.rounds.lock().unwrap_or_else(|e| e.into_inner());
         if rounds.len() == ROUNDS_KEPT {
             rounds.pop_front();
         }
         rounds.push_back(took);
-        let ping = rounds.iter().copied().min().unwrap_or(took);
+    }
+
+    /// The phone's ping to the station: the shortest of the last few `PING` round trips, 0 before
+    /// the first.
+    fn link_ms(&self) -> u32 {
+        let ping = self.rounds.lock().unwrap_or_else(|e| e.into_inner()).iter().copied().min().unwrap_or(0);
         // The chart's corner shows a core's ping too: the same whole road.
         self.charts.link_ms.store(ping, Ordering::Relaxed);
         ping
