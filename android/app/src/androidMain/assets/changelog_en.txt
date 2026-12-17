@@ -1,5 +1,5 @@
 v1.55b
-+ Under the total balance — BTC and ETH: the price and its change over an hour and a day. Over 1% in an hour, it blinks red; a tap opens the Binance futures chart.
++ Under the total balance — BTC and ETH: the price and its change over an hour and a day. A sharp move blinks red; a tap opens the chart.
 ! The total balance counts the Hyperliquid xyz account again, and OKX no longer shows 0.
 ! Strategies deleted from MoonTerminal disappear from the app too.
 
