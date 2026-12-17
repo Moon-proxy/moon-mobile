@@ -1088,7 +1088,8 @@ private const val TICKER_ALARM_PCT = 1.0
 
 /**
  * BTC and ETH side by side: the price and its changes over an hour and a day. A coin that moved
- * more than [TICKER_ALARM_PCT] in the hour blinks red; a tap opens its chart.
+ * more than [TICKER_ALARM_PCT] in the hour blinks — its name and price, green up and red down;
+ * each change keeps its own colour by its sign. A tap opens its chart.
  */
 @Composable
 private fun TickerRow(tickers: List<Ticker>, onChart: (Long, String) -> Unit) {
@@ -1103,8 +1104,9 @@ private fun TickerRow(tickers: List<Ticker>, onChart: (Long, String) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         for (ticker in tickers.take(2)) {
-            val alarm = (ticker.delta1h?.let { abs(it) } ?: 0.0) > TICKER_ALARM_PCT
-            val alarmColor = Palette.red.copy(alpha = blink)
+            val hour = ticker.delta1h ?: 0.0
+            val alarm = abs(hour) > TICKER_ALARM_PCT
+            val alarmColor = (if (hour > 0) Palette.green else Palette.red).copy(alpha = blink)
             Card(
                 colors = CardDefaults.cardColors(containerColor = Palette.surfaceHigh),
                 modifier = Modifier
@@ -1129,9 +1131,9 @@ private fun TickerRow(tickers: List<Ticker>, onChart: (Long, String) -> Unit) {
                         )
                     }
                     Row {
-                        TickerChange(tr("1ч"), ticker.delta1h, if (alarm) alarmColor else null)
+                        TickerChange(tr("1ч"), ticker.delta1h)
                         Spacer(Modifier.width(10.dp))
-                        TickerChange(tr("24ч"), ticker.delta24h, if (alarm) alarmColor else null)
+                        TickerChange(tr("24ч"), ticker.delta24h)
                     }
                 }
             }
@@ -1139,10 +1141,10 @@ private fun TickerRow(tickers: List<Ticker>, onChart: (Long, String) -> Unit) {
     }
 }
 
-/** One change of a ticker: its period and percent, green up, red down, or the alarm's colour. */
+/** One change of a ticker: its period and percent, green up, red down. */
 @Composable
-private fun TickerChange(period: String, value: Double?, alarm: Color?) {
-    val color = alarm ?: when {
+private fun TickerChange(period: String, value: Double?) {
+    val color = when {
         value == null || value == 0.0 -> Palette.textDim
         value > 0 -> Palette.green
         else -> Palette.red
