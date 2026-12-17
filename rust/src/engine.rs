@@ -1370,6 +1370,8 @@ fn run(mut config: AppConfig, market_data: MarketData, jobs: Receiver<Job>, shar
     // the terminal's defaults otherwise.
     let badges = BadgesConfig::load();
     let mut reconnects: Vec<CoreId> = Vec::new();
+    // When each connected core's strategy list was last asked for, or it connected.
+    let mut lists_asked: HashMap<CoreId, Instant> = HashMap::new();
     // Core restarts asked from the phone, each carried through over the passes.
     let mut reboots = crate::reboot::Reboots::default();
     // Stops waiting for the order they belong to to appear.
@@ -1483,6 +1485,10 @@ fn run(mut config: AppConfig, market_data: MarketData, jobs: Receiver<Job>, shar
                     added
                 }
                 Call::CoreReboot { core } => known(&config, core).and_then(|()| reboots.start(&session, core)),
+                Call::RefreshStrategies => {
+                    let asked = ask_strategy_lists(&session, &config, &mut lists_asked, Instant::now(), true);
+                    Ok(ok(json!({ "asked": asked })))
+                }
                 call => handle(&mut session, &config, &mut reconnects, &shared.ranker, &mut stops, call),
             };
             dirty = true;
@@ -1503,6 +1509,7 @@ fn run(mut config: AppConfig, market_data: MarketData, jobs: Receiver<Job>, shar
             reboots.tick(&session);
             tick_stops(&session, &mut stops, &mut mine);
             ask_watchers(&session, &config, &mut watch_asked);
+            ask_strategy_lists(&session, &config, &mut lists_asked, now, false);
             if let Some(add) = adding.as_mut() {
                 tick_add(&mut session, &mut config, add);
             }
@@ -2534,6 +2541,53 @@ fn ask_watchers(session: &SessionManager, config: &AppConfig, asked: &mut HashSe
     }
 }
 
+/// How often a connected core is asked for its whole strategy list.
+const STRATEGY_LIST_EVERY: Duration = Duration::from_secs(10 * 60);
+/// The least time between two asks of one core, when the app asks on opening a list.
+const STRATEGY_LIST_GAP: Duration = Duration::from_secs(30);
+
+/// Ask connected cores for their whole strategy lists (`request_strategies_snapshot`): every
+/// [`STRATEGY_LIST_EVERY`], and with `now_wanted` — a list opened in the app — each not asked
+/// within [`STRATEGY_LIST_GAP`]. A strategy deleted from MoonTerminal leaves the core and the
+/// terminal, but the core tells no other client; the gateway, connected for days, kept such
+/// strategies by the thousand until it reconnected. A core counts as asked when it connects, as
+/// it sends its list then. The feed asks only a core that can answer and has no edit pending.
+///
+/// Returns how many cores were asked.
+fn ask_strategy_lists(
+    session: &SessionManager,
+    config: &AppConfig,
+    asked: &mut HashMap<CoreId, Instant>,
+    now: Instant,
+    now_wanted: bool,
+) -> usize {
+    let mut count = 0;
+    for server in &config.servers {
+        let ready = session
+            .store()
+            .core(server.id)
+            .is_some_and(|data| matches!(data.status, moon_core::feed::ConnStatus::Ready));
+        if !ready || server.synthetic {
+            asked.remove(&server.id);
+            continue;
+        }
+        let Some(&last) = asked.get(&server.id) else {
+            asked.insert(server.id, now);
+            continue;
+        };
+        let since = now.saturating_duration_since(last);
+        if since < STRATEGY_LIST_EVERY && !(now_wanted && since >= STRATEGY_LIST_GAP) {
+            continue;
+        }
+        asked.insert(server.id, now);
+        match session.request_strategies_snapshot(server.id) {
+            Ok(()) => count += 1,
+            Err(e) => log::warn!("core {}: asking for the strategy list failed: {e}", server.id),
+        }
+    }
+    count
+}
+
 /// Switch "Следить за ордерами этого бота" on one core, leaving the rest of its watcher
 /// settings and rows as they are.
 fn set_control(session: &SessionManager, config: &AppConfig, core: CoreId, on: bool) -> ApiResult<Value> {
@@ -3009,6 +3063,7 @@ fn handle(
         | Call::SetControl { .. }
         | Call::SetCoreActive { .. }
         | Call::SetCoreColor { .. }
+        | Call::RefreshStrategies
         | Call::RemoveCore { .. } => {
             Err(ApiError::new("bad_request", "handled by the owner loop"))
         }

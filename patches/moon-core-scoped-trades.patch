@@ -1,3 +1,47 @@
+diff --git a/crates/moon-core/src/feed/live/commands.rs b/crates/moon-core/src/feed/live/commands.rs
+index 1a7922c..d2e86fb 100644
+--- a/crates/moon-core/src/feed/live/commands.rs
++++ b/crates/moon-core/src/feed/live/commands.rs
+@@ -220,6 +220,31 @@ fn handle_edit_fields(
+     missing
+ }
+ 
++/// Ask the core for its whole strategy list, when it can answer and nothing of ours is pending
++/// (see `CoreCmd::RequestStrategiesSnapshot`).
++fn request_strategies_snapshot(client: &MoonClient, server_id: u64) {
++    let label = crate::feed::core_label(server_id);
++    let Some(snap) = client.snapshot() else {
++        return;
++    };
++    let info = snap.server_info();
++    let capable = info.server_version.is_some_and(|version| {
++        super::automation_origin::supports_saved_snapshot_request(version, info.version_suffix.as_deref())
++    });
++    if !capable {
++        log::debug!("core {label} strategy list: not asked, the core is older than 7.72 L7");
++        return;
++    }
++    if snap.strats().strategy_edits().next().is_some() {
++        log::debug!("core {label} strategy list: not asked, an edit is pending");
++        return;
++    }
++    match client.strategies().request_snapshot() {
++        Ok(_) => log::debug!("core {label} strategy list asked for"),
++        Err(error) => log::warn!("core {label} strategy list request failed: {error}"),
++    }
++}
++
+ /// Wrap a refused delete so the user command can emit its Engine-action report.
+ fn handle_delete(wire: &impl StrategyWire, id: u64) -> Result<(), DeleteNotSent> {
+     ops::delete::delete_stopped(wire, id).map_err(DeleteNotSent)
+@@ -830,6 +855,7 @@ pub(super) fn drain_commands(
+                     );
+                 }
+             }
++            Ok(CoreCmd::RequestStrategiesSnapshot) => request_strategies_snapshot(client, server.id),
+             Ok(CoreCmd::PanicSellMarket { market, on }) => {
+                 trade::panic_sell_market(client, server.id, market, on);
+                 *orders_mutated = true;
 diff --git a/crates/moon-core/src/feed/live/market_role.rs b/crates/moon-core/src/feed/live/market_role.rs
 index c07b42a..ba40e79 100644
 --- a/crates/moon-core/src/feed/live/market_role.rs
@@ -63,8 +107,21 @@ index dbf15cd..2bb19ff 100644
          None => client_cfg.with_market_history(MarketHistorySizing::auto_with_budget_percent(
              chart_memory_percent,
          )),
+diff --git a/crates/moon-core/src/feed/live/stale.rs b/crates/moon-core/src/feed/live/stale.rs
+index 6c44438..fe84c69 100644
+--- a/crates/moon-core/src/feed/live/stale.rs
++++ b/crates/moon-core/src/feed/live/stale.rs
+@@ -128,6 +128,8 @@ pub(super) fn is_live_action(cmd: &CoreCmd) -> bool {
+         | CoreCmd::RequestReportTraces { .. }
+         // A late request after a reconnect is answered with the core's current lines.
+         | CoreCmd::RequestOrderLines { .. }
++        // A late request is answered with the core's current list.
++        | CoreCmd::RequestStrategiesSnapshot
+         | CoreCmd::EditClientSettings(_)
+         | CoreCmd::EditCoreConfig { .. }
+         | CoreCmd::RefreshSharedConfig
 diff --git a/crates/moon-core/src/feed/mod.rs b/crates/moon-core/src/feed/mod.rs
-index 356fa38..6126edb 100644
+index 356fa38..e9063c4 100644
 --- a/crates/moon-core/src/feed/mod.rs
 +++ b/crates/moon-core/src/feed/mod.rs
 @@ -132,6 +132,43 @@ impl FeedWakeRx {
@@ -111,6 +168,39 @@ index 356fa38..6126edb 100644
  /// Build one wake pair. Every [`FeedWakeTx`] clone shares this latch.
  ///
  /// Returns:
+@@ -791,6 +828,13 @@ pub enum CoreCmd {
+     RequestOrderLines {
+         market: String,
+     },
++    /// Ask the core for its whole strategy list again (moonproto `strategies().request_snapshot`).
++    /// A strategy deleted from another client leaves the core and that client, but no word of it
++    /// reaches this one: only a full list drops it. Sent only to a core that can answer
++    /// (MoonBot 7.72 L7 and later — an older Linux core may crash on the request) and only while
++    /// none of this client's strategy edits is pending, as the full list replaces the SDK's
++    /// state. Otherwise, and on failure, nothing happens but a log line.
++    RequestStrategiesSnapshot,
+     /// Targeted `ClientSettings` edit from the toolbar, such as TP, SL, or sell-preset selection.
+     /// The feed patches the retained settings snapshot through its helper and sends it in full
+     /// with `settings().send`.
+diff --git a/crates/moon-core/src/session/commands.rs b/crates/moon-core/src/session/commands.rs
+index 92e5b96..e625ce0 100644
+--- a/crates/moon-core/src/session/commands.rs
++++ b/crates/moon-core/src/session/commands.rs
+@@ -1328,6 +1328,14 @@ impl SessionManager {
+         )
+     }
+ 
++    /// Ask a core for its whole strategy list again; see [`CoreCmd::RequestStrategiesSnapshot`].
++    ///
++    /// Returns:
++    ///     Whether the command reached the core's channel.
++    pub fn request_strategies_snapshot(&self, core: CoreId) -> Result<()> {
++        self.send_core_cmd(core, CoreCmd::RequestStrategiesSnapshot, "request strategy list")
++    }
++
+     /// Ask a core to install a release or a named beta/test build.
+     ///
+     /// This is an INTENT: the command channel accepting it proves only that it was sent, never
 diff --git a/crates/moon-core/src/session/coordinator.rs b/crates/moon-core/src/session/coordinator.rs
 index 6cd0a03..06a0399 100644
 --- a/crates/moon-core/src/session/coordinator.rs

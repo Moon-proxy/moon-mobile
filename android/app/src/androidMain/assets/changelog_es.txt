@@ -1,3 +1,6 @@
+v1.55b
+! Las estrategias eliminadas desde MoonTerminal también desaparecen de la app.
+
 v1.54b
 ! El ping muestra el retraso real hasta el núcleo y hasta el exchange.
 

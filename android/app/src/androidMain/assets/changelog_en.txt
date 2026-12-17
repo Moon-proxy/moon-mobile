@@ -1,3 +1,6 @@
+v1.55b
+! Strategies deleted from MoonTerminal disappear from the app too.
+
 v1.54b
 ! The ping shows the real delay to the core and to the exchange.
 

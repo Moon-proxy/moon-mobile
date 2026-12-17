@@ -1634,6 +1634,9 @@ private fun DetectRow(detect: Detect, coreName: String, onClick: () -> Unit) {
 
 @Composable
 private fun StrategiesTab(snapshot: Snapshot, onSend: (JSONObject) -> Unit) {
+    // Opening the list asks the cores for their whole lists again: a strategy deleted from
+    // MoonTerminal leaves only with a full list. Quietly — an older gateway does not know it.
+    LaunchedEffect(Unit) { Session.send(JSONObject().put("op", "refresh_strategies")) }
     // The core whose strategies are open; null shows the list of cores.
     var openCore by rememberSaveable { mutableStateOf<Long?>(null) }
     val byCore: Map<Long, List<Strategy>> =
