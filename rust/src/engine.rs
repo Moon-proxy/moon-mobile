@@ -2184,10 +2184,12 @@ const LAST_DEAL_EVERY: Duration = Duration::from_secs(4);
 /// The coins of the row under the total.
 const TICKER_COINS: [&str; 2] = ["BTC", "ETH"];
 
-/// BTC and ETH as MoonTerminal's header ticker reads them (`MarketDataSource::market_ticker`):
-/// the market list's last price and its 1-hour and 24-hour deltas, on a connected Binance
-/// USDT-M futures core — else on any connected futures core that lists the coin. A demo core
-/// stands in with its own prices when no real one can.
+/// BTC and ETH for the row under the total: the last price from the market list of a connected
+/// Binance USDT-M futures core — else of any connected futures core that lists the coin — and
+/// the change over the last hour and day from Binance's public data ([`crate::bn_changes`]). The
+/// market list's own deltas stand in until Binance answers: they need a baseline of full candles
+/// the station's compact clients do not download, and read against an average, not an hour ago.
+/// A demo core stands in with its own prices when no real one can.
 fn market_tickers(
     session: &SessionManager,
     config: &AppConfig,
@@ -2225,13 +2227,14 @@ fn market_tickers(
                     // Two exact zeros are a list that has not filled its deltas, not a flat day.
                     let filled = ticker.delta_1h_pct != 0.0 || ticker.delta_24h_pct != 0.0;
                     let pct = |v: f64| (filled && v.is_finite()).then_some(v);
+                    let binance = crate::bn_changes::changes(&format!("{coin}USDT")).unwrap_or_default();
                     Some(snapshot::TickerDto {
                         coin,
                         core,
                         market,
                         price: ticker.last,
-                        delta_1h: pct(ticker.delta_1h_pct),
-                        delta_24h: pct(ticker.delta_24h_pct),
+                        delta_1h: binance.hour.or(pct(ticker.delta_1h_pct)),
+                        delta_24h: binance.day.or(pct(ticker.delta_24h_pct)),
                     })
                 })
             });
