@@ -1,4 +1,5 @@
 v1.55b
+! The total balance counts the Hyperliquid xyz account again, and OKX no longer shows 0.
 ! Strategies deleted from MoonTerminal disappear from the app too.
 
 v1.54b

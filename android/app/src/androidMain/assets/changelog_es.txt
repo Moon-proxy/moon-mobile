@@ -1,4 +1,5 @@
 v1.55b
+! El saldo total vuelve a contar la cuenta Hyperliquid xyz, y OKX ya no muestra 0.
 ! Las estrategias eliminadas desde MoonTerminal también desaparecen de la app.
 
 v1.54b

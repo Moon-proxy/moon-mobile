@@ -127,6 +127,9 @@ pub struct WalletDto {
     pub kind: &'static str,
     /// The account currency, `USDT`.
     pub currency: String,
+    /// The Hyperliquid HIP-3 book the wallet is the margin of (`xyz`); absent for any other.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub book: Option<String>,
     /// Every core trading this account, the counted one first.
     pub cores: Vec<String>,
     /// `live`, `stale` (from before a lost connection), `awaiting` or `unpriced`.
@@ -168,6 +171,10 @@ struct Member {
     /// address): the address and the market, so cores of one address and market show as one
     /// wallet here.
     by_address: Option<(Brand, String, MarketKind)>,
+    /// A Hyperliquid futures core on a HIP-3 deployer's book (`xyz`): that book has its own
+    /// margin, a wallet of its own beside the main book's in the same account. `None` for the
+    /// main book, a spot core and any other exchange.
+    book: Option<String>,
     mode: TotalMode,
 }
 
@@ -204,12 +211,19 @@ pub fn accounts(session: &SessionManager, config: &AppConfig, refresh: bool) -> 
             .flatten()
             .filter(|venue| venue.brand.wallet_scope() == WalletScope::NeverFold)
             .and_then(|venue| account_of(session, server.id).map(|(brand, id)| (brand, id, venue.kind)));
+        let book = match session.core_market(server.id) {
+            Some(moon_core::venue::market::CoreMarket::Deployer(name)) if !name.trim().is_empty() => {
+                Some(name.trim().to_ascii_lowercase())
+            }
+            _ => None,
+        };
         members.push(Member {
             id: server.id,
             name: server.name.clone(),
             figures: reading,
             merge,
             by_address,
+            book,
             mode: core_total_mode(&config.servers, server.id),
         });
     }
@@ -236,9 +250,11 @@ pub fn accounts(session: &SessionManager, config: &AppConfig, refresh: bool) -> 
             }
             (TotalMode::Separate, _) | (TotalMode::Auto, None) => groups.push(vec![member]),
             (TotalMode::Auto, Some(key)) => {
-                let existing = groups
-                    .iter_mut()
-                    .find(|g| g[0].mode == TotalMode::Auto && g[0].merge.as_ref() == Some(key));
+                // One account, but each HIP-3 book its own wallet: the main book's cores and the
+                // `xyz` book's do not read the same margin, and folding them kept only one.
+                let existing = groups.iter_mut().find(|g| {
+                    g[0].mode == TotalMode::Auto && g[0].merge.as_ref() == Some(key) && g[0].book == member.book
+                });
                 match existing {
                     Some(group) => group.push(member),
                     None => groups.push(vec![member]),
@@ -332,7 +348,7 @@ fn tie(gathered: &mut [Gathered], key: &str, name: String, wallet: WalletDto) ->
     let Some(account) = gathered.iter_mut().find(|g| g.key == key && g.id.is_some()) else {
         return Some(wallet);
     };
-    if !account.wallets.iter().any(|w| w.kind == wallet.kind) {
+    if !account.wallets.iter().any(|w| w.kind == wallet.kind && w.book == wallet.book) {
         account.wallets.push(wallet);
     }
     account.linked.push(name);
@@ -498,9 +514,8 @@ fn wallet(session: &SessionManager, members: &[&Member], refresh: bool) -> Walle
         fill_prices(exchange, &mut assets, now_ms(), public);
         crate::coin_prices::save_if_due();
     }
-    // The wallet is worth what its coins are; while none has a price, what the core says.
     let priced: Vec<f64> = assets.iter().filter_map(|a| a.value).collect();
-    let total = if priced.is_empty() { usable.then_some(kept.figures.total) } else { Some(priced.iter().sum()) };
+    let total = wallet_total(&priced, usable.then_some(kept.figures.total));
     // The account's own currency always shows; a coin worth under a dollar, or with no price, is
     // counted among the small ones.
     let mut small_count = 0u32;
@@ -518,12 +533,27 @@ fn wallet(session: &SessionManager, members: &[&Member], refresh: bool) -> Walle
     WalletDto {
         kind,
         currency,
+        book: kept.book.clone(),
         cores: members.iter().map(|m| m.name.clone()).collect(),
         state,
         total,
         assets,
         small_count,
         small_usdt,
+    }
+}
+
+/// What a wallet is worth: what its coins are, and never less than its counted core reports
+/// (`core`, when usable). A spot core leaves out the coins it bought, so the coins usually say
+/// more; but a list can say less — a wallet the exchange's list does not cover, such as an OKX
+/// trading account listed as empty — and then the core's own figure stands, as MoonTerminal
+/// shows it. The larger of two readings of one wallet, never their sum. With neither, `None`.
+fn wallet_total(priced: &[f64], core: Option<f64>) -> Option<f64> {
+    let coins = (!priced.is_empty()).then(|| priced.iter().sum::<f64>());
+    let core = core.filter(|t| t.is_finite() && *t > 0.0);
+    match (coins, core) {
+        (Some(coins), Some(core)) => Some(coins.max(core)),
+        (coins, core) => coins.or(core),
     }
 }
 
@@ -997,7 +1027,7 @@ fn ask_wallets(session: &SessionManager, core: CoreId) {
 
 #[cfg(test)]
 mod tests {
-    use super::{fill_prices, 
+    use super::{fill_prices, wallet_total, 
         coins_of, held_amount, held_in_orders, holding_terms, keep_larger, lines_of_lists, one_per_kind, small,
         stable_hash, tie, worth_of, AssetDto, CoinsWorth, Gathered, Holding, Listed, Row, Standing, WalletDto,
     };
@@ -1217,10 +1247,35 @@ mod tests {
         assert_eq!(worth, 500.0 + 450.0 + 1_500.0);
     }
 
+    #[test]
+    fn a_wallet_is_never_worth_less_than_its_core_says() {
+        // Coins listed for more than the core's own figure (a spot core leaves its coins out).
+        assert_eq!(wallet_total(&[1_000.0, 250.0], Some(1_000.0)), Some(1_250.0));
+        // A list that covers less than the core holds: the core's figure stands.
+        assert_eq!(wallet_total(&[0.0], Some(5_939.35)), Some(5_939.35));
+        assert_eq!(wallet_total(&[], Some(120.0)), Some(120.0));
+        // No usable core figure: the coins alone; nothing at all: unknown.
+        assert_eq!(wallet_total(&[42.0], None), Some(42.0));
+        assert_eq!(wallet_total(&[], None), None);
+        assert_eq!(wallet_total(&[10.0], Some(f64::NAN)), Some(10.0));
+    }
+
+    #[test]
+    fn a_tied_wallet_of_another_hyperliquid_book_is_not_taken_for_the_main_one() {
+        let mut main = futures(8_755.0);
+        main.book = None;
+        let mut xyz = futures(2_000.0);
+        xyz.book = Some("xyz".into());
+        let mut gathered = vec![account("hl", vec![main])];
+        assert!(tie(&mut gathered, "hl", "HL-xyz".into(), xyz).is_none());
+        assert_eq!(gathered[0].wallets.len(), 2, "the xyz book's wallet joins the account");
+    }
+
     fn futures(total: f64) -> WalletDto {
         WalletDto {
             kind: "futures",
             currency: "USDT".into(),
+            book: None,
             cores: vec!["Binance-F".into()],
             state: "live",
             total: Some(total),
