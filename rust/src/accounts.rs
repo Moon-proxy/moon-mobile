@@ -282,12 +282,49 @@ pub fn accounts(session: &SessionManager, config: &AppConfig, refresh: bool) -> 
         wallets.push((owner, kept.id, wallet(session, &ordered, refresh)));
     }
 
+    fold_shared_books(&mut wallets);
     let names: HashMap<CoreId, String> = members.iter().map(|m| (m.id, m.name.clone())).collect();
     let accounts = gather(session, wallets, &names, &links());
     // What the accounts here hold together; the main screen's total is this same figure.
     let totals: Vec<f64> = accounts.iter().filter_map(|a| a.total).collect();
     let total = if totals.is_empty() { sum.total } else { Some(totals.iter().sum()) };
     AccountsDto { total, accounts, excluded }
+}
+
+/// A HIP-3 book's wallet that lists the very coins of its account's main wallet, to the last
+/// digit, is that wallet seen again, not a margin of its own: under Hyperliquid's unified
+/// account the books draw on one pool, and its `xyz` core reports the main USDC. Such a wallet
+/// folds back into the main one (its cores join it) so the pool is counted once; a book with a
+/// margin of its own reads other amounts and stays apart.
+fn fold_shared_books(wallets: &mut Vec<(Option<(Brand, String)>, CoreId, WalletDto)>) {
+    let mut i = 0;
+    while i < wallets.len() {
+        let (owner, _, wallet) = &wallets[i];
+        let main = if wallet.book.is_some() && owner.is_some() {
+            wallets.iter().position(|(o, _, main)| o == owner && main.book.is_none() && same_pool(wallet, main))
+        } else {
+            None
+        };
+        match main {
+            Some(main) => {
+                let (_, _, book) = wallets.remove(i);
+                let main = if main > i { main - 1 } else { main };
+                wallets[main].2.cores.extend(book.cores);
+            }
+            None => i += 1,
+        }
+    }
+}
+
+/// Whether every coin `book` holds stands in `main` with the same amount.
+fn same_pool(book: &WalletDto, main: &WalletDto) -> bool {
+    let held: Vec<&AssetDto> = book.assets.iter().filter(|a| a.amount > 0.0).collect();
+    !held.is_empty()
+        && held.iter().all(|a| {
+            main.assets.iter().any(|m| {
+                m.coin.eq_ignore_ascii_case(&a.coin) && (m.amount - a.amount).abs() <= 1e-9_f64.max(a.amount.abs() * 1e-9)
+            })
+        })
 }
 
 /// The exchange account a core trades, by the same field the total folds it by: the uid on
@@ -1027,7 +1064,7 @@ fn ask_wallets(session: &SessionManager, core: CoreId) {
 
 #[cfg(test)]
 mod tests {
-    use super::{fill_prices, wallet_total, 
+    use super::{fill_prices, fold_shared_books, wallet_total, 
         coins_of, held_amount, held_in_orders, holding_terms, keep_larger, lines_of_lists, one_per_kind, small,
         stable_hash, tie, worth_of, AssetDto, CoinsWorth, Gathered, Holding, Listed, Row, Standing, WalletDto,
     };
@@ -1269,6 +1306,37 @@ mod tests {
         let mut gathered = vec![account("hl", vec![main])];
         assert!(tie(&mut gathered, "hl", "HL-xyz".into(), xyz).is_none());
         assert_eq!(gathered[0].wallets.len(), 2, "the xyz book's wallet joins the account");
+    }
+
+    #[test]
+    fn a_book_that_only_repeats_the_main_pool_is_folded_and_one_of_its_own_stays() {
+        let usdc = |amount: f64| AssetDto { kind: "cash", coin: "USDC".into(), amount, value: Some(amount), in_order: false, price_at_ms: None };
+        let owner = Some((moon_core::venue::Brand::Hyperliquid, "0xabc".to_owned()));
+        let main_wallet = || {
+            let mut main = futures(13_908.37);
+            main.assets = vec![usdc(8_791.37)];
+            main.cores = vec!["HL-FUT".into()];
+            main
+        };
+        let mut main = futures(13_908.37);
+        main.assets = vec![usdc(8_791.37)];
+        main.cores = vec!["HL-FUT".into()];
+        // Unified account: the xyz core reports the very same USDC.
+        let mut shared = futures(8_791.37);
+        shared.book = Some("xyz".into());
+        shared.assets = vec![usdc(8_791.37)];
+        shared.cores = vec!["HL-xyz".into()];
+        let mut wallets = vec![(owner.clone(), 1, main), (owner.clone(), 2, shared)];
+        fold_shared_books(&mut wallets);
+        assert_eq!(wallets.len(), 1, "one pool, counted once");
+        assert_eq!(wallets[0].2.cores, vec!["HL-FUT".to_owned(), "HL-xyz".to_owned()]);
+        // A book with a margin of its own.
+        let mut own = futures(2_000.0);
+        own.book = Some("xyz".into());
+        own.assets = vec![usdc(2_000.0)];
+        let mut wallets = vec![(owner.clone(), 1, main_wallet()), (owner, 2, own)];
+        fold_shared_books(&mut wallets);
+        assert_eq!(wallets.len(), 2);
     }
 
     fn futures(total: f64) -> WalletDto {
