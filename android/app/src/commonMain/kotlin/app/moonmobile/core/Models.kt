@@ -247,6 +247,18 @@ data class Snapshot(
     val adding: Adding? = null,
     /** The newest closed trade of the cores, from the report. */
     val lastDeal: LastDeal? = null,
+    /** BTC and ETH for the row under the total; empty when no core can price them. */
+    val tickers: List<Ticker> = emptyList(),
+)
+
+/** A coin's price and its 1-hour and 24-hour changes, in percent, on one core's market. */
+data class Ticker(
+    val coin: String,
+    val core: Long,
+    val market: String,
+    val price: Double,
+    val delta1h: Double?,
+    val delta24h: Double?,
 )
 
 /**
@@ -344,6 +356,17 @@ private fun parseSnapshot(json: JSONObject, linkMs: Int): Snapshot = Snapshot(
             profitNative = num("profit_native"),
             currency = o.optString("currency"),
             profitPct = num("profit_pct"),
+        )
+    },
+    tickers = json.optJSONArray("tickers").mapObjects { o ->
+        fun num(key: String): Double? = if (o.isNull(key) || !o.has(key)) null else o.optDouble(key).takeIf { !it.isNaN() }
+        Ticker(
+            coin = o.optString("coin"),
+            core = o.optLong("core"),
+            market = o.optString("market"),
+            price = o.optDouble("price"),
+            delta1h = num("delta_1h"),
+            delta24h = num("delta_24h"),
         )
     },
 )

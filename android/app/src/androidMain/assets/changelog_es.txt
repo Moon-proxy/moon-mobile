@@ -1,4 +1,5 @@
 v1.55b
++ Bajo el saldo total — BTC y ETH: el precio y su cambio en una hora y un día. Con más del 1% en una hora parpadea en rojo; un toque abre el gráfico del futuro en Binance.
 ! El saldo total vuelve a contar la cuenta Hyperliquid xyz, y OKX ya no muestra 0.
 ! Las estrategias eliminadas desde MoonTerminal también desaparecen de la app.
 

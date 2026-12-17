@@ -36,6 +36,27 @@ pub struct Snapshot {
     /// The newest closed trade of the cores, from the report.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_deal: Option<crate::reports::LastDeal>,
+    /// BTC and ETH for the row under the total, from a Binance USDT-M futures core when one is
+    /// connected (else another futures core); empty when none can price them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tickers: Vec<TickerDto>,
+}
+
+/// A coin's price and changes on one core's market, as MoonTerminal's header ticker reads them
+/// (the market list's last price and its 1-hour and 24-hour deltas).
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct TickerDto {
+    /// `BTC`, `ETH`.
+    pub coin: &'static str,
+    /// The core whose market it is: a tap opens its chart there.
+    pub core: CoreId,
+    pub market: String,
+    pub price: f64,
+    /// Percent; absent while the market list has not filled them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub delta_1h: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub delta_24h: Option<f64>,
 }
 
 /// Adding a core by its key: `checking`, `saved`, `not_saved` (connected, the file not written)
@@ -472,6 +493,7 @@ pub fn build(
         events,
         adding,
         last_deal: None,
+        tickers: Vec::new(),
     }
 }
 

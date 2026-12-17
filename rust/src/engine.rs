@@ -2181,6 +2181,86 @@ const LAST_DEAL_EVERY: Duration = Duration::from_secs(4);
 
 /// The newest closed trade of the cores, re-read when the report changed and a few seconds
 /// passed; its market named by the core's catalog.
+/// The coins of the row under the total.
+const TICKER_COINS: [&str; 2] = ["BTC", "ETH"];
+
+/// BTC and ETH as MoonTerminal's header ticker reads them (`MarketDataSource::market_ticker`):
+/// the market list's last price and its 1-hour and 24-hour deltas, on a connected Binance
+/// USDT-M futures core — else on any connected futures core that lists the coin. A demo core
+/// stands in with its own prices when no real one can.
+fn market_tickers(
+    session: &SessionManager,
+    config: &AppConfig,
+    shared: &Arc<Shared>,
+    now_ms: i64,
+) -> Vec<snapshot::TickerDto> {
+    let ready = |id: CoreId| {
+        session
+            .store()
+            .core(id)
+            .is_some_and(|data| matches!(data.status, moon_core::feed::ConnStatus::Ready))
+    };
+    let venues = session.core_venues();
+    let futures_of = |binance: bool| -> Vec<CoreId> {
+        config
+            .servers
+            .iter()
+            .filter(|s| !s.synthetic && ready(s.id))
+            .filter(|s| {
+                venues.get(&s.id).and_then(|v| v.resolved()).is_some_and(|venue| {
+                    venue.kind == MarketKind::Futures && (venue.brand == moon_core::venue::Brand::Binance) == binance
+                })
+            })
+            .map(|s| s.id)
+            .collect()
+    };
+    let cores: Vec<CoreId> = futures_of(true).into_iter().chain(futures_of(false)).collect();
+    let mut out = Vec::new();
+    if let Some(source) = shared.market.get() {
+        for coin in TICKER_COINS {
+            let found = cores.iter().find_map(|&core| {
+                ["USDT", "USDC"].iter().find_map(|quote| {
+                    let market = format!("{coin}{quote}");
+                    let ticker = source.market_ticker(core, &market)?;
+                    // Two exact zeros are a list that has not filled its deltas, not a flat day.
+                    let filled = ticker.delta_1h_pct != 0.0 || ticker.delta_24h_pct != 0.0;
+                    let pct = |v: f64| (filled && v.is_finite()).then_some(v);
+                    Some(snapshot::TickerDto {
+                        coin,
+                        core,
+                        market,
+                        price: ticker.last,
+                        delta_1h: pct(ticker.delta_1h_pct),
+                        delta_24h: pct(ticker.delta_24h_pct),
+                    })
+                })
+            });
+            out.extend(found);
+        }
+    }
+    if out.is_empty() {
+        if let Some(demo) = config.servers.iter().find(|s| s.synthetic && ready(s.id)) {
+            for coin in TICKER_COINS {
+                let market = format!("{coin}USDT");
+                let price = f64::from(chart::demo_price(&market, now_ms));
+                let change = |ago_ms: i64| {
+                    let then = f64::from(chart::demo_price(&market, now_ms - ago_ms));
+                    (price - then) / then * 100.0
+                };
+                out.push(snapshot::TickerDto {
+                    coin,
+                    core: demo.id,
+                    delta_1h: Some(change(3_600_000)),
+                    delta_24h: Some(change(86_400_000)),
+                    market,
+                    price,
+                });
+            }
+        }
+    }
+    out
+}
+
 fn last_deal(
     session: &SessionManager,
     shared: &Shared,
@@ -2258,6 +2338,7 @@ fn publish(
         snapshot.strategies.iter().map(|s| ((s.core, s.id.0), s.kind.clone())).collect(),
     );
     snapshot.last_deal = last_deal(session, shared, &names, now_ms);
+    snapshot.tickers = market_tickers(session, config, shared, now_ms);
     // The cores the ranking worker samples: connected ones with a real exchange behind them.
     let online: Vec<CoreId> = snapshot
         .cores
