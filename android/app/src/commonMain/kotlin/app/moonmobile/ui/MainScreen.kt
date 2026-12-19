@@ -9,6 +9,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.collectAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import kotlin.math.abs
 import app.moonmobile.core.AppPrefs
 import app.moonmobile.core.Notifier
 import androidx.compose.foundation.background
@@ -100,6 +106,7 @@ import app.moonmobile.core.Reply
 import app.moonmobile.core.Session
 import app.moonmobile.core.Snapshot
 import app.moonmobile.core.Strategy
+import app.moonmobile.core.Ticker
 import app.moonmobile.core.Total
 import kotlinx.coroutines.launch
 import app.moonmobile.json.JSONObject
@@ -385,6 +392,7 @@ fun MainScreen(state: AppState) {
                                     ordersCore = core
                                     tab = 1
                                 },
+                                onChart = openChart,
                             )
                             1 -> OrdersTab(
                                 snapshot,
@@ -675,6 +683,7 @@ private fun CoresTab(
     onConfirm: (Confirm) -> Unit,
     onSend: (JSONObject) -> Unit,
     onOrders: (Long) -> Unit,
+    onChart: (Long, String) -> Unit,
 ) {
     val context = platformContext()
     // Grouped by server or by exchange; which, and which groups are open, survive a restart.
@@ -734,6 +743,9 @@ private fun CoresTab(
 
     ListGrid(contentPadding = PaddingValues(12.dp), spacing = 10.dp) { columns ->
         wide(key = "total") { TotalCard(snapshot.total, hidden, onToggleHidden) { accountsOpen = true } }
+        if (snapshot.tickers.isNotEmpty()) {
+            wide(key = "tickers") { TickerRow(snapshot.tickers, onChart) }
+        }
         wide(key = "bar") {
             Row(
                 modifier = Modifier
@@ -1070,6 +1082,90 @@ private fun RenameServerDialog(host: String, current: String, onDismiss: () -> U
 
 /** What a hidden amount is drawn as. */
 private const val MASKED = "••••••"
+
+/** A coin whose price moved more than this in an hour, in percent, blinks red. */
+private const val TICKER_ALARM_PCT = 1.0
+
+/**
+ * BTC and ETH side by side: the price and its changes over an hour and a day. A coin that moved
+ * more than [TICKER_ALARM_PCT] in the hour blinks — its name and price, green up and red down;
+ * each change keeps its own colour by its sign. A tap opens its chart.
+ */
+@Composable
+private fun TickerRow(tickers: List<Ticker>, onChart: (Long, String) -> Unit) {
+    val blink by rememberInfiniteTransition(label = "ticker").animateFloat(
+        initialValue = 1f,
+        targetValue = 0.25f,
+        animationSpec = infiniteRepeatable(tween(600), RepeatMode.Reverse),
+        label = "ticker-blink",
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        for (ticker in tickers.take(2)) {
+            val hour = ticker.delta1h ?: 0.0
+            val alarm = abs(hour) > TICKER_ALARM_PCT
+            val alarmColor = (if (hour > 0) Palette.green else Palette.red).copy(alpha = blink)
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Palette.surfaceHigh),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clickable { onChart(ticker.core, ticker.market) },
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            ticker.coin,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (alarm) alarmColor else Palette.text,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            formatAmount(ticker.price),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (alarm) alarmColor else Palette.text,
+                            maxLines = 1,
+                        )
+                    }
+                    Row {
+                        TickerChange(tr("1ч"), ticker.delta1h)
+                        Spacer(Modifier.width(10.dp))
+                        TickerChange(tr("24ч"), ticker.delta24h)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One change of a ticker: its period and percent, green up, red down. */
+@Composable
+private fun TickerChange(period: String, value: Double?) {
+    val color = when {
+        value == null || value == 0.0 -> Palette.textDim
+        value > 0 -> Palette.green
+        else -> Palette.red
+    }
+    Text(
+        "$period ${value?.let(::tickerPercent) ?: "—"}",
+        style = MaterialTheme.typography.labelMedium,
+        color = color,
+        maxLines = 1,
+    )
+}
+
+/** A change in percent to a tenth, with no ".0": +1%, -7.5%. */
+internal fun tickerPercent(value: Double): String {
+    val tenths = kotlin.math.round(value * 10).toLong()
+    if (tenths == 0L) return "0%"
+    val sign = if (tenths > 0) "+" else "-"
+    val whole = abs(tenths) / 10
+    val tenth = abs(tenths) % 10
+    return if (tenth == 0L) "$sign$whole%" else "$sign$whole.$tenth%"
+}
 
 /**
  * Every account together, with the eye that hides all balances on this screen. A tap on the sum
@@ -1634,6 +1730,9 @@ private fun DetectRow(detect: Detect, coreName: String, onClick: () -> Unit) {
 
 @Composable
 private fun StrategiesTab(snapshot: Snapshot, onSend: (JSONObject) -> Unit) {
+    // Opening the list asks the cores for their whole lists again: a strategy deleted from
+    // MoonTerminal leaves only with a full list. Quietly — an older gateway does not know it.
+    LaunchedEffect(Unit) { Session.send(JSONObject().put("op", "refresh_strategies")) }
     // The core whose strategies are open; null shows the list of cores.
     var openCore by rememberSaveable { mutableStateOf<Long?>(null) }
     val byCore: Map<Long, List<Strategy>> =

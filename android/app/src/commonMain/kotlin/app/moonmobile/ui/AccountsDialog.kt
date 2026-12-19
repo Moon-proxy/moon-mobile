@@ -55,6 +55,8 @@ internal data class WalletAsset(
 internal data class Wallet(
     val kind: String,
     val currency: String,
+    /** The Hyperliquid HIP-3 book whose margin this is (`xyz`); null for any other wallet. */
+    val book: String? = null,
     val cores: List<String>,
     /** `live`, `stale`, `awaiting` or `unpriced`. */
     val state: String,
@@ -110,6 +112,7 @@ internal fun parseAccounts(json: JSONObject): Accounts {
                 Wallet(
                     kind = w.optString("kind"),
                     currency = w.optString("currency"),
+                    book = w.optString("book").ifEmpty { null },
                     cores = w.optJSONArray("cores").strings(),
                     state = w.optString("state"),
                     total = w.num("total"),
@@ -372,7 +375,7 @@ private fun WalletBlock(wallet: Wallet, hidden: Boolean, money: (Double?) -> Str
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                walletTitle(wallet.kind),
+                walletTitle(wallet.kind) + (wallet.book?.let { " · $it" } ?: ""),
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),

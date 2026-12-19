@@ -1370,6 +1370,8 @@ fn run(mut config: AppConfig, market_data: MarketData, jobs: Receiver<Job>, shar
     // the terminal's defaults otherwise.
     let badges = BadgesConfig::load();
     let mut reconnects: Vec<CoreId> = Vec::new();
+    // When each connected core's strategy list was last asked for, or it connected.
+    let mut lists_asked: HashMap<CoreId, Instant> = HashMap::new();
     // Core restarts asked from the phone, each carried through over the passes.
     let mut reboots = crate::reboot::Reboots::default();
     // Stops waiting for the order they belong to to appear.
@@ -1483,6 +1485,10 @@ fn run(mut config: AppConfig, market_data: MarketData, jobs: Receiver<Job>, shar
                     added
                 }
                 Call::CoreReboot { core } => known(&config, core).and_then(|()| reboots.start(&session, core)),
+                Call::RefreshStrategies => {
+                    let asked = ask_strategy_lists(&session, &config, &mut lists_asked, Instant::now(), true);
+                    Ok(ok(json!({ "asked": asked })))
+                }
                 call => handle(&mut session, &config, &mut reconnects, &shared.ranker, &mut stops, call),
             };
             dirty = true;
@@ -1503,6 +1509,7 @@ fn run(mut config: AppConfig, market_data: MarketData, jobs: Receiver<Job>, shar
             reboots.tick(&session);
             tick_stops(&session, &mut stops, &mut mine);
             ask_watchers(&session, &config, &mut watch_asked);
+            ask_strategy_lists(&session, &config, &mut lists_asked, now, false);
             if let Some(add) = adding.as_mut() {
                 tick_add(&mut session, &mut config, add);
             }
@@ -2174,6 +2181,89 @@ const LAST_DEAL_EVERY: Duration = Duration::from_secs(4);
 
 /// The newest closed trade of the cores, re-read when the report changed and a few seconds
 /// passed; its market named by the core's catalog.
+/// The coins of the row under the total.
+const TICKER_COINS: [&str; 2] = ["BTC", "ETH"];
+
+/// BTC and ETH for the row under the total: the last price from the market list of a connected
+/// Binance USDT-M futures core — else of any connected futures core that lists the coin — and
+/// the change over the last hour and day from Binance's public data ([`crate::bn_changes`]). The
+/// market list's own deltas stand in until Binance answers: they need a baseline of full candles
+/// the station's compact clients do not download, and read against an average, not an hour ago.
+/// A demo core stands in with its own prices when no real one can.
+fn market_tickers(
+    session: &SessionManager,
+    config: &AppConfig,
+    shared: &Arc<Shared>,
+    now_ms: i64,
+) -> Vec<snapshot::TickerDto> {
+    let ready = |id: CoreId| {
+        session
+            .store()
+            .core(id)
+            .is_some_and(|data| matches!(data.status, moon_core::feed::ConnStatus::Ready))
+    };
+    let venues = session.core_venues();
+    let futures_of = |binance: bool| -> Vec<CoreId> {
+        config
+            .servers
+            .iter()
+            .filter(|s| !s.synthetic && ready(s.id))
+            .filter(|s| {
+                venues.get(&s.id).and_then(|v| v.resolved()).is_some_and(|venue| {
+                    venue.kind == MarketKind::Futures && (venue.brand == moon_core::venue::Brand::Binance) == binance
+                })
+            })
+            .map(|s| s.id)
+            .collect()
+    };
+    let cores: Vec<CoreId> = futures_of(true).into_iter().chain(futures_of(false)).collect();
+    let mut out = Vec::new();
+    if let Some(source) = shared.market.get() {
+        for coin in TICKER_COINS {
+            let found = cores.iter().find_map(|&core| {
+                ["USDT", "USDC"].iter().find_map(|quote| {
+                    let market = format!("{coin}{quote}");
+                    let ticker = source.market_ticker(core, &market)?;
+                    // Two exact zeros are a list that has not filled its deltas, not a flat day.
+                    let filled = ticker.delta_1h_pct != 0.0 || ticker.delta_24h_pct != 0.0;
+                    let pct = |v: f64| (filled && v.is_finite()).then_some(v);
+                    let binance = crate::bn_changes::changes(&format!("{coin}USDT")).unwrap_or_default();
+                    Some(snapshot::TickerDto {
+                        coin,
+                        core,
+                        market,
+                        price: ticker.last,
+                        delta_1h: binance.hour.or(pct(ticker.delta_1h_pct)),
+                        delta_24h: binance.day.or(pct(ticker.delta_24h_pct)),
+                    })
+                })
+            });
+            out.extend(found);
+        }
+    }
+    if out.is_empty() {
+        if let Some(demo) = config.servers.iter().find(|s| s.synthetic && ready(s.id)) {
+            for coin in TICKER_COINS {
+                let market = format!("{coin}USDT");
+                let price = f64::from(chart::demo_price(&market, now_ms));
+                let change = |ago_ms: i64| {
+                    let then = f64::from(chart::demo_price(&market, now_ms - ago_ms));
+                    (price - then) / then * 100.0
+                };
+                out.push(snapshot::TickerDto {
+                    coin,
+                    core: demo.id,
+                    delta_1h: Some(change(3_600_000)),
+                    delta_24h: Some(change(86_400_000)),
+                    market,
+                    price,
+                });
+            }
+        }
+    }
+    out
+}
+
 fn last_deal(
     session: &SessionManager,
     shared: &Shared,
@@ -2251,6 +2341,7 @@ fn publish(
         snapshot.strategies.iter().map(|s| ((s.core, s.id.0), s.kind.clone())).collect(),
     );
     snapshot.last_deal = last_deal(session, shared, &names, now_ms);
+    snapshot.tickers = market_tickers(session, config, shared, now_ms);
     // The cores the ranking worker samples: connected ones with a real exchange behind them.
     let online: Vec<CoreId> = snapshot
         .cores
@@ -2532,6 +2623,53 @@ fn ask_watchers(session: &SessionManager, config: &AppConfig, asked: &mut HashSe
             log::warn!("core {}: asking for the watcher failed: {e}", server.id);
         }
     }
+}
+
+/// How often a connected core is asked for its whole strategy list.
+const STRATEGY_LIST_EVERY: Duration = Duration::from_secs(10 * 60);
+/// The least time between two asks of one core, when the app asks on opening a list.
+const STRATEGY_LIST_GAP: Duration = Duration::from_secs(30);
+
+/// Ask connected cores for their whole strategy lists (`request_strategies_snapshot`): every
+/// [`STRATEGY_LIST_EVERY`], and with `now_wanted` — a list opened in the app — each not asked
+/// within [`STRATEGY_LIST_GAP`]. A strategy deleted from MoonTerminal leaves the core and the
+/// terminal, but the core tells no other client; the gateway, connected for days, kept such
+/// strategies by the thousand until it reconnected. A core counts as asked when it connects, as
+/// it sends its list then. The feed asks only a core that can answer and has no edit pending.
+///
+/// Returns how many cores were asked.
+fn ask_strategy_lists(
+    session: &SessionManager,
+    config: &AppConfig,
+    asked: &mut HashMap<CoreId, Instant>,
+    now: Instant,
+    now_wanted: bool,
+) -> usize {
+    let mut count = 0;
+    for server in &config.servers {
+        let ready = session
+            .store()
+            .core(server.id)
+            .is_some_and(|data| matches!(data.status, moon_core::feed::ConnStatus::Ready));
+        if !ready || server.synthetic {
+            asked.remove(&server.id);
+            continue;
+        }
+        let Some(&last) = asked.get(&server.id) else {
+            asked.insert(server.id, now);
+            continue;
+        };
+        let since = now.saturating_duration_since(last);
+        if since < STRATEGY_LIST_EVERY && !(now_wanted && since >= STRATEGY_LIST_GAP) {
+            continue;
+        }
+        asked.insert(server.id, now);
+        match session.request_strategies_snapshot(server.id) {
+            Ok(()) => count += 1,
+            Err(e) => log::warn!("core {}: asking for the strategy list failed: {e}", server.id),
+        }
+    }
+    count
 }
 
 /// Switch "Следить за ордерами этого бота" on one core, leaving the rest of its watcher
@@ -3009,6 +3147,7 @@ fn handle(
         | Call::SetControl { .. }
         | Call::SetCoreActive { .. }
         | Call::SetCoreColor { .. }
+        | Call::RefreshStrategies
         | Call::RemoveCore { .. } => {
             Err(ApiError::new("bad_request", "handled by the owner loop"))
         }

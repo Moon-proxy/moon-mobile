@@ -38,7 +38,10 @@ use std::io::{Read, Write};
 /// 9: nothing on the wire changed. The gateway's core clients run on the station's compact
 ///    profile (`feed::compact_clients`); one before this keeps a station's CPU busy with dozens
 ///    of cores, so the phone asks for the update.
-pub const PROTOCOL: u32 = 9;
+/// 10: wallets carry `book` (a Hyperliquid HIP-3 book is a wallet of its own) and a wallet is
+///    worth no less than its core reports; the gateway asks the cores for their strategy lists
+///    (`refresh_strategies`). One before this leaves the xyz book out of the total.
+pub const PROTOCOL: u32 = 10;
 
 /// Where the gateway's binary lives on the server.
 pub const BINARY: &str = "/opt/moonmobile/bin/moonmobile-gateway";

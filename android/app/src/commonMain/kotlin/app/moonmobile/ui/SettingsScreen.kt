@@ -225,6 +225,12 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
     LaunchedEffect(open) {
         open?.let { listState.animateScrollToItem(it.ordinal) }
     }
+    // The strategies to choose for trade notifications: the cores' whole lists again, as on the
+    // Strategies tab — a strategy deleted from MoonTerminal leaves only with a full list.
+    val choosingStrategies = open == SettingsGroup.NOTIFY && notify.trades && !notify.allStrategies
+    LaunchedEffect(choosingStrategies) {
+        if (choosingStrategies) Session.send(JSONObject().put("op", "refresh_strategies"))
+    }
     // What each folded group says about itself, and which ones want a look.
     val allCores = snapshot?.cores.orEmpty()
     // How the app reaches its cores, said first on the cards that are seen without opening

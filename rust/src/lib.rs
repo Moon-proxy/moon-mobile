@@ -22,6 +22,7 @@ mod export;
 mod frame;
 mod i18n;
 mod reboot;
+mod bn_changes;
 mod coin_prices;
 mod hl_prices;
 mod watch;

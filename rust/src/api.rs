@@ -360,6 +360,10 @@ pub enum Call {
     Strategy { core: u64, id: Uid, on: bool },
     /// Rebuild the core's connection on a fresh client.
     Reconnect { core: u64 },
+    /// Ask every connected core for its whole strategy list again, at most once per
+    /// [`crate::engine`]'s pause between asks: the app sends it when a strategy list is opened.
+    /// A strategy deleted from another client (MoonTerminal) leaves only with a full list.
+    RefreshStrategies,
     /// Moonbot's own "Start / Restart": start the market runtime if it is down, leave passive
     /// mode, start the ticked strategies. It does not restart the core's process.
     Restart { core: u64 },
