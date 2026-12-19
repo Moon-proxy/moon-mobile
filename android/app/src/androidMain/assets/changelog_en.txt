@@ -1,5 +1,7 @@
 v1.55b
 + Under the total balance — BTC and ETH: the price and its change over an hour and a day. A sharp move in the hour makes the coin blink: green up, red down. A tap opens the chart.
+~ The star is gone from the chart: coins for ticks are chosen in the settings.
+~ The window about why the app closed last time no longer appears.
 ! The total balance counts the Hyperliquid xyz account again, and OKX no longer shows 0.
 ! Strategies deleted from MoonTerminal disappear from the app too.
 

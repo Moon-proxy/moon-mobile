@@ -1,5 +1,7 @@
 v1.55b
 + Bajo el saldo total — BTC y ETH: el precio y su cambio en una hora y un día. Un movimiento brusco en la hora hace parpadear la moneda: verde al subir, rojo al bajar. Un toque abre el gráfico.
+~ La estrella ya no está en el gráfico: las monedas para ticks se eligen en los ajustes.
+~ La ventana sobre por qué se cerró la app la última vez ya no aparece.
 ! El saldo total vuelve a contar la cuenta Hyperliquid xyz, y OKX ya no muestra 0.
 ! Las estrategias eliminadas desde MoonTerminal también desaparecen de la app.
 
