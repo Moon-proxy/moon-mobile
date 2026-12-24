@@ -51,7 +51,7 @@ internal data class WalletAsset(
     val priceAtMs: Long? = null,
 )
 
-/** One wallet of an exchange account: spot, futures, coin-margined, or a single shared one. */
+/** One wallet of an exchange account: spot, futures, coin-margined, staking, or a single shared one. */
 internal data class Wallet(
     val kind: String,
     val currency: String,
@@ -64,6 +64,8 @@ internal data class Wallet(
     val assets: List<WalletAsset>,
     val smallCount: Int,
     val smallUsdt: Double,
+    /** Of staking: how much is on its way out to the spot wallet; null when nothing is. */
+    val withdrawing: Double? = null,
 )
 
 /** One exchange account, however many cores trade on it, with its wallets. */
@@ -127,6 +129,7 @@ internal fun parseAccounts(json: JSONObject): Accounts {
                     },
                     smallCount = w.optInt("small_count"),
                     smallUsdt = w.num("small_usdt") ?: 0.0,
+                    withdrawing = w.num("withdrawing")?.takeIf { it > 0.0 },
                 )
             },
             linked = a.optJSONArray("linked").strings(),
@@ -140,6 +143,7 @@ private fun walletTitle(kind: String): String = when (kind) {
     "futures" -> tr("Фьючерсы")
     "quarterly" -> tr("Фьючерсы COIN-M")
     "unified" -> tr("Единый счёт")
+    "staking" -> tr("Стейкинг")
     else -> tr("Счёт")
 }
 
@@ -396,6 +400,13 @@ private fun WalletBlock(wallet: Wallet, hidden: Boolean, money: (Double?) -> Str
             )
         }
         for (asset in wallet.assets) AssetLine(asset, hidden, money)
+        wallet.withdrawing?.let { amount ->
+            Text(
+                tr("из них выводится: {0} {1}", if (hidden) HIDDEN else formatPrice(amount), wallet.currency),
+                style = MaterialTheme.typography.labelSmall,
+                color = Palette.textDim,
+            )
+        }
         if (wallet.assets.any { it.priceAtMs != null }) {
             Text(
                 tr("≈ — по последней известной цене: сейчас курса монеты нет"),

@@ -977,12 +977,15 @@ pub(crate) fn last_deal(
 
 /// A trade of the chart's market drawn on the chart: where it entered and, once closed, where
 /// it left.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct TradeMark {
     pub open_ms: i64,
     pub open_price: f64,
     /// Closing time and price; `None` while the position is open.
     pub close: Option<(i64, f64)>,
+    /// Closed in parts: when and at what price each went ([`crate::exits`]). Empty for a trade
+    /// closed at once or not watched while it closed; `close` is then its only exit.
+    pub exits: Vec<(i64, f64)>,
     pub short: bool,
     pub profit_pct: Option<f64>,
 }
@@ -995,11 +998,18 @@ pub(crate) const CHART_TRADES_BACK_MS: i64 = 2 * 86_400_000;
 /// Args:
 ///     core: The chart's core.
 ///     coins: The spellings the report may file the market under: the market and its coin.
-pub(crate) fn chart_trades(core: u64, coins: &[String], now_ms: i64) -> Vec<TradeMark> {
+///     candles: What the parts of an exit are checked against, where it is known.
+pub(crate) fn chart_trades(
+    core: u64,
+    coins: &[String],
+    candles: Option<&crate::exits::Candles>,
+    now_ms: i64,
+) -> Vec<TradeMark> {
     if sink().is_none() || coins.is_empty() {
         return Vec::new();
     }
-    let fields = ["open_utc_ms", "close_utc_ms", "buyprice", "sellprice", "side", "profit_pct"];
+    let fields =
+        ["open_utc_ms", "close_utc_ms", "buyprice", "sellprice", "side", "profit_pct", "report_uid", "quantity"];
     let answer = auto::run(
         "reports_query",
         &scope(&[core], &HashMap::new()),
@@ -1025,22 +1035,40 @@ pub(crate) fn chart_trades(core: u64, coins: &[String], now_ms: i64) -> Vec<Trad
     let Some(rows) = answer.get("rows").and_then(Value::as_array) else {
         return Vec::new();
     };
-    rows.iter()
+    let mut closed: Vec<crate::exits::Closed> = Vec::new();
+    let mut trades: Vec<(Option<i64>, TradeMark)> = rows
+        .iter()
         .filter_map(|row| {
             let row = row.as_array()?;
             let open_ms = row.first()?.as_i64()?;
             let close_ms = row.get(1)?.as_i64()?;
             let buy = row.get(2)?.as_f64()?;
             let sell = row.get(3)?.as_f64()?;
-            (buy > 0.0 && sell > 0.0).then_some(TradeMark {
+            if !(buy > 0.0 && sell > 0.0) {
+                return None;
+            }
+            let uid = row.get(6).and_then(Value::as_str).and_then(|uid| uid.parse::<i64>().ok());
+            if let (Some(uid), Some(qty)) = (uid, row.get(7).and_then(Value::as_f64)) {
+                closed.push(crate::exits::Closed { uid, qty, average: sell, close_ms });
+            }
+            let mark = TradeMark {
                 open_ms,
                 open_price: buy,
                 close: Some((close_ms, sell)),
+                exits: Vec::new(),
                 short: row.get(4).and_then(Value::as_str) == Some("short"),
                 profit_pct: row.get(5).and_then(Value::as_f64),
-            })
+            };
+            Some((uid, mark))
         })
-        .collect()
+        .collect();
+    let mut parts = crate::exits::parts(core, &closed, candles, now_ms);
+    for (uid, trade) in &mut trades {
+        if let Some(exits) = uid.and_then(|uid| parts.remove(&uid)) {
+            trade.exits = exits;
+        }
+    }
+    trades.into_iter().map(|(_, trade)| trade).collect()
 }
 
 #[cfg(test)]

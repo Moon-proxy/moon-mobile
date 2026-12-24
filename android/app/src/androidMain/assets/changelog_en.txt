@@ -1,3 +1,10 @@
+v1.56b
++ HYPE staked on Hyperliquid shows in the exchange balances and counts in the total balance.
++ A trade closed in parts shows each part on the chart.
+! Moving a stop on the chart no longer overwrites the trailing stop and the take profit.
+! A Binance Spot core's balance counts the funds in orders.
+~ The connection to the cores is updated. The app will ask to update the gateway.
+
 v1.55b
 + Under the total balance — BTC and ETH: the price and its change over an hour and a day. A sharp move in the hour makes the coin blink: green up, red down. A tap opens the chart.
 ~ The star is gone from the chart: coins for ticks are chosen in the settings.

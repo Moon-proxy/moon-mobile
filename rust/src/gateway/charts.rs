@@ -572,6 +572,11 @@ fn trades_out(out: &mut Out, trades: &[TradeMark]) {
             out.i64(at);
             out.f64(price);
         });
+        out.u32(trade.exits.len() as u32);
+        for &(at, price) in &trade.exits {
+            out.i64(at);
+            out.f64(price);
+        }
         out.bool(trade.short);
         out.opt(trade.profit_pct, Out::f64);
     }
@@ -585,6 +590,10 @@ fn trades_in(input: &mut In) -> io::Result<Vec<TradeMark>> {
                 open_ms: input.i64()?,
                 open_price: input.f64()?,
                 close: input.opt(|input| Ok((input.i64()?, input.f64()?)))?,
+                exits: {
+                    let parts = input.u32()?;
+                    (0..parts).map(|_| Ok((input.i64()?, input.f64()?))).collect::<io::Result<_>>()?
+                },
                 short: input.bool()?,
                 profit_pct: input.opt(In::f64)?,
             })
@@ -1375,6 +1384,7 @@ mod tests {
                 open_ms: now - 500_000,
                 open_price: f64::from(price),
                 close: Some((now - 400_000 - now % 3, 1.5)),
+                exits: vec![(now - 450_000, 1.4), (now - 400_000 - now % 3, 1.6)],
                 short: true,
                 profit_pct: Some(-0.25),
             }],

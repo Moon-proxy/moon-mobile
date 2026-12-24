@@ -41,7 +41,9 @@ use std::io::{Read, Write};
 /// 10: wallets carry `book` (a Hyperliquid HIP-3 book is a wallet of its own) and a wallet is
 ///    worth no less than its core reports; the gateway asks the cores for their strategy lists
 ///    (`refresh_strategies`). One before this leaves the xyz book out of the total.
-pub const PROTOCOL: u32 = 10;
+/// 11: a chart's trades carry the parts they closed in (`TradeMark::exits`).
+/// 12: a Hyperliquid account's staked HYPE, a wallet of kind `staking` with `withdrawing`.
+pub const PROTOCOL: u32 = 12;
 
 /// Where the gateway's binary lives on the server.
 pub const BINARY: &str = "/opt/moonmobile/bin/moonmobile-gateway";
