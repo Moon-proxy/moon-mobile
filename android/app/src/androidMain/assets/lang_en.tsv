@@ -931,6 +931,7 @@ SSH защищён: вход только по ключу, без root.	SSH secu
 Обновление ещё идёт; состояние обновится при следующем чтении станции.	The update is still running; the state updates at the next station read.
 Ночная установка сохранена на сервере.	Nightly installation saved on the server.
 Межсетевой экран закроет эти порты, которые сейчас используются: {0}.	The firewall will close these ports that are in use now: {0}.
+Сервер был занят другой установкой пакетов — подождали {0} с.	The server was busy with another package install — waited {0} s.
 Не удалось перечислить используемые сейчас порты; межсетевой экран закроет все входящие порты, кроме SSH.	Could not list the ports in use now; the firewall will close all incoming ports except SSH.
 Введите пароль сервера.	Enter the server password.
 Пароль не должен содержать перенос строки. Введите его заново.	The password must not contain a line break. Enter it again.

@@ -436,6 +436,9 @@ fn progress_text(progress: &Progress) -> Option<String> {
         Step::FirewallWillClose => {
             return Some(format!("Межсетевой экран закроет эти порты, которые сейчас используются: {detail}."));
         }
+        Step::AptWaited => {
+            return Some(format!("Сервер был занят другой установкой пакетов — подождали {detail} с."));
+        }
         Step::FirewallPortsUnknown => {
             "Не удалось перечислить используемые сейчас порты; межсетевой экран закроет все входящие порты, кроме SSH."
         }

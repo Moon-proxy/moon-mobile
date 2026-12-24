@@ -1098,7 +1098,8 @@ fn view_right(view: &View, x_of: &dyn Fn(i64) -> f32) -> f32 {
 
 /// A position's entry, and its exit once closed, as MoonBot marks them: a large cross at each end
 /// joined by a thin line, with a short tick in the middle of the line. The entry is blue; the
-/// exit is green for a gain and red for a loss.
+/// exit is green for a gain and red for a loss. A trade closed in parts has a cross and a line for
+/// each, green or red by its own price; parts that would lie on one another show as one.
 fn trade_marks(
     pix: &mut PixmapMut,
     trades: &[crate::reports::TradeMark],
@@ -1131,22 +1132,36 @@ fn trade_marks(
         }
         let (x0, y0) = (x_of(trade.open_ms), y_of(trade.open_price));
         if let Some((close_ms, close_price)) = trade.close.filter(|(_, p)| *p > 0.0) {
-            let (x1, y1) = (x_of(close_ms), y_of(close_price));
+            let gain = |price: f64| if trade.short { price <= trade.open_price } else { price >= trade.open_price };
+            let ends: Vec<(i64, f32, f32, bool)> = if trade.exits.len() > 1 {
+                let mut ends: Vec<(i64, f32, f32, bool)> = Vec::new();
+                // The last part first: it is the one that stays where parts lie on one another.
+                for &(t, price) in trade.exits.iter().rev() {
+                    let (x, y) = (x_of(t), y_of(price));
+                    if ends.iter().all(|&(_, ex, ey, _)| (ex - x).hypot(ey - y) >= arm) {
+                        ends.push((t, x, y, gain(price)));
+                    }
+                }
+                ends
+            } else {
+                let won = trade.profit_pct.map_or_else(|| gain(close_price), |pct| pct >= 0.0);
+                vec![(close_ms, x_of(close_ms), y_of(close_price), won)]
+            };
             let mut link = PathBuilder::new();
-            link.move_to(x0, y0);
-            link.line_to(x1, y1);
-            let (mx, my) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
-            link.move_to(mx, my - 3.0 * s);
-            link.line_to(mx, my + 3.0 * s);
+            for &(_, x1, y1, _) in &ends {
+                link.move_to(x0, y0);
+                link.line_to(x1, y1);
+                let (mx, my) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+                link.move_to(mx, my - 3.0 * s);
+                link.line_to(mx, my + 3.0 * s);
+            }
             if let Some(path) = link.finish() {
                 stroke(pix, &path, LINK, 230, 1.3 * s, None);
             }
-            let won = match trade.profit_pct {
-                Some(pct) => pct >= 0.0,
-                None => (close_price >= trade.open_price) != trade.short,
-            };
-            if close_ms >= view.from_ms && close_ms <= view.to_ms {
-                cross(pix, x1, y1, if won { GAIN } else { LOSS });
+            for &(t, x1, y1, won) in ends.iter().rev() {
+                if t >= view.from_ms && t <= view.to_ms {
+                    cross(pix, x1, y1, if won { GAIN } else { LOSS });
+                }
             }
         }
         if trade.open_ms >= view.from_ms {
@@ -2582,6 +2597,57 @@ mod tests {
         assert_eq!(lines[0]["role"], "entry");
         let y = lines[0]["y"].as_f64().unwrap();
         assert!(y > 200.0 && y < 400.0, "{y}");
+    }
+
+    /// Green and red pixels of the marks of one long trade closed as `exits` say.
+    fn marked(exits: Vec<(i64, f64)>) -> (usize, usize) {
+        let data = ChartData {
+            trades: vec![crate::reports::TradeMark {
+                open_ms: 100_000,
+                open_price: 100.0,
+                close: Some((500_000, 101.0)),
+                exits,
+                short: false,
+                profit_pct: Some(1.0),
+            }],
+            ..ChartData::default()
+        };
+        let view = View {
+            width: 900,
+            height: 600,
+            scale: 2.0,
+            from_ms: 0,
+            to_ms: 600_000,
+            now_ms: 600_000,
+            tz_offset_min: 0,
+            price_lo: 97.0,
+            price_hi: 104.0,
+            scale_badge: None,
+            cursor: None,
+            book_marks: false,
+            take_flash_pct: None,
+            light: false,
+            left_inset: 0.0,
+            grid: GridLook::default(),
+        };
+        let mut pixels = vec![0u8; 900 * 600 * 4];
+        render(&data, &view, &mut pixels).unwrap();
+        if let Ok(path) = std::env::var("MM_MARKS_PNG") {
+            tiny_skia::PixmapRef::from_bytes(&pixels, 900, 600).unwrap().save_png(path).unwrap();
+        }
+        let of = |c: [u8; 3]| pixels.chunks_exact(4).filter(|p| p[..3] == c).count();
+        (of([60, 220, 120]), of([255, 84, 84]))
+    }
+
+    #[test]
+    fn a_trade_closed_in_parts_has_a_mark_for_each() {
+        let (one, none) = marked(Vec::new());
+        assert!(one > 0 && none == 0);
+        // Two parts in profit, the last at a loss: each by its own price.
+        let (gains, losses) = marked(vec![(250_000, 102.0), (380_000, 103.0), (500_000, 98.5)]);
+        assert!(gains > one * 3 / 2 && losses > 0, "{gains} {losses} of {one}");
+        // Parts that lie on one another are one mark.
+        assert_eq!(marked(vec![(499_990, 101.0), (500_000, 101.0)]), (one, none));
     }
 
     #[test]

@@ -877,7 +877,7 @@ impl Engine {
         if !synthetic {
             let mut trades = self.chart_trades(&key, source, now);
             if let Some(open) = self.shared.entries.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
-                trades.extend(open.iter().copied());
+                trades.extend(open.iter().cloned());
             }
             data.trades = trades;
         }
@@ -1074,13 +1074,18 @@ impl Engine {
             return held_now;
         }
         let coins = report_coins(key, source);
+        let candles = source.and_then(|source| {
+            let (cache, exchange) = source.kline_address(key.0, &key.1)?;
+            let tick = source.price_tick(key.0, &key.1).unwrap_or(0.0);
+            Some(crate::exits::Candles { cache, exchange, market: key.1.clone(), tick })
+        });
         let shared = Arc::clone(&self.shared);
         let key = key.clone();
         let spawned = std::thread::Builder::new().name("mm-chart-trades".into()).spawn({
             let key = key.clone();
             let shared = Arc::clone(&shared);
             move || {
-                let trades = Arc::new(crate::reports::chart_trades(key.0, &coins, now_ms));
+                let trades = Arc::new(crate::reports::chart_trades(key.0, &coins, candles.as_ref(), now_ms));
                 {
                     let mut held = shared.trades.lock().unwrap_or_else(|e| e.into_inner());
                     if held.len() > 16 && !held.contains_key(&key) {
@@ -2018,6 +2023,7 @@ fn chart_lines(
                             open_ms: t as i64,
                             open_price: p,
                             close: None,
+                            exits: Vec::new(),
                             short: order.is_short,
                             profit_pct: None,
                         });

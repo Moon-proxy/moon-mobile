@@ -931,6 +931,7 @@ SSH защищён: вход только по ключу, без root.	SSH prot
 Обновление ещё идёт; состояние обновится при следующем чтении станции.	La actualización sigue en curso; el estado se actualizará en la próxima lectura de la estación.
 Ночная установка сохранена на сервере.	Instalación nocturna guardada en el servidor.
 Межсетевой экран закроет эти порты, которые сейчас используются: {0}.	El cortafuegos cerrará estos puertos que se usan ahora: {0}.
+Сервер был занят другой установкой пакетов — подождали {0} с.	El servidor estaba ocupado con otra instalación de paquetes: esperamos {0} s.
 Не удалось перечислить используемые сейчас порты; межсетевой экран закроет все входящие порты, кроме SSH.	No se pudieron enumerar los puertos en uso; el cortafuegos cerrará todos los puertos de entrada excepto SSH.
 Введите пароль сервера.	Introduce la contraseña del servidor.
 Пароль не должен содержать перенос строки. Введите его заново.	La contraseña no debe contener saltos de línea. Vuelve a introducirla.

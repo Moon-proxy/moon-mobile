@@ -1,3 +1,9 @@
+v1.56b
++ Una operación cerrada por partes muestra cada parte en el gráfico.
+! Mover el stop en el gráfico ya no sobrescribe el trailing ni el take profit.
+! El saldo de un núcleo de Binance Spot cuenta los fondos en órdenes.
+~ Conexión con los núcleos actualizada. La app pedirá actualizar la pasarela.
+
 v1.55b
 + Bajo el saldo total — BTC y ETH: el precio y su cambio en una hora y un día. Un movimiento brusco en la hora hace parpadear la moneda: verde al subir, rojo al bajar. Un toque abre el gráfico.
 ~ La estrella ya no está en el gráfico: las monedas para ticks se eligen en los ajustes.
