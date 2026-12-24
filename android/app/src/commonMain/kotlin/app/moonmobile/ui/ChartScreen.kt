@@ -1515,7 +1515,7 @@ private fun ChartCanvas(
                     JSONObject()
                         .put("static", layers.value.gridStatic)
                         .put("level", layers.value.gridLevel)
-                        .put("background", layers.value.background),
+                        .put("background", layers.value.background(light)),
                 )
             val end = view.endMs
             if (end != null) request.put("end_ms", end)
@@ -1998,6 +1998,11 @@ private fun ChartButtons(
 ) {
     val bitmap = view.bitmap
     if (bitmap == null || view.bookX <= 0f || view.bandTop <= 0f) return
+    // They lie on the picture: coloured by its background, which may not be the theme's.
+    val pale = ChartPrefs.layers(platformContext()).collectAsState().value.paleBackground(Palette.light)
+    val label = Palette.chartLabelOn(pale)
+    val green = Palette.terminalGreenOn(pale)
+    val red = Palette.terminalRedOn(pale)
     val density = LocalDensity.current.density
     val end = ((bitmap.width - view.bookX) / density).dp + 6.dp
     val bottom = ((bitmap.height - view.bandTop) / density).dp + 6.dp
@@ -2021,7 +2026,7 @@ private fun ChartButtons(
                 if (sides) {
                     SideButton(
                         label = "Short",
-                        color = terminalRed,
+                        color = red,
                         hold = holdShort,
                         modifier = Modifier.layoutId(0),
                     )
@@ -2029,7 +2034,7 @@ private fun ChartButtons(
                 if (takeShown && joinSplit) {
                     // Pressed while a take is held on the book (or just after it is let go).
                     // Shown only while there is a position.
-                    val split = Color(0xFF7FC9FF)
+                    val split = if (pale) Color(0xFF1F6FB2) else Color(0xFF7FC9FF)
                     TapButton(label = "Split", color = split, onClick = onSplit, modifier = Modifier.layoutId(1))
                     TapButton(label = "Join", color = split, onClick = onJoin, modifier = Modifier.layoutId(3))
                 }
@@ -2037,7 +2042,7 @@ private fun ChartButtons(
                     // Held while a tap on the book moves the exit or the entries.
                     SideButton(
                         label = "Take",
-                        color = Color(0xFFB8BCC4),
+                        color = if (pale) Color(0xFF5A606A) else Color(0xFFB8BCC4),
                         hold = holdTake,
                         hint = tr("Держите Take и нажмите на стакан — переставит выход или ордера"),
                         onPress = { takeStep = 0 },
@@ -2047,7 +2052,7 @@ private fun ChartButtons(
                 if (sides) {
                     SideButton(
                         label = "Long",
-                        color = terminalGreen,
+                        color = green,
                         hold = holdLong,
                         modifier = Modifier
                             .layoutId(4)
@@ -2089,24 +2094,24 @@ private fun ChartButtons(
             if (view.endMs != null) {
                 PlotButton(
                     "▶ LIVE",
-                    text = terminalGreen,
-                    fill = terminalGreen.copy(alpha = 0.16f),
-                    edge = terminalGreen,
+                    text = green,
+                    fill = green.copy(alpha = 0.16f),
+                    edge = green,
                     onClick = { view.followPresent() },
                 )
             }
             PlotButton(
                 "Cancel Buy",
-                text = chartLabel,
-                fill = chartLabel.copy(alpha = 0.16f),
-                edge = chartLabel.copy(alpha = 0.7f),
+                text = label,
+                fill = label.copy(alpha = 0.16f),
+                edge = label.copy(alpha = 0.7f),
                 onClick = onCancelBuy,
             )
             PlotButton(
                 "Panic Sell",
-                text = terminalRed,
-                fill = terminalRed.copy(alpha = 0.16f),
-                edge = terminalRed,
+                text = red,
+                fill = red.copy(alpha = 0.16f),
+                edge = red,
                 onClick = onPanicSell,
             )
         }

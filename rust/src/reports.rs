@@ -177,6 +177,37 @@ pub(crate) fn day_stats(
     }))
 }
 
+/// What all the trades closed in [`from_ms`, `to_ms`) on `cores` made, in USDT, funding one
+/// wallet was paid counted once. `None` when the report could not be read.
+pub(crate) fn closed_profit(cores: &[u64], wallets: &HashMap<u64, u64>, from_ms: i64, to_ms: i64) -> Option<f64> {
+    if sink().is_none() || cores.is_empty() {
+        return Some(0.0);
+    }
+    let cores: Vec<u64> = cores.iter().copied().take(64).collect();
+    let (from, to) = window(from_ms, to_ms);
+    let scope = scope(&cores, &HashMap::new());
+    let copies = funding_doubles(&scope, &cores, wallets, from, to).sum(|_| true).usdt;
+    let answer = auto::run(
+        "reports_aggregate",
+        &scope,
+        json!({
+            "filter": {
+                "cores": cores.iter().map(u64::to_string).collect::<Vec<_>>(),
+                "from_ms": from,
+                "to_ms": to,
+            },
+            "metrics": ["profit_usdt_sum"],
+        }),
+    );
+    match answer {
+        Ok(answer) => Some(answer["totals"]["profit_usdt_sum"].as_f64().unwrap_or(0.0) - copies),
+        Err(e) => {
+            log::debug!("closed trades for the balance change: {e}");
+            None
+        }
+    }
+}
+
 /// What one market's trades on one core closed in [`from_ms`, `to_ms`] made, in USDT: a chart's
 /// session result. `None` when the report could not be read.
 ///

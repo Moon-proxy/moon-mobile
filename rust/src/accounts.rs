@@ -144,6 +144,9 @@ pub struct WalletDto {
     /// Of a `staking` wallet: the amount on its way out, absent when none is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub withdrawing: Option<f64>,
+    /// What the counted core itself says the wallet is worth, where that figure can be used.
+    #[serde(skip)]
+    pub figure: Option<f64>,
 }
 
 #[derive(Serialize)]
@@ -187,7 +190,25 @@ struct Member {
 /// wallet's list does not come by itself, so each wallet's list is asked for again, at most every
 /// 30 s per core, while the app runs.
 pub fn total(session: &SessionManager, config: &AppConfig) -> Option<f64> {
-    accounts(session, config, true).total
+    let accounts = accounts(session, config, true);
+    // Written down as it goes, for the change since the day and the month began.
+    let mut wallets: std::collections::BTreeMap<String, f64> = Default::default();
+    for account in &accounts.accounts {
+        for wallet in account.wallets.iter().filter(|w| matches!(w.state, "live" | "stale")) {
+            let Some(total) = wallet.total else { continue };
+            let book = wallet.book.as_deref().unwrap_or_default();
+            *wallets.entry(format!("{}|{}|{book}", account.key, wallet.kind)).or_default() += total;
+        }
+    }
+    let cores = config
+        .servers
+        .iter()
+        .filter(|s| s.active && config.group(&s.group).active)
+        .filter(|s| core_total_mode(&config.servers, s.id) != TotalMode::Exclude)
+        .map(|s| s.id)
+        .collect();
+    crate::balance_log::note(wallets, cores, now_ms());
+    accounts.total
 }
 
 /// The accounts behind the total, each once. With `refresh`, a live core of each wallet is asked
@@ -285,7 +306,9 @@ pub fn accounts(session: &SessionManager, config: &AppConfig, refresh: bool) -> 
         wallets.push((owner, kept.id, wallet(session, &ordered, refresh)));
     }
 
-    fold_shared_books(&mut wallets);
+    settle_books(&mut wallets, |core| {
+        addresses_of(session, core).iter().find_map(|address| crate::hl_mode::mode(address))
+    });
     let staked = staking_wallets(session, &wallets);
     wallets.extend(staked);
     let names: HashMap<CoreId, String> = members.iter().map(|m| (m.id, m.name.clone())).collect();
@@ -296,29 +319,69 @@ pub fn accounts(session: &SessionManager, config: &AppConfig, refresh: bool) -> 
     AccountsDto { total, accounts, excluded }
 }
 
-/// A HIP-3 book's wallet that lists the very coins of its account's main wallet, to the last
-/// digit, is that wallet seen again, not a margin of its own: under Hyperliquid's unified
-/// account the books draw on one pool, and its `xyz` core reports the main USDC. Such a wallet
-/// folds back into the main one (its cores join it) so the pool is counted once; a book with a
-/// margin of its own reads other amounts and stays apart.
-fn fold_shared_books(wallets: &mut Vec<(Option<(Brand, String)>, CoreId, WalletDto)>) {
+/// Settle the HIP-3 books' wallets of accounts that also show a main one.
+///
+/// Under a unified account the books draw on one pool, and an `xyz` core reports that pool again:
+/// its wallet folds back into the main one (its cores join it) so the pool is counted once. In
+/// the standard mode the book has a balance of its own and its wallet stays. The exchange states
+/// the mode (`mode_of`). Until it does, the figures decide: a wallet is the main one seen again
+/// only when it lists the main one's very coins and its core counts no other sum than those.
+///
+/// A book with a balance of its own may still list the main wallet's coins, as the core's answer
+/// about the exchange's wallets is not always the book's. The core's own figure is then the
+/// book's balance and stands in for that list.
+fn settle_books(
+    wallets: &mut Vec<(Option<(Brand, String)>, CoreId, WalletDto)>,
+    mode_of: impl Fn(CoreId) -> Option<crate::hl_mode::Mode>,
+) {
     let mut i = 0;
     while i < wallets.len() {
-        let (owner, _, wallet) = &wallets[i];
+        let (owner, core, wallet) = &wallets[i];
         let main = if wallet.book.is_some() && owner.is_some() {
-            wallets.iter().position(|(o, _, main)| o == owner && main.book.is_none() && same_pool(wallet, main))
+            wallets.iter().position(|(o, _, main)| o == owner && main.book.is_none())
         } else {
             None
         };
-        match main {
-            Some(main) => {
-                let (_, _, book) = wallets.remove(i);
-                let main = if main > i { main - 1 } else { main };
-                wallets[main].2.cores.extend(book.cores);
-            }
-            None => i += 1,
+        let Some(main) = main else {
+            i += 1;
+            continue;
+        };
+        let repeats = same_pool(wallet, &wallets[main].2);
+        let own_sum = repeats && counts_another_sum(wallet);
+        let fold = match mode_of(*core) {
+            Some(crate::hl_mode::Mode::OnePool) => true,
+            Some(crate::hl_mode::Mode::Separate) | None => repeats && !own_sum,
+        };
+        if fold {
+            let (_, _, book) = wallets.remove(i);
+            let main = if main > i { main - 1 } else { main };
+            wallets[main].2.cores.extend(book.cores);
+            continue;
         }
+        if own_sum {
+            let wallet = &mut wallets[i].2;
+            let sum = wallet.figure.unwrap_or(0.0);
+            wallet.assets = vec![AssetDto {
+                kind: "cash",
+                coin: wallet.currency.trim().to_ascii_uppercase(),
+                amount: sum,
+                value: Some(sum),
+                in_order: false,
+                price_at_ms: None,
+            }];
+            (wallet.small_count, wallet.small_usdt) = (0, 0.0);
+            wallet.total = Some(sum);
+        }
+        i += 1;
     }
+}
+
+/// Whether the wallet's core counts a sum its listed coins do not make up. Up to one percent, or
+/// a dollar, is the open positions' result and rounding.
+fn counts_another_sum(wallet: &WalletDto) -> bool {
+    let Some(figure) = wallet.figure else { return false };
+    let coins: f64 = wallet.assets.iter().filter_map(|a| a.value).sum::<f64>() + wallet.small_usdt;
+    (figure - coins).abs() > (coins.abs() * 0.01).max(1.0)
 }
 
 /// Whether every coin `book` holds stands in `main` with the same amount.
@@ -584,6 +647,7 @@ fn wallet(session: &SessionManager, members: &[&Member], refresh: bool) -> Walle
         small_count,
         small_usdt,
         withdrawing: None,
+        figure: usable.then_some(kept.figures.total).filter(|t| t.is_finite() && *t > 0.0),
     }
 }
 
@@ -662,6 +726,7 @@ fn staking_wallet(stake: &crate::hl_staking::Stake, public: impl Fn(&str) -> Opt
         small_count: 0,
         small_usdt: 0.0,
         withdrawing: (stake.withdrawing > 0.0).then_some(stake.withdrawing),
+        figure: None,
     }
 }
 
@@ -1149,7 +1214,7 @@ fn ask_wallets(session: &SessionManager, core: CoreId) {
 
 #[cfg(test)]
 mod tests {
-    use super::{fill_prices, fold_shared_books, once_per_master, staking_wallet, wallet_total,
+    use super::{fill_prices, once_per_master, settle_books, staking_wallet, wallet_total,
         coins_of, held_amount, held_in_orders, holding_terms, keep_larger, lines_of_lists, one_per_kind, small,
         stable_hash, tie, worth_of, AssetDto, CoinsWorth, Gathered, Holding, Listed, Row, Standing, WalletDto,
     };
@@ -1394,34 +1459,46 @@ mod tests {
     }
 
     #[test]
-    fn a_book_that_only_repeats_the_main_pool_is_folded_and_one_of_its_own_stays() {
+    fn a_book_is_folded_only_when_it_is_the_main_pool_seen_again() {
+        use crate::hl_mode::Mode;
         let usdc = |amount: f64| AssetDto { kind: "cash", coin: "USDC".into(), amount, value: Some(amount), in_order: false, price_at_ms: None };
         let owner = Some((moon_core::venue::Brand::Hyperliquid, "0xabc".to_owned()));
-        let main_wallet = || {
+        // The main wallet has 8 791.37 USDC and coins; the xyz core lists `listed` USDC and
+        // itself counts `figure`.
+        let settled = |listed: f64, figure: f64, mode: Option<Mode>| {
             let mut main = futures(13_908.37);
             main.assets = vec![usdc(8_791.37)];
             main.cores = vec!["HL-FUT".into()];
-            main
+            let mut book = futures(listed.max(figure));
+            book.currency = "USDC".into();
+            book.book = Some("xyz".into());
+            book.assets = vec![usdc(listed)];
+            book.cores = vec!["HL-xyz".into()];
+            book.figure = Some(figure);
+            let mut wallets = vec![(owner.clone(), 1, main), (owner.clone(), 2, book)];
+            settle_books(&mut wallets, |_| mode);
+            wallets.into_iter().map(|(_, _, wallet)| wallet).collect::<Vec<_>>()
         };
-        let mut main = futures(13_908.37);
-        main.assets = vec![usdc(8_791.37)];
-        main.cores = vec!["HL-FUT".into()];
-        // Unified account: the xyz core reports the very same USDC.
-        let mut shared = futures(8_791.37);
-        shared.book = Some("xyz".into());
-        shared.assets = vec![usdc(8_791.37)];
-        shared.cores = vec!["HL-xyz".into()];
-        let mut wallets = vec![(owner.clone(), 1, main), (owner.clone(), 2, shared)];
-        fold_shared_books(&mut wallets);
-        assert_eq!(wallets.len(), 1, "one pool, counted once");
-        assert_eq!(wallets[0].2.cores, vec!["HL-FUT".to_owned(), "HL-xyz".to_owned()]);
-        // A book with a margin of its own.
-        let mut own = futures(2_000.0);
-        own.book = Some("xyz".into());
-        own.assets = vec![usdc(2_000.0)];
-        let mut wallets = vec![(owner.clone(), 1, main_wallet()), (owner, 2, own)];
-        fold_shared_books(&mut wallets);
-        assert_eq!(wallets.len(), 2);
+
+        // Unified account: one pool, whatever the xyz core counts of it at the moment.
+        for (listed, figure) in [(8_791.37, 8_791.37), (8_791.37, 300.0), (8_700.0, 8_700.0)] {
+            let wallets = settled(listed, figure, Some(Mode::OnePool));
+            assert_eq!(wallets.len(), 1, "{listed} {figure}");
+            assert_eq!(wallets[0].cores, vec!["HL-FUT".to_owned(), "HL-xyz".to_owned()]);
+        }
+        // A balance of its own, whether the exchange has said so yet or not.
+        for mode in [Some(Mode::Separate), None] {
+            assert_eq!(settled(2_000.0, 2_000.0, mode)[1].total, Some(2_000.0), "a list of its own");
+            // Its core answers with the main wallet's list: the core's own figure is the balance,
+            // larger or smaller than that list.
+            for own in [20_000.0, 2_000.0] {
+                let wallets = settled(8_791.37, own, mode);
+                assert_eq!(wallets.len(), 2, "{mode:?} {own}");
+                assert_eq!((wallets[1].total, wallets[1].assets[0].amount), (Some(own), own));
+            }
+        }
+        // Not said yet, and nothing sets it apart from the main pool.
+        assert_eq!(settled(8_791.37, 8_795.0, None).len(), 1);
     }
 
     fn futures(total: f64) -> WalletDto {
@@ -1436,6 +1513,7 @@ mod tests {
             small_count: 0,
             small_usdt: 0.0,
             withdrawing: None,
+            figure: Some(total),
         }
     }
 

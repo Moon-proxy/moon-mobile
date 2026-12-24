@@ -520,9 +520,12 @@ settings.toml и servers.enc для другого устройства	settings
 Статическая — 10 клеток по высоте, клетка = масштаб / 10 (20% → 2%); линии стоят на месте	Estática: 10 celdas de alto, una celda = escala / 10 (20% → 2%); las líneas no se mueven
 Яркость сетки	Brillo de la cuadrícula
 Фон графика	Fondo del gráfico
-Как в теме оформления	Como en el tema
-Тёмно-серый — при любой теме	Gris oscuro, con cualquier tema
-Светло-серый — при любой теме	Gris claro, con cualquier tema
+В тёмной теме	En el tema oscuro
+В светлой теме	En el tema claro
+Чёрный	Negro
+Белый	Blanco
+Тёмно-серый	Gris oscuro
+Светло-серый	Gris claro
 Поток сделок для графиков	Flujo de operaciones para los gráficos
 Пока график открыт, ядро шлёт поток сделок биржи — это трафик. Без галочки — только счета, ордера и стратегии. Меняется со следующего подключения.	Mientras un gráfico está abierto, el núcleo envía el flujo de operaciones del exchange, y eso es tráfico. Sin marcar: solo cuentas, órdenes y estrategias. Cambia a partir de la próxima conexión.
 Применится после переподключения	Se aplicará tras reconectar

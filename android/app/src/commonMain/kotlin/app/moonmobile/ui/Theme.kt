@@ -36,15 +36,20 @@ object Palette {
 
     // The chart screen, in the terminal's chart colours.
     val chart get() = if (light) Color(0xFFFFFFFF) else Color(0xFF1E1E1E)
-    val chartLabel get() = if (light) Color(0xFF1A1A1A) else Color(0xFFD3D3D3)
+    val chartLabel get() = chartLabelOn(light)
     val chartPanel get() = if (light) Color(0xFFECEFF2) else Color(0xFF3A3D45)
     val chartPanelHead get() = if (light) Color(0xFFDDE1E6) else Color(0xFF2C2F36)
     val chartCard get() = if (light) Color(0xFFFFFFFF) else Color(0xFF2A2C32)
     val chartEdge get() = if (light) Color(0xFFB8BEC6) else Color(0xFF4A4A4A)
     val chartButton get() = if (light) Color(0xFFF2F3F5) else Color(0xFF16181C)
     val chartStrong get() = if (light) Color(0xFF000000) else Color(0xFFFFFFFF)
-    val terminalGreen get() = if (light) Color(0xFF1E8A52) else Color(0xFF2FA85C)
-    val terminalRed get() = if (light) Color(0xFFD02020) else Color(0xFFFF4A4A)
+    val terminalGreen get() = terminalGreenOn(light)
+    val terminalRed get() = terminalRedOn(light)
+
+    // The same on a pale or a dark background: the chart's picture may be either on any theme.
+    fun chartLabelOn(pale: Boolean) = if (pale) Color(0xFF1A1A1A) else Color(0xFFD3D3D3)
+    fun terminalGreenOn(pale: Boolean) = if (pale) Color(0xFF1E8A52) else Color(0xFF2FA85C)
+    fun terminalRedOn(pale: Boolean) = if (pale) Color(0xFFD02020) else Color(0xFFFF4A4A)
 }
 
 @Composable

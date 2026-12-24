@@ -297,6 +297,9 @@ pub enum Call {
     /// The trades closed in a day for the home-screen widget, by kind of strategy. Served off
     /// the owner.
     DayStats { from_ms: i64, to_ms: i64 },
+    /// How the total balance changed since the day and since the month began, both by the
+    /// phone's clock and settings. Served off the owner.
+    BalanceChange { day_ms: i64, month_ms: i64 },
     /// The markets of the cores' exchanges ranked by how far the price moved over `interval`
     /// (`1m`, `5m`, `15m`, `1h`, `1d`) or by the day's volume. Read-only; served off the owner.
     Rank {

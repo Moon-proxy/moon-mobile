@@ -561,16 +561,28 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                                 modifier = Modifier.padding(top = 8.dp),
                             )
                         }
-                        for ((value, title) in listOf(
-                            BACKGROUND_THEME to tr("Как в теме оформления"),
-                            BACKGROUND_DARK_GRAY to tr("Тёмно-серый — при любой теме"),
-                            BACKGROUND_LIGHT_GRAY to tr("Светло-серый — при любой теме"),
-                        )) {
-                            body(key = "chart-background-$value") {
-                                Choice(title, selected = chartPrefs.background == value) {
-                                    ChartPrefs.setBackground(context, value)
-                                }
-                            }
+                        // Each theme has its own, so the chart changes with the theme.
+                        body(key = "chart-background-dark") {
+                            BackgroundSteps(
+                                tr("В тёмной теме"),
+                                listOf(
+                                    BACKGROUND_THEME to tr("Чёрный"),
+                                    BACKGROUND_DARK_GRAY to tr("Тёмно-серый"),
+                                    BACKGROUND_LIGHT_GRAY to tr("Светло-серый"),
+                                ),
+                                chartPrefs.backgroundDark,
+                            ) { ChartPrefs.setBackground(context, light = false, background = it) }
+                        }
+                        body(key = "chart-background-light") {
+                            BackgroundSteps(
+                                tr("В светлой теме"),
+                                listOf(
+                                    BACKGROUND_THEME to tr("Белый"),
+                                    BACKGROUND_LIGHT_GRAY to tr("Светло-серый"),
+                                    BACKGROUND_DARK_GRAY to tr("Тёмно-серый"),
+                                ),
+                                chartPrefs.backgroundLight,
+                            ) { ChartPrefs.setBackground(context, light = true, background = it) }
                         }
                         body {
                             Check(
@@ -1918,6 +1930,16 @@ private fun Check(
                 Text(hint, style = MaterialTheme.typography.labelSmall, color = Palette.textDim)
             }
         }
+    }
+}
+
+/** The chart's background on one theme: a caption and the choices beside each other. */
+@Composable
+private fun BackgroundSteps(title: String, choices: List<Pair<String, String>>, selected: String, onPick: (String) -> Unit) {
+    Column(modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)) {
+        Text(title, style = MaterialTheme.typography.labelMedium, color = Palette.textDim)
+        Spacer(Modifier.height(4.dp))
+        Steps(choices.map { it.second }, choices.indexOfFirst { it.first == selected }) { onPick(choices[it].first) }
     }
 }
 

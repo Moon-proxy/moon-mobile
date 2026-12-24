@@ -112,6 +112,14 @@ object WidgetFeed {
         return if (start > now) start - DAY_MS else start
     }
 
+    /** Where the current month began: its first day, at the hour the day ends. */
+    fun monthStartMs(context: Context, now: Long): Long {
+        val day = dayStartMs(context, now)
+        val date = app.moonmobile.text.DateFormat("d").format(day).toIntOrNull() ?: 1
+        // From the middle of a day, so that a clock change on the way does not shift the date.
+        return localDayStart(day - (date - 1) * DAY_MS + DAY_MS / 2) + dayEndMinutes(context) * 60_000L
+    }
+
     suspend fun step(context: Context, snapshot: Snapshot) {
         if (!HomeWidget.placed(context)) return
         val now = nowMs()

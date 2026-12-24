@@ -54,15 +54,29 @@ data class ChartLayers(
     val gridStatic: Boolean = false,
     /** How bright the grid is: [GRID_LEVELS], 0 the dimmest. */
     val gridLevel: Int = 1,
-    /** The chart's background: [BACKGROUND_THEME] or one of the greys, whatever the theme. */
-    val background: String = BACKGROUND_THEME,
+    /**
+     * The chart's background while the app is dark and while it is light: [BACKGROUND_THEME] or
+     * one of the greys. Two choices, so the chart changes with the theme and each keeps its own.
+     */
+    val backgroundDark: String = BACKGROUND_THEME,
+    val backgroundLight: String = BACKGROUND_THEME,
     /**
      * Two working areas on a tablet held upright: the chart above, and below it a second chart
      * or the app's other sections. Not a layer of the picture, but kept with them: it is set in
      * the same place.
      */
     val twoAreas: Boolean = false,
-)
+) {
+    /** The chart's background on the light or the dark theme. */
+    fun background(light: Boolean): String = if (light) backgroundLight else backgroundDark
+
+    /** Whether that background is a pale one: what lies over the picture is coloured by it. */
+    fun paleBackground(light: Boolean): Boolean = when (background(light)) {
+        BACKGROUND_DARK_GRAY -> false
+        BACKGROUND_LIGHT_GRAY -> true
+        else -> light
+    }
+}
 
 /** The grid's brightness steps, dimmest first. */
 val GRID_LEVELS get() = listOf(tr("Тусклая"), tr("Обычная"), tr("Яркая"), tr("Контрастная"))
@@ -70,6 +84,7 @@ val GRID_LEVELS get() = listOf(tr("Тусклая"), tr("Обычная"), tr("�
 const val BACKGROUND_THEME = "theme"
 const val BACKGROUND_DARK_GRAY = "dark_gray"
 const val BACKGROUND_LIGHT_GRAY = "light_gray"
+private val BACKGROUNDS = listOf(BACKGROUND_THEME, BACKGROUND_DARK_GRAY, BACKGROUND_LIGHT_GRAY)
 
 const val SESSION_DAY = "day"
 const val SESSION_MONTH = "month"
@@ -87,6 +102,10 @@ object ChartPrefs {
     fun layers(context: Context): StateFlow<ChartLayers> {
         if (!layersRead) {
             val prefs = prefsOf(context, FILE)
+            // One grey used to stand for both themes: it becomes each theme's own shade of grey.
+            val grey = prefs.getString("background", null) in listOf(BACKGROUND_DARK_GRAY, BACKGROUND_LIGHT_GRAY)
+            fun background(key: String, ownGrey: String): String =
+                prefs.getString(key, null)?.takeIf { it in BACKGROUNDS } ?: if (grey) ownGrey else BACKGROUND_THEME
             layersFlow.value = ChartLayers(
                 markLine = prefs.getBoolean("mark_line", true),
                 liquidations = prefs.getBoolean("liquidations", true),
@@ -96,9 +115,8 @@ object ChartPrefs {
                 joinSplit = prefs.getBoolean("join_split", true),
                 gridStatic = prefs.getBoolean("grid_static", false),
                 gridLevel = prefs.getInt("grid_level", 1).coerceIn(0, GRID_LEVELS.size - 1),
-                background = prefs.getString("background", BACKGROUND_THEME)
-                    ?.takeIf { it in listOf(BACKGROUND_THEME, BACKGROUND_DARK_GRAY, BACKGROUND_LIGHT_GRAY) }
-                    ?: BACKGROUND_THEME,
+                backgroundDark = background("background_dark", BACKGROUND_DARK_GRAY),
+                backgroundLight = background("background_light", BACKGROUND_LIGHT_GRAY),
                 twoAreas = prefs.getBoolean("two_areas", false),
             )
             layersRead = true
@@ -122,8 +140,11 @@ object ChartPrefs {
     fun setGridLevel(context: Context, level: Int) =
         setLayers(context, layers(context).value.copy(gridLevel = level.coerceIn(0, GRID_LEVELS.size - 1)))
 
-    fun setBackground(context: Context, background: String) =
-        setLayers(context, layers(context).value.copy(background = background))
+    /** The chart's background on one of the two themes. */
+    fun setBackground(context: Context, light: Boolean, background: String) {
+        val now = layers(context).value
+        setLayers(context, if (light) now.copy(backgroundLight = background) else now.copy(backgroundDark = background))
+    }
 
     fun setTwoAreas(context: Context, on: Boolean) = setLayers(context, layers(context).value.copy(twoAreas = on))
 
@@ -136,7 +157,8 @@ object ChartPrefs {
             .putBoolean("join_split", layers.joinSplit)
             .putBoolean("grid_static", layers.gridStatic)
             .putInt("grid_level", layers.gridLevel)
-            .putString("background", layers.background)
+            .putString("background_dark", layers.backgroundDark)
+            .putString("background_light", layers.backgroundLight)
             .putBoolean("two_areas", layers.twoAreas)
             .apply()
         layersFlow.value = layers
@@ -148,19 +170,12 @@ object ChartPrefs {
      * the report keeps (a year at most).
      */
     fun sessionStartMs(context: Context, now: Long): Long {
-        val day = WidgetFeed.dayStartMs(context, now)
         return when (layers(context).value.session) {
-            SESSION_MONTH -> {
-                val date = app.moonmobile.text.DateFormat("d").format(day).toIntOrNull() ?: 1
-                val first = app.moonmobile.text.localDayStart(day - (date - 1) * DAY_MS + DAY_MS / 2)
-                first + WidgetFeed.dayEndMinutes(context) * 60_000L
-            }
+            SESSION_MONTH -> WidgetFeed.monthStartMs(context, now)
             SESSION_NEVER -> 1L
-            else -> day
+            else -> WidgetFeed.dayStartMs(context, now)
         }
     }
-
-    private const val DAY_MS = 86_400_000L
 
     /** The terminal's own default order sizes. */
     val defaultSizes: List<Double> = listOf(50.0, 100.0, 250.0, 500.0, 1000.0, 2500.0)

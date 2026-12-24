@@ -23,8 +23,10 @@ mod export;
 mod frame;
 mod i18n;
 mod reboot;
+mod balance_log;
 mod bn_changes;
 mod coin_prices;
+mod hl_mode;
 mod hl_prices;
 mod hl_staking;
 mod watch;
@@ -230,6 +232,7 @@ pub fn call(request: &str) -> String {
         Call::AlertsConfig { settings, server_names } => render(Ok(engine.alerts_config(settings, server_names))),
         Call::Alerts => render(Ok(engine.alerts())),
         Call::DayStats { from_ms, to_ms } => render(engine.day_stats(from_ms, to_ms)),
+        Call::BalanceChange { day_ms, month_ms } => render(engine.balance_change(day_ms, month_ms)),
         Call::ReportFile { from_ms, to_ms, cores, coin, strategy, emulator, format, path, tz, lang } => {
             let narrow = crate::reports::Narrow { coin, strategy, emulator };
             render(engine.report_file(from_ms, to_ms, &cores, &narrow, format, &path, &tz, &lang))

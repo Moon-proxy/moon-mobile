@@ -1,3 +1,8 @@
+v1.58b
++ El cambio del saldo total en el día y desde el primero de mes.
+~ El fondo del gráfico cambia con el tema. Se elige por separado para el oscuro y el claro.
+! El saldo separado de Hyperliquid xyz vuelve a verse y cuenta en el total. La app pedirá actualizar la pasarela.
+
 v1.57b
 ! Δ1h y Δ24h en el gráfico se calculan como en Moonbot. La app pedirá actualizar la pasarela.
 

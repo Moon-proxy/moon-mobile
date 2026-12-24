@@ -96,11 +96,11 @@ fn refresh(address: &str, master: Option<String>) {
 }
 
 /// The start of an address: enough to tell accounts apart in the log.
-fn short(address: &str) -> &str {
+pub(crate) fn short(address: &str) -> &str {
     address.get(..6).unwrap_or(address)
 }
 
-fn ask(kind: &str, user: &str) -> Result<Value, String> {
+pub(crate) fn ask(kind: &str, user: &str) -> Result<Value, String> {
     let config = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(10))).https_only(true).build();
     let agent = ureq::Agent::new_with_config(config);
     let mut response = agent.post(URL).send_json(json!({ "type": kind, "user": user })).map_err(|e| e.to_string())?;
