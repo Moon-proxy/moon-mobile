@@ -43,7 +43,9 @@ use std::io::{Read, Write};
 ///    (`refresh_strategies`). One before this leaves the xyz book out of the total.
 /// 11: a chart's trades carry the parts they closed in (`TradeMark::exits`).
 /// 12: a Hyperliquid account's staked HYPE, a wallet of kind `staking` with `withdrawing`.
-pub const PROTOCOL: u32 = 12;
+/// 13: nothing on the wire changed. A chart's deltas are the period's range, as Moonbot counts
+///    them; a gateway before this still sends the change.
+pub const PROTOCOL: u32 = 13;
 
 /// Where the gateway's binary lives on the server.
 pub const BINARY: &str = "/opt/moonmobile/bin/moonmobile-gateway";

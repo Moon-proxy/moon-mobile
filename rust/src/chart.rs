@@ -164,7 +164,9 @@ pub struct Candle {
 /// The texts in the plot's corners.
 #[derive(Clone, Default)]
 pub struct Captions {
-    /// Signed price change over the hour and the day, percent.
+    /// How far the price ranged over the hour and the day, percent of its lowest, as Moonbot's
+    /// deltas; negative when it is lower now than at the period's start (the colour alone: the
+    /// figure is printed without a sign).
     pub delta_1h: Option<f64>,
     pub delta_24h: Option<f64>,
     pub funding_pct: Option<f64>,
@@ -1871,7 +1873,7 @@ fn captions(pix: &mut PixmapMut, plot: &Zone, data: &ChartData, view: &View, s: 
     let deltas = [(format!("{}: ", tr("Δ1ч")), c.delta_1h), (format!("{}: ", tr("Δ24ч")), c.delta_24h)];
     for (at, (name, value)) in deltas.iter().enumerate() {
         let Some(value) = value else { continue };
-        let figure = format!("{value:+.2}%");
+        let figure = format!("{:.2}%", value.abs());
         let figure_w = text_width(&figure, font);
         let y = row * (at as f32 + 1.0);
         let color = if *value < 0.0 { pal().red } else { pal().green };

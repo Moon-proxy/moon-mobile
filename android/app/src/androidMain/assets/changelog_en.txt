@@ -1,3 +1,6 @@
+v1.57b
+! Δ1h and Δ24h on the chart are counted as in Moonbot. The app will ask to update the gateway.
+
 v1.56b
 + HYPE staked on Hyperliquid shows in the exchange balances and counts in the total balance.
 + A trade closed in parts shows each part on the chart.
