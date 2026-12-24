@@ -42,7 +42,8 @@ use std::io::{Read, Write};
 ///    worth no less than its core reports; the gateway asks the cores for their strategy lists
 ///    (`refresh_strategies`). One before this leaves the xyz book out of the total.
 /// 11: a chart's trades carry the parts they closed in (`TradeMark::exits`).
-pub const PROTOCOL: u32 = 11;
+/// 12: a Hyperliquid account's staked HYPE, a wallet of kind `staking` with `withdrawing`.
+pub const PROTOCOL: u32 = 12;
 
 /// Where the gateway's binary lives on the server.
 pub const BINARY: &str = "/opt/moonmobile/bin/moonmobile-gateway";

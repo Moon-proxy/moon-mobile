@@ -1,4 +1,5 @@
 v1.56b
++ El staking de HYPE en Hyperliquid aparece en los saldos y cuenta en el saldo total.
 + Una operación cerrada por partes muestra cada parte en el gráfico.
 ! Mover el stop en el gráfico ya no sobrescribe el trailing ni el take profit.
 ! El saldo de un núcleo de Binance Spot cuenta los fondos en órdenes.

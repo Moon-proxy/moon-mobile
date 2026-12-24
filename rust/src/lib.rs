@@ -26,6 +26,7 @@ mod reboot;
 mod bn_changes;
 mod coin_prices;
 mod hl_prices;
+mod hl_staking;
 mod watch;
 #[cfg(feature = "ffi")]
 mod ffi;

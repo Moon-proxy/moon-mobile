@@ -123,7 +123,8 @@ pub struct ExchangeAccountDto {
 #[derive(Serialize)]
 pub struct WalletDto {
     /// `spot`, `futures`, `quarterly`; `unified` where cores of several kinds share the account
-    /// (an exchange keeping spot and futures in one wallet); empty while unknown.
+    /// (an exchange keeping spot and futures in one wallet); `staking` for what a Hyperliquid
+    /// account staked; empty while unknown.
     pub kind: &'static str,
     /// The account currency, `USDT`.
     pub currency: String,
@@ -140,8 +141,10 @@ pub struct WalletDto {
     /// Holdings under [`DUST_USDT`] or with no price: how many, and what the priced ones are worth.
     pub small_count: u32,
     pub small_usdt: f64,
+    /// Of a `staking` wallet: the amount on its way out, absent when none is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub withdrawing: Option<f64>,
 }
-
 
 #[derive(Serialize)]
 pub struct AssetDto {
@@ -283,6 +286,8 @@ pub fn accounts(session: &SessionManager, config: &AppConfig, refresh: bool) -> 
     }
 
     fold_shared_books(&mut wallets);
+    let staked = staking_wallets(session, &wallets);
+    wallets.extend(staked);
     let names: HashMap<CoreId, String> = members.iter().map(|m| (m.id, m.name.clone())).collect();
     let accounts = gather(session, wallets, &names, &links());
     // What the accounts here hold together; the main screen's total is this same figure.
@@ -473,6 +478,7 @@ fn gather(
         "spot" => 0,
         "futures" => 1,
         "quarterly" => 2,
+        "staking" => 4,
         _ => 3,
     };
     let mut out: Vec<ExchangeAccountDto> = Vec::with_capacity(gathered.len());
@@ -577,6 +583,85 @@ fn wallet(session: &SessionManager, members: &[&Member], refresh: bool) -> Walle
         assets,
         small_count,
         small_usdt,
+        withdrawing: None,
+    }
+}
+
+/// The addresses a Hyperliquid core stated for its account, as the exchange writes them.
+fn addresses_of(session: &SessionManager, core: CoreId) -> Vec<String> {
+    let Some(identity) = session.account_identity(core) else { return Vec::new() };
+    let mut out: Vec<String> = Vec::new();
+    for text in [identity.account_id, identity.address].into_iter().flatten() {
+        let text = text.trim().to_ascii_lowercase();
+        if crate::hl_staking::is_address(&text) && !out.contains(&text) {
+            out.push(text);
+        }
+    }
+    out
+}
+
+/// The staked HYPE of the Hyperliquid accounts among `wallets`, a wallet of its own for each: the
+/// exchange states it by the account's address ([`crate::hl_staking`]), no core does.
+fn staking_wallets(
+    session: &SessionManager,
+    wallets: &[(Option<(Brand, String)>, CoreId, WalletDto)],
+) -> Vec<(Option<(Brand, String)>, CoreId, WalletDto)> {
+    let mut known: Vec<(&(Brand, String), CoreId, Vec<crate::hl_staking::Stake>, Vec<String>)> = Vec::new();
+    for (owner, core, _) in wallets {
+        let Some(owner) = owner.as_ref().filter(|(brand, _)| *brand == Brand::Hyperliquid) else { continue };
+        let addresses = addresses_of(session, *core);
+        let stakes = addresses.iter().filter_map(|address| crate::hl_staking::stake(address)).collect();
+        known.push((owner, *core, stakes, addresses));
+    }
+    let price = |coin: &str| crate::hl_prices::price(coin);
+    once_per_master(known)
+        .into_iter()
+        .map(|(owner, core, stake)| (Some(owner), core, staking_wallet(&stake, price)))
+        .collect()
+}
+
+/// Each stake once, with the account it shows in: a sub-account's cores and its master's lead to
+/// one stake, which is the master's to show; with no core on the master, the first account that
+/// leads to it. Accounts with nothing staked have none.
+fn once_per_master(
+    known: Vec<(&(Brand, String), CoreId, Vec<crate::hl_staking::Stake>, Vec<String>)>,
+) -> Vec<((Brand, String), CoreId, crate::hl_staking::Stake)> {
+    // (account, core, stake, whether the account is the master itself)
+    let mut out: Vec<((Brand, String), CoreId, crate::hl_staking::Stake, bool)> = Vec::new();
+    for (owner, core, stakes, addresses) in known {
+        for stake in stakes.into_iter().filter(|stake| stake.total > 0.0) {
+            let own = addresses.contains(&stake.master);
+            match out.iter_mut().find(|(_, _, had, _)| had.master == stake.master) {
+                Some(had) if own && !had.3 => *had = (owner.clone(), core, stake, own),
+                Some(_) => {}
+                None => out.push((owner.clone(), core, stake, own)),
+            }
+        }
+    }
+    out.into_iter().map(|(owner, core, stake, _)| (owner, core, stake)).collect()
+}
+
+fn staking_wallet(stake: &crate::hl_staking::Stake, public: impl Fn(&str) -> Option<f64>) -> WalletDto {
+    let mut assets = vec![AssetDto {
+        kind: "coin",
+        coin: "HYPE".into(),
+        amount: stake.total,
+        value: None,
+        in_order: false,
+        price_at_ms: None,
+    }];
+    fill_prices("hyperliquid", &mut assets, now_ms(), public);
+    WalletDto {
+        kind: "staking",
+        currency: "HYPE".into(),
+        book: None,
+        cores: Vec::new(),
+        state: "live",
+        total: assets[0].value,
+        assets,
+        small_count: 0,
+        small_usdt: 0.0,
+        withdrawing: (stake.withdrawing > 0.0).then_some(stake.withdrawing),
     }
 }
 
@@ -1064,7 +1149,7 @@ fn ask_wallets(session: &SessionManager, core: CoreId) {
 
 #[cfg(test)]
 mod tests {
-    use super::{fill_prices, fold_shared_books, wallet_total, 
+    use super::{fill_prices, fold_shared_books, once_per_master, staking_wallet, wallet_total,
         coins_of, held_amount, held_in_orders, holding_terms, keep_larger, lines_of_lists, one_per_kind, small,
         stable_hash, tie, worth_of, AssetDto, CoinsWorth, Gathered, Holding, Listed, Row, Standing, WalletDto,
     };
@@ -1350,6 +1435,7 @@ mod tests {
             assets: Vec::new(),
             small_count: 0,
             small_usdt: 0.0,
+            withdrawing: None,
         }
     }
 
@@ -1384,6 +1470,40 @@ mod tests {
         assert!(tie(&mut gathered, "binance:c", "Binance-F3".into(), futures(2.0)).is_some());
         gathered[0].id = None;
         assert!(tie(&mut gathered, "binance:a", "Binance-F3".into(), futures(2.0)).is_some());
+    }
+
+    #[test]
+    fn a_stake_shows_once_in_its_masters_account() {
+        let stake = |master: &str, total: f64| crate::hl_staking::Stake { master: master.into(), total, withdrawing: 0.0 };
+        let (sub, main, other) = (
+            (moon_core::venue::Brand::Hyperliquid, "0xsub".to_string()),
+            (moon_core::venue::Brand::Hyperliquid, "0xmain".to_string()),
+            (moon_core::venue::Brand::Hyperliquid, "0xother".to_string()),
+        );
+        // A sub-account's core and two of its master's all lead to the master's stake.
+        let known = vec![
+            (&sub, 1, vec![stake("0xmain", 1_500.0)], vec!["0xsub".to_string()]),
+            (&main, 2, vec![stake("0xmain", 1_500.0)], vec!["0xmain".to_string()]),
+            (&main, 3, vec![stake("0xmain", 1_500.0)], vec!["0xmain".to_string()]),
+            (&other, 4, vec![stake("0xother", 0.0)], vec!["0xother".to_string()]),
+        ];
+        let shown = once_per_master(known);
+        assert_eq!(shown.len(), 1, "one stake, and none for the account with nothing staked");
+        assert_eq!((&shown[0].0, shown[0].1), (&main, 2));
+        // With no core on the master it still counts, once.
+        let shown = once_per_master(vec![
+            (&sub, 1, vec![stake("0xmain", 1_500.0)], vec!["0xsub".to_string()]),
+            (&other, 4, vec![stake("0xmain", 1_500.0)], vec!["0xother".to_string()]),
+        ]);
+        assert_eq!(shown.iter().map(|(owner, core, _)| (owner, *core)).collect::<Vec<_>>(), [(&sub, 1)]);
+    }
+
+    #[test]
+    fn a_staking_wallet_is_worth_its_hype() {
+        let stake = crate::hl_staking::Stake { master: "0xmain".into(), total: 100.0, withdrawing: 25.0 };
+        let wallet = staking_wallet(&stake, |coin| (coin == "HYPE").then_some(40.0));
+        assert_eq!((wallet.kind, wallet.total, wallet.withdrawing), ("staking", Some(4_000.0), Some(25.0)));
+        assert_eq!((wallet.assets[0].coin.as_str(), wallet.assets[0].amount), ("HYPE", 100.0));
     }
 
     #[test]

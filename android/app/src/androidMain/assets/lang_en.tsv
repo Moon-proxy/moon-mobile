@@ -147,6 +147,8 @@ servers.enc уже есть на телефоне	servers.enc is already on the 
 Фьючерсы	Futures
 Фьючерсы COIN-M	COIN-M futures
 Единый счёт	Unified account
+Стейкинг	Staking
+из них выводится: {0} {1}	of it, being withdrawn: {0} {1}
 Счёт	Account
 Биржа	Exchange
 аккаунт не определён	account not identified

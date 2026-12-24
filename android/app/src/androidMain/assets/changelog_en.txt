@@ -1,4 +1,5 @@
 v1.56b
++ HYPE staked on Hyperliquid shows in the exchange balances and counts in the total balance.
 + A trade closed in parts shows each part on the chart.
 ! Moving a stop on the chart no longer overwrites the trailing stop and the take profit.
 ! A Binance Spot core's balance counts the funds in orders.
