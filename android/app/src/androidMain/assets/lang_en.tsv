@@ -520,9 +520,12 @@ settings.toml и servers.enc для другого устройства	settings
 Статическая — 10 клеток по высоте, клетка = масштаб / 10 (20% → 2%); линии стоят на месте	Static — 10 cells high, a cell = scale / 10 (20% → 2%); the lines stay in place
 Яркость сетки	Grid brightness
 Фон графика	Chart background
-Как в теме оформления	As in the app theme
-Тёмно-серый — при любой теме	Dark grey — with any theme
-Светло-серый — при любой теме	Light grey — with any theme
+В тёмной теме	On the dark theme
+В светлой теме	On the light theme
+Чёрный	Black
+Белый	White
+Тёмно-серый	Dark grey
+Светло-серый	Light grey
 Поток сделок для графиков	Trade stream for charts
 Пока график открыт, ядро шлёт поток сделок биржи — это трафик. Без галочки — только счета, ордера и стратегии. Меняется со следующего подключения.	While a chart is open, the core sends the exchange’s trade stream — that is traffic. Unticked — only accounts, orders and strategies. Takes effect from the next connection.
 Применится после переподключения	Applies after reconnecting

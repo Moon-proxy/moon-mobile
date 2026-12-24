@@ -1183,6 +1183,20 @@ impl Engine {
             .map_err(|e| ApiError::new("report", e))
     }
 
+    /// The change of the total balance since `day_ms` and since `month_ms`: `{"day", "month"}`,
+    /// each `{"usdt", "pct"}`, or `null` while there is nothing to compare ([`crate::balance_log`]).
+    pub fn balance_change(&self, day_ms: i64, month_ms: i64) -> ApiResult<Value> {
+        let wallets = Arc::clone(&self.shared.funding_wallets.lock().unwrap_or_else(|e| e.into_inner()));
+        let closed = |cores: &[u64], from: i64, to: i64| {
+            let cores: Vec<u64> = cores.iter().copied().filter(|c| !self.shared.synthetic.contains(c)).collect();
+            crate::reports::closed_profit(&cores, &wallets, from, to)
+        };
+        Ok(ok(json!({
+            "day": crate::balance_log::change(day_ms, closed),
+            "month": crate::balance_log::change(month_ms, closed),
+        })))
+    }
+
     pub fn report(
         &self,
         from_ms: i64,
@@ -3158,6 +3172,7 @@ fn handle(
         | Call::StationTerminalHosts { .. }
         | Call::StationAdopt { .. }
         | Call::DayStats { .. }
+        | Call::BalanceChange { .. }
         | Call::ReportFile { .. } => {
             Err(ApiError::new("bad_request", "served off the owner"))
         }

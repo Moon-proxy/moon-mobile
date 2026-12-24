@@ -47,7 +47,9 @@ use std::io::{Read, Write};
 ///    them; a gateway before this still sends the change.
 /// 14: nothing on the wire changed. A Hyperliquid book with a balance of its own is counted
 ///    again; a gateway from 10 to 13 may leave it out.
-pub const PROTOCOL: u32 = 14;
+/// 15: `balance_change`, the total's change since the day and the month began, from the
+///    balances the gateway writes down ([`crate::balance_log`]).
+pub const PROTOCOL: u32 = 15;
 
 /// Where the gateway's binary lives on the server.
 pub const BINARY: &str = "/opt/moonmobile/bin/moonmobile-gateway";

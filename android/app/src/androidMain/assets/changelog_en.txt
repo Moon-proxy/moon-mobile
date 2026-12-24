@@ -1,4 +1,6 @@
 v1.58b
++ The total balance's change over the day and since the first of the month.
+~ The chart's background changes with the theme. It is chosen separately for the dark and the light one.
 ! A separate Hyperliquid xyz balance shows again and counts in the total. The app will ask to update the gateway.
 
 v1.57b

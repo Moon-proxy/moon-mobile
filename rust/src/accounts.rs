@@ -190,7 +190,25 @@ struct Member {
 /// wallet's list does not come by itself, so each wallet's list is asked for again, at most every
 /// 30 s per core, while the app runs.
 pub fn total(session: &SessionManager, config: &AppConfig) -> Option<f64> {
-    accounts(session, config, true).total
+    let accounts = accounts(session, config, true);
+    // Written down as it goes, for the change since the day and the month began.
+    let mut wallets: std::collections::BTreeMap<String, f64> = Default::default();
+    for account in &accounts.accounts {
+        for wallet in account.wallets.iter().filter(|w| matches!(w.state, "live" | "stale")) {
+            let Some(total) = wallet.total else { continue };
+            let book = wallet.book.as_deref().unwrap_or_default();
+            *wallets.entry(format!("{}|{}|{book}", account.key, wallet.kind)).or_default() += total;
+        }
+    }
+    let cores = config
+        .servers
+        .iter()
+        .filter(|s| s.active && config.group(&s.group).active)
+        .filter(|s| core_total_mode(&config.servers, s.id) != TotalMode::Exclude)
+        .map(|s| s.id)
+        .collect();
+    crate::balance_log::note(wallets, cores, now_ms());
+    accounts.total
 }
 
 /// The accounts behind the total, each once. With `refresh`, a live core of each wallet is asked

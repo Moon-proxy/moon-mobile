@@ -109,8 +109,10 @@ import app.moonmobile.core.Strategy
 import app.moonmobile.core.Ticker
 import app.moonmobile.core.Total
 import kotlinx.coroutines.launch
+import app.moonmobile.core.WidgetFeed
 import app.moonmobile.json.JSONObject
 import app.moonmobile.text.fmt
+import app.moonmobile.text.nowMs
 import app.moonmobile.text.tr
 
 /** A command waiting for the user's "yes". */
@@ -702,6 +704,23 @@ private fun CoresTab(
         }
     }
 
+    // What the balance gained or lost since the day and the month began.
+    var changes by remember { mutableStateOf(BalanceChanges()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val now = nowMs()
+            val reply = Session.call(
+                JSONObject()
+                    .put("op", "balance_change")
+                    .put("day_ms", WidgetFeed.dayStartMs(context, now))
+                    .put("month_ms", WidgetFeed.monthStartMs(context, now)),
+            )
+            // A gateway from before this has no such answer: nothing is shown until it is updated.
+            changes = if (reply.ok) BalanceChanges.of(reply.json) else BalanceChanges()
+            delay(if (changes.day == null) CHANGE_FIRST_MS else CHANGE_EVERY_MS)
+        }
+    }
+
     val groups: List<CoreGroup> = remember(snapshot.cores, byServer, serverNames) {
         if (byServer) {
             snapshot.cores.groupBy { Notifier.serverKey(it) }.map { (key, cores) ->
@@ -742,7 +761,7 @@ private fun CoresTab(
     }
 
     ListGrid(contentPadding = PaddingValues(12.dp), spacing = 10.dp) { columns ->
-        wide(key = "total") { TotalCard(snapshot.total, hidden, onToggleHidden) { accountsOpen = true } }
+        wide(key = "total") { TotalCard(snapshot.total, changes, hidden, onToggleHidden) { accountsOpen = true } }
         if (snapshot.tickers.isNotEmpty()) {
             wide(key = "tickers") { TickerRow(snapshot.tickers, onChart) }
         }
@@ -1172,17 +1191,41 @@ internal fun tickerPercent(value: Double): String {
  * opens each exchange account with what it holds.
  */
 @Composable
-private fun TotalCard(total: Total, hidden: Boolean, onToggle: () -> Unit, onOpen: () -> Unit) {
+private fun TotalCard(
+    total: Total,
+    changes: BalanceChanges,
+    hidden: Boolean,
+    onToggle: () -> Unit,
+    onOpen: () -> Unit,
+) {
     Card(
         colors = CardDefaults.cardColors(containerColor = Palette.surfaceHigh),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            modifier = Modifier.padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onOpen)
+                .padding(start = 14.dp, top = 10.dp, end = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                tr("Общий баланс"),
+                style = MaterialTheme.typography.labelLarge,
+                color = Palette.textDim,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            changes.day?.let { ChangeText("1D", it, hidden) }
+            changes.month?.let { ChangeText("30D", it, hidden) }
+        }
+        Row(
+            modifier = Modifier.padding(start = 14.dp, bottom = 10.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f).clickable(onClick = onOpen)) {
-                Text(tr("Общий баланс"), style = MaterialTheme.typography.labelLarge, color = Palette.textDim)
                 val sum = total.total
                 Text(
                     when {
@@ -1217,6 +1260,50 @@ private fun TotalCard(total: Total, hidden: Boolean, onToggle: () -> Unit, onOpe
                 EyeIcon(open = !hidden, tint = Palette.textDim)
             }
         }
+    }
+}
+
+/** The balance's change since the day began and since the first of the month. */
+private class BalanceChanges(val day: BalanceChange? = null, val month: BalanceChange? = null) {
+    companion object {
+        fun of(json: JSONObject) = BalanceChanges(change(json, "day"), change(json, "month"))
+
+        private fun change(json: JSONObject, key: String): BalanceChange? {
+            val o = json.optJSONObject(key) ?: return null
+            val usdt = o.optDouble("usdt", Double.NaN).takeIf { it.isFinite() } ?: return null
+            return BalanceChange(usdt, o.optDouble("pct", Double.NaN).takeIf { it.isFinite() })
+        }
+    }
+}
+
+private class BalanceChange(val usdt: Double, val pct: Double?)
+
+/** Until the first answer, and after it. */
+private const val CHANGE_FIRST_MS = 5_000L
+private const val CHANGE_EVERY_MS = 15_000L
+
+/** `1D +34.10 +0.4%`: green for a gain, red for a loss; only the percent while sums are hidden. */
+@Composable
+private fun ChangeText(period: String, change: BalanceChange, hidden: Boolean) {
+    // Less than a cent is no change, and has no sign.
+    val flat = abs(change.usdt) < 0.005
+    val tint = when {
+        flat -> Palette.textDim
+        change.usdt > 0 -> Palette.green
+        else -> Palette.red
+    }
+    val sum = when {
+        hidden -> null
+        flat -> "0"
+        // From a thousand on, whole dollars: the two changes share the line with the caption.
+        else -> (if (change.usdt > 0) "+" else "-") +
+            formatAmount(abs(change.usdt)).let { if (abs(change.usdt) >= 1000) it.substringBefore('.') else it }
+    }
+    val text = listOfNotNull(sum, change.pct?.let(::tickerPercent)).joinToString(" ")
+    if (text.isEmpty()) return
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(period, style = MaterialTheme.typography.labelMedium, color = Palette.textDim, maxLines = 1, softWrap = false)
+        Text(text, style = MaterialTheme.typography.labelMedium, color = tint, maxLines = 1, softWrap = false)
     }
 }
 
