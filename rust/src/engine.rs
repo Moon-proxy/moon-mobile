@@ -82,9 +82,11 @@ const SPARK_TRIES: u8 = 6;
 /// The candles a chart shows before its first trade: one minute each, as far back as the
 /// widest window reaches.
 const CANDLE_TF_MS: i64 = 60_000;
-/// A day and an hour back: the widest view, and the day the 24-hour change is measured over
+/// A day and an hour back: the widest view, and the day the 24-hour delta is measured over
 /// ([`candle_deltas`]).
 const CANDLE_BACK_MS: i64 = 25 * 3_600_000;
+/// The widest bar the deltas are measured on.
+const DELTA_BAR_MS: i64 = 5 * 60_000;
 /// How often a chart's candles are read again, and while it has none yet.
 const CANDLE_READ_EVERY: Duration = Duration::from_millis(1000);
 const CANDLE_READ_EMPTY: Duration = Duration::from_millis(300);
@@ -717,10 +719,8 @@ impl Engine {
                 .filter(|_| ask.mark_line)
                 .collect();
             let price = chart::demo_price(market, now);
-            let change = |ago_ms: i64| {
-                let then = f64::from(chart::demo_price(market, now - ago_ms));
-                (f64::from(price) - then) / then * 100.0
-            };
+            let day = chart::demo_candles(market, now - CANDLE_BACK_MS, now, DELTA_BAR_MS);
+            let (delta_1h, delta_24h) = candle_deltas(&day, Some(price), now);
             let minute = |buy: bool| -> f64 {
                 ticks
                     .iter()
@@ -730,8 +730,8 @@ impl Engine {
                     .fold(0.0, |sum, v| sum + v)
             };
             data.captions = Captions {
-                delta_1h: Some(change(3_600_000)),
-                delta_24h: Some(change(86_400_000)),
+                delta_1h,
+                delta_24h,
                 buy_1m: (trades_from_ms <= now - 60_000).then(|| minute(true)),
                 sell_1m: (trades_from_ms <= now - 60_000).then(|| minute(false)),
                 price_tick: Some(0.01),
@@ -806,10 +806,8 @@ impl Engine {
                         VolumeSpan::Millis(60_000),
                         VolumeAt::Now,
                     );
-                    // From the candles the chart itself shows: the price now against an hour and a
-                    // day ago, as the exchange counts its change. The core's own deltas measure
-                    // the distance from the period's average instead, which on a sharp move stays
-                    // far below what the chart shows.
+                    // From the candles the chart itself shows, the period's lowest to its highest,
+                    // as Moonbot's deltas count and the 3h/1h/15m figures beside the chart do.
                     let (delta_1h, delta_24h) = candle_deltas(&data.candles, data.last_price, present);
                     data.captions = Captions {
                         delta_1h,
@@ -2797,23 +2795,28 @@ fn request_sparks(
     filled
 }
 
-/// The 1-hour and 24-hour change from the chart's own candles, as the exchange states it: the
-/// price now against the price an hour and a day ago, in percent. `None` for a moment the candles
-/// do not reach back to.
+/// The 1-hour and 24-hour deltas from the chart's own candles, as Moonbot counts them: how far
+/// the price ranged over the period, from its lowest to its highest, in percent of the lowest.
+/// A coin that fell by a quarter, doubled and came back has a high delta, wherever it stands now.
+/// The sign says which way the price went over the period, for the figure's colour: negative when
+/// it is lower now than it was at the start. `None` for a period the candles do not reach back to.
 fn candle_deltas(candles: &[chart::Candle], last: Option<f32>, now_ms: i64) -> (Option<f64>, Option<f64>) {
+    // Bars wide enough to hang over the period's start by hours would bring in prices from
+    // before it.
+    let bars: Vec<&chart::Candle> = candles
+        .iter()
+        .filter(|c| c.tf_ms <= DELTA_BAR_MS && c.low > 0.0 && c.high >= c.low && c.high.is_finite())
+        .collect();
     let last = last
         .filter(|p| p.is_finite() && *p > 0.0)
-        .or_else(|| candles.iter().rev().map(|c| c.close).find(|p| p.is_finite() && *p > 0.0));
+        .or_else(|| bars.iter().rev().map(|c| c.close).find(|p| p.is_finite() && *p > 0.0));
     let Some(last) = last.map(f64::from) else {
         return (None, None);
     };
     // The price at `at`: the open of the bar that holds it, or the close of the last bar before
     // it when that bar ended a moment earlier. A longer gap means the candles do not reach there.
     let price_at = |at: i64| -> Option<f64> {
-        let bar = candles
-            .iter()
-            .filter(|c| c.t_ms <= at && c.low > 0.0 && c.high >= c.low)
-            .max_by_key(|c| c.t_ms)?;
+        let bar = bars.iter().filter(|c| c.t_ms <= at).max_by_key(|c| c.t_ms)?;
         let end = bar.t_ms + bar.tf_ms.max(1);
         let price = if at < end {
             bar.open
@@ -2824,8 +2827,19 @@ fn candle_deltas(candles: &[chart::Candle], last: Option<f32>, now_ms: i64) -> (
         };
         (price.is_finite() && price > 0.0).then(|| f64::from(price))
     };
-    let change = |ago_ms: i64| price_at(now_ms - ago_ms).map(|then| (last - then) / then * 100.0);
-    (change(3_600_000), change(24 * 3_600_000))
+    let delta = |ago_ms: i64| -> Option<f64> {
+        let from = now_ms - ago_ms;
+        let then = price_at(from)?;
+        let (low, high) = bars
+            .iter()
+            .filter(|c| c.t_ms + c.tf_ms > from && c.t_ms <= now_ms)
+            .fold((last.min(then), last.max(then)), |(low, high), c| {
+                (low.min(f64::from(c.low)), high.max(f64::from(c.high)))
+            });
+        let range = (high - low) / low * 100.0;
+        Some(if last < then { -range } else { range })
+    };
+    (delta(3_600_000), delta(24 * 3_600_000))
 }
 
 /// Execute one command. Runs on the owner thread.
@@ -3738,17 +3752,40 @@ mod candle_delta_tests {
     }
 
     #[test]
-    fn deltas_are_the_change_since_an_hour_and_a_day_ago() {
+    fn deltas_are_how_far_the_price_ranged() {
         let now = 100 * 3_600_000;
         // A day of minute bars climbing from 100 to about 150.
         let day: Vec<_> = (1..=25 * 60)
             .map(|m| bar(now - m * 60_000, 150.0 - (m as f32) * 50.0 / (24.0 * 60.0)))
             .collect();
         let (d1, d24) = candle_deltas(&day, Some(150.0), now);
+        // Only ever up: the range is the change.
         let then_1h = 150.0 - 60.0 * 50.0 / (24.0 * 60.0);
-        assert!((d1.unwrap() - (150.0 - f64::from(then_1h)) / f64::from(then_1h) * 100.0).abs() < 0.01);
+        assert!((d1.unwrap() - (150.0 - then_1h) / then_1h * 100.0).abs() < 0.1);
         assert!((d24.unwrap() - 50.0).abs() < 0.1, "{d24:?}");
-        // An hour of bars: no 24-hour change.
+        // BTW on Bybit, 24 December: 1.0594 a day ago, down to 0.7785, up to 1.3074, 0.9924 now.
+        // The change is -6 %, the delta 68 %, and the price is lower than it was.
+        let wild: Vec<_> = (1..=25 * 60)
+            .map(|m| {
+                let mut bar = bar(now - m * 60_000, 1.0594);
+                (bar.low, bar.high) = match m {
+                    945 => (0.7785, 0.80),
+                    600 => (1.23, 1.3074),
+                    // Before the day: not in it.
+                    1_490 => (0.1, 9.0),
+                    _ => (bar.low, bar.high),
+                };
+                bar
+            })
+            .collect();
+        let (_, d24) = candle_deltas(&wild, Some(0.9924), now);
+        assert!((d24.unwrap() + 67.94).abs() < 0.01, "{d24:?}");
+        // A daily bar standing in for missing minutes says nothing of these 24 hours.
+        let mut coarse: Vec<_> = (1..=60).map(|m| bar(now - m * 60_000, 100.0)).collect();
+        coarse.push(chart::Candle { tf_ms: 86_400_000, low: 10.0, high: 900.0, ..bar(now - 30 * 3_600_000, 100.0) });
+        let (d1, d24) = candle_deltas(&coarse, Some(100.0), now);
+        assert_eq!((d1, d24), (Some(0.0), None));
+        // An hour of bars: no 24-hour delta.
         let hour: Vec<_> = (1..=60).map(|m| bar(now - m * 60_000, 100.0)).collect();
         let (d1, d24) = candle_deltas(&hour, Some(110.0), now);
         assert!((d1.unwrap() - 10.0).abs() < 1e-6);

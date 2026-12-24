@@ -1,3 +1,6 @@
+v1.57b
+! Δ1h y Δ24h en el gráfico se calculan como en Moonbot. La app pedirá actualizar la pasarela.
+
 v1.56b
 + El staking de HYPE en Hyperliquid aparece en los saldos y cuenta en el saldo total.
 + Una operación cerrada por partes muestra cada parte en el gráfico.
