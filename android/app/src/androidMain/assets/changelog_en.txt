@@ -1,3 +1,6 @@
+v1.58b
+! A separate Hyperliquid xyz balance shows again and counts in the total. The app will ask to update the gateway.
+
 v1.57b
 ! Δ1h and Δ24h on the chart are counted as in Moonbot. The app will ask to update the gateway.
 

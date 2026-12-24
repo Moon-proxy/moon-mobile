@@ -45,7 +45,9 @@ use std::io::{Read, Write};
 /// 12: a Hyperliquid account's staked HYPE, a wallet of kind `staking` with `withdrawing`.
 /// 13: nothing on the wire changed. A chart's deltas are the period's range, as Moonbot counts
 ///    them; a gateway before this still sends the change.
-pub const PROTOCOL: u32 = 13;
+/// 14: nothing on the wire changed. A Hyperliquid book with a balance of its own is counted
+///    again; a gateway from 10 to 13 may leave it out.
+pub const PROTOCOL: u32 = 14;
 
 /// Where the gateway's binary lives on the server.
 pub const BINARY: &str = "/opt/moonmobile/bin/moonmobile-gateway";

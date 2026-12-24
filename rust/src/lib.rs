@@ -25,6 +25,7 @@ mod i18n;
 mod reboot;
 mod bn_changes;
 mod coin_prices;
+mod hl_mode;
 mod hl_prices;
 mod hl_staking;
 mod watch;
