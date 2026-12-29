@@ -220,6 +220,7 @@ data class Card(
     val ttlMs: Long,
     /** The detect kind's short code (`PMP`, `DRP`, ...) and its colour. */
     val badge: String,
+    val miniSpread: Boolean,
     val badgeColor: String,
     val short: Boolean,
     val alert: Boolean,
@@ -384,6 +385,7 @@ private fun parseCard(o: JSONObject): Card {
         bornMs = o.optLong("born_ms"),
         ttlMs = o.optLong("ttl_ms"),
         badge = o.optString("badge"),
+        miniSpread = o.optBoolean("mini_spread", false),
         badgeColor = o.optString("badge_color"),
         short = o.optBoolean("short", false),
         alert = o.optBoolean("alert", false),

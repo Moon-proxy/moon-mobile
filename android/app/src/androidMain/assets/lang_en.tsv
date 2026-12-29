@@ -1003,3 +1003,9 @@ SSH защищён: вход только по ключу, без root.	SSH secu
 Если это отдельный аккаунт, ничего не выбирайте. Отвязать можно в раскрытом аккаунте.	If it is a separate account, choose nothing. A tie can be undone in the expanded account.
 Назвать	Name
 ≈ — по последней известной цене: сейчас курса монеты нет	≈ — at the last known price: the coin has no rate right now
+Вчера	Yesterday
+Диагностика	Diagnostics
+Ошибки / восстановления	Errors / recoveries
+Расчёт баланса	Balance calculation
+История команд	Command history
+ACK означает ответ моста. Исполнение на бирже проверяйте по ордерам.	ACK indicates a bridge reply. Check orders for exchange execution.

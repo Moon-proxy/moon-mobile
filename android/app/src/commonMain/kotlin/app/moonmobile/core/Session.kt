@@ -402,12 +402,16 @@ object Session {
     }
 
     private fun startPolling() {
+        Telemetry.opened()
         poller?.cancel()
         poller = scope.launch(Dispatchers.Default) {
             var rev = -1L
             while (isActive) {
                 try {
+                    val started = nowMs()
                     val json = JSONObject(Native.snapshot(rev))
+                    if (!isActive) break
+                    Telemetry.poll(started, json.optBoolean("ok", false))
                     // Through the station: whether the link is up, for the screen's banner.
                     val link = if (!json.optBoolean("ok", false) && json.optString("error") == "station_lost") {
                         trIn(json.optString("message")).ifEmpty { tr("Нет связи со станцией") }
@@ -427,6 +431,7 @@ object Session {
                         }
                     }
                 } catch (e: Throwable) {
+                    Telemetry.failed()
                     // A malformed snapshot is skipped; the next poll asks again.
                 }
                 try {
@@ -553,6 +558,7 @@ object Session {
 
     /** The app left the screen or came back to it: a line in the log, with the memory it holds. */
     fun screenLine(visible: Boolean, memoryMb: Int?) {
+        if (memoryMb != null) Telemetry.memory.value = memoryMb
         val memory = memoryMb?.let { tr(", память {0} МБ", it) }.orEmpty()
         log(if (visible) "Приложение снова на экране$memory" else "Приложение свёрнуто$memory")
     }
@@ -618,11 +624,14 @@ object Session {
 
     /** Sends one command and waits for the engine's answer. */
     suspend fun call(request: JSONObject): Reply = withContext(ioDispatcher) {
-        try {
+        val started = nowMs()
+        val reply = try {
             parseReply(Native.call(request.toString()))
         } catch (e: Throwable) {
             errorReply("internal", e.toString())
         }
+        Telemetry.command(started, request, reply)
+        reply
     }
 
     /** The user-facing text for a failed reply. */

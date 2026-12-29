@@ -148,6 +148,7 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
     var logNote by remember { mutableStateOf<String?>(null) }
     var showUpdate by remember { mutableStateOf(false) }
     var showChanges by remember { mutableStateOf(false) }
+    var showDiagnostics by remember { mutableStateOf(false) }
     var showLog by remember { mutableStateOf(false) }
     val saveLogTo = rememberFolderPicker { tree ->
         if (tree != null) {
@@ -965,6 +966,7 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                             }
                         }
                         body {
+                            TextButton(onClick = { showDiagnostics = true }) { Text(tr("Диагностика")) }
                             TextButton(onClick = { showLog = true }) { Text(tr("Последние записи")) }
                         }
                         logNote?.let { body { Note(it) } }
@@ -1021,6 +1023,7 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
     lockDialog?.let { mode -> LockPasswordDialog(mode) { lockDialog = null } }
     if (showUpdate) UpdateDialog { showUpdate = false }
     if (showChanges) ChangesDialog { showChanges = false }
+    if (showDiagnostics) DiagnosticsDialog { showDiagnostics = false }
     if (showLog) LogDialog { showLog = false }
 }
 

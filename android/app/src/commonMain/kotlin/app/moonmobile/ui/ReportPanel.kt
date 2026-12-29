@@ -98,6 +98,9 @@ internal data class ReportTotals(
     val wins: Long,
     val losses: Long,
     val winrate: Double?,
+    val pf: String,
+    val grossWin: Double?,
+    val grossLoss: Double?,
     val profit: Double?,
     val pctAvg: Double?,
     val volume: Double?,
@@ -109,6 +112,7 @@ internal data class ReportTotals(
 /** Periods the report is read for, by close time. */
 private enum class ReportPeriod(private val titleRu: String) {
     TODAY("Сегодня"),
+    YESTERDAY("Вчера"),
     DAY("24 ч"),
     WEEK("7 дней"),
     MONTH("30 дней"),
@@ -120,6 +124,7 @@ private enum class ReportPeriod(private val titleRu: String) {
 
 private fun periodStart(period: ReportPeriod, now: Long): Long = when (period) {
     ReportPeriod.TODAY -> localDayStart(now)
+    ReportPeriod.YESTERDAY -> localDayStart(localDayStart(now) - 1L)
     ReportPeriod.DAY -> now - 86_400_000L
     ReportPeriod.WEEK -> now - 7 * 86_400_000L
     ReportPeriod.MONTH -> now - 30 * 86_400_000L
@@ -164,10 +169,19 @@ internal fun parseRows(json: JSONObject): List<ReportRow> {
     }
 }
 
+internal fun profitFactor(gain: Double?, loss: Double?): String {
+    if (gain == null || loss == null || !gain.isFinite() || !loss.isFinite()) return "—"
+    if (loss == 0.0) return if (gain > 0.0) "∞" else "—"
+    return fmt("%.2f", gain / kotlin.math.abs(loss))
+}
+
 private fun parseTotals(json: JSONObject?): ReportTotals? {
     json ?: return null
     return ReportTotals(
         trades = json.optLong("trades"),
+        pf = profitFactor(json.num("gross_win_usdt"), json.num("gross_loss_usdt")),
+        grossWin = json.num("gross_win_usdt"),
+        grossLoss = json.num("gross_loss_usdt"),
         wins = json.optLong("wins"),
         losses = json.optLong("losses"),
         winrate = json.num("winrate_pct"),
@@ -295,7 +309,7 @@ internal fun ReportPanel(
         val request = JSONObject()
             .put("op", "report")
             .put("from_ms", periodStart(period, now))
-            .put("to_ms", now + 60_000)
+            .put("to_ms", if (period == ReportPeriod.YESTERDAY) localDayStart(now) else now + 60_000)
             .put("offset", offset)
             .put("limit", limit)
             .put("coin", coin)
@@ -445,7 +459,9 @@ internal fun ReportPanel(
                                         (if (choice.name.isEmpty()) tr("ручные") else strategyTitle(choice.name, byId, many = true)) +
                                             // Funding is money, not trades: no count.
                                             (if (isFundingChoice(choice.name)) "" else " · ${choice.trades}") +
-                                            (choice.profit?.let { " · ${dealMoney(it)}" } ?: ""),
+                                            (choice.profit?.let { " · ${dealMoney(it)}" } ?: "") +
+                                            (if (choice.trades > 0) " · PF ${choice.pf}" else "") +
+                                            (choice.win?.let { " · WR " + fmt("%.0f%%", it) } ?: ""),
                                     )
                                 },
                                 onClick = {
@@ -559,7 +575,7 @@ private fun emptyText(period: ReportPeriod, hint: JSONObject?, byId: Map<Long, C
 }
 
 /** A strategy of the period for the filter: its name, its trades and their profit. */
-internal data class StrategyChoice(val name: String, val trades: Long, val profit: Double?)
+internal data class StrategyChoice(val name: String, val trades: Long, val profit: Double?, val pf: String, val win: Double?)
 
 /** A strategy the core gave no name: `#id@core`, as the report spells it. */
 private val NAMELESS_STRATEGY = Regex("""^#(\d+)@(\d+)$""")
@@ -598,6 +614,8 @@ private fun parseStrategies(rows: JSONArray): List<StrategyChoice> =
             name = if (row.isNull(0)) "" else row.optString(0),
             trades = row.optLong(1),
             profit = row.num(2),
+            pf = profitFactor(row.num(3), row.num(4)),
+            win = row.num(5),
         )
     }
 
@@ -675,6 +693,9 @@ private fun TotalsLine(t: ReportTotals) {
             )
             if (!upright) {
                 add(TotalFigure(tr("Плюс / минус"), "${t.wins} / ${t.losses}"))
+                add(TotalFigure("Profit Factor", t.pf))
+                if (t.wins > 0) t.grossWin?.let { add(TotalFigure("Ø +", dealMoney(it / t.wins))) }
+                if (t.losses > 0) t.grossLoss?.let { add(TotalFigure("Ø −", dealMoney(-kotlin.math.abs(it) / t.losses))) }
                 t.winrate?.let { add(TotalFigure(tr("Винрейт"), fmt("%.0f%%", it))) }
             }
             t.pctAvg?.let { add(TotalFigure(tr("Средний"), fmt("%+.2f%%", it))) }

@@ -1550,6 +1550,7 @@ private fun ChartCanvas(
                 )
             }
             val text = request.toString()
+            val renderStart = nowMs()
             val reply = withContext(Dispatchers.Default) {
                 try {
                     parseReply(frame.draw(text))
@@ -1559,6 +1560,7 @@ private fun ChartCanvas(
             }
             if (reply.ok) {
                 val json = reply.json
+                app.moonmobile.core.Telemetry.frame(renderStart, json)
                 val plot = json.optJSONObject("plot")
                 if (plot != null) {
                     view.plotX = plot.optDouble("x", 0.0).toFloat()
@@ -2254,10 +2256,17 @@ private fun DetectPanel(
             now = nowMs()
         }
     }
-    val alive = cards.filter { now < it.bornMs + it.ttlMs }
+    var miniOnly by remember { mutableStateOf(false) }
+    val activeCards = cards.filter { now < it.bornMs + it.ttlMs }
+    val alive = activeCards.filter { !miniOnly || it.miniSpread }
     // Settings → График: full cards or only their first two lines.
     val layers by ChartPrefs.layers(platformContext()).collectAsState()
     Column(modifier = modifier.background(panelBackground)) {
+        if (miniOnly || activeCards.any { it.miniSpread }) {
+            Text(if (miniOnly) "✓ MiniSpread ×" else "MiniSpread · " + activeCards.count { it.miniSpread },
+                color = Palette.accent, fontSize = 12.sp,
+                modifier = Modifier.fillMaxWidth().clickable { miniOnly = !miniOnly }.padding(8.dp))
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -3064,6 +3073,13 @@ private fun PositionsPanel(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        val liq = order.liqPrice
+                        val mark = order.markPrice
+                        if (liq != null && mark != null && liq > 0 && mark > 0) {
+                            val gap = kotlin.math.abs(mark - liq) / mark * 100.0
+                            Text("Liq " + liq.toString() + " · " + fmt("%.2f%%", gap),
+                                color = if (gap < 5.0) Palette.terminalRed else Palette.textDim, fontSize = 10.sp)
+                        }
                         Text(
                             listOf(core?.name.orEmpty(), order.strategy.ifEmpty { tr("ручной") })
                                 .filter { it.isNotEmpty() }.joinToString(" · "),

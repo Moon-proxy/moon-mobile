@@ -1209,10 +1209,9 @@ fn candles(
     y_of: &dyn Fn(f64) -> f32,
     s: f32,
 ) {
-    let shown: Vec<&Candle> = candles
+    let shown = candles
         .iter()
-        .filter(|c| c.t_ms + c.tf_ms > view.from_ms && c.t_ms < until_ms && c.high >= c.low && c.low > 0.0)
-        .collect();
+        .filter(|c| c.t_ms + c.tf_ms > view.from_ms && c.t_ms < until_ms && c.high >= c.low && c.low > 0.0);
     let left = plot.x;
     let cut = x_of(until_ms).min(plot.x + plot.w);
     for candle in shown {
@@ -1486,7 +1485,14 @@ fn order_lines(
         if line.label.is_empty() {
             continue;
         }
-        let width = text_width(&line.label, 11.0 * s);
+        // A shared caption never changes hit testing or combines the actual orders.
+        let same = |other: &&OrderLine| other.role == line.role && other.short == line.short
+            && other.price == line.price && other.uid != 0 && !other.label.is_empty();
+        let mut peers = lines.iter().filter(same).filter(|o| o.start_ms.is_none_or(|t| x_of(t) <= plot.x + plot.w));
+        if peers.next().is_some_and(|first| first.uid != line.uid) { continue; }
+        let count = 1 + peers.count();
+        let label = if count > 1 { format!("{} x{count}", line.label) } else { line.label.clone() };
+        let width = text_width(&label, 11.0 * s);
         // Every caption keeps its place at the right, by its line, wherever the line goes: over
         // the caption block at the top and over one another. Moved aside they would wander off
         // their line and read as belonging to nothing.
@@ -1496,7 +1502,7 @@ fn order_lines(
         }
         // A line at the very top or bottom keeps its whole caption on screen.
         let ly = y.clamp(plot.y + 9.0 * s, plot.y + plot.h - 9.0 * s);
-        captions.push(OrderCaption { x, y: ly, width, label: line.label.clone(), color: line.label_in_theme() });
+        captions.push(OrderCaption { x, y: ly, width, label, color: line.label_in_theme() });
     }
     captions
 }

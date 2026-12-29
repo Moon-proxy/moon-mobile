@@ -1499,8 +1499,8 @@ mod tests {
             assert_eq!(held.trades, ours.data.trades);
             assert_eq!(held.lines.len(), 1);
             assert_eq!(
-                (held.lines[0].label.as_str(), held.lines[0].uid, held.lines[0].role, held.lines[0].start_ms),
-                (ours.data.lines[0].label.as_str(), ours.data.lines[0].uid, LineRole::Stop, ours.data.lines[0].start_ms)
+                (held.lines[0].label.as_str(), held.lines[0].ticket, held.lines[0].uid, held.lines[0].role, held.lines[0].start_ms),
+                (ours.data.lines[0].label.as_str(), ours.data.lines[0].ticket, ours.data.lines[0].uid, LineRole::Stop, ours.data.lines[0].start_ms)
             );
             assert_eq!(held.last_price.map(f32::to_bits), ours.data.last_price.map(f32::to_bits));
             assert_eq!(held.captions.detect.as_deref(), Some("AI - 1"));

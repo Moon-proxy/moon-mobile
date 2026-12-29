@@ -494,6 +494,7 @@ mod tests {
         OrderDto {
             core,
             uid: Uid(uid),
+            ticket: Uid(1),
             market: "BTCUSDT".to_string(),
             coin: "BTC".to_string(),
             quote: "USDT".to_string(),
