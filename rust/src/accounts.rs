@@ -1623,3 +1623,28 @@ mod tests {
         assert_eq!(stable_hash("foobar"), 0x8594_4171_f739_67e8);
     }
 }
+
+#[cfg(test)]
+#[test]
+fn binance_currency_and_shared_wallets_do_not_double_count() {
+    use moon_core::account::AccountIdentity;
+    use moon_core::session::balances::{aggregate_accounts, TotalMember};
+    use moon_core::venue::{merge_key, Venue};
+    let member = |currency: &str, total: f64, wallet: ReportedWallet| TotalMember {
+        name: currency.to_owned(),
+        reading: AccountReading {
+            currency: currency.to_owned(), wallet,
+            figures: BalanceFigures {state: BalanceState::Live, free: total, total},
+        },
+        mode: TotalMode::Auto,
+        merge: merge_key(Some(Venue { brand: Brand::Binance, kind: MarketKind::Futures }),
+                         AccountIdentity::from_auth("", "", 42)),
+    };
+    use ReportedWallet::{Currency, SharedUsd, Unknown};
+    for (mode, usdt, usdc, expected) in [
+        (Currency,100.,40.,140.), (SharedUsd,140.,140.,140.), (Unknown,100.,40.,100.),
+    ] {
+        let members = [member("USDT",usdt,mode), member("USDT",usdt,mode), member("USDC",usdc,mode)];
+        assert_eq!(aggregate_accounts(&members).sum.total, Some(expected));
+    }
+}

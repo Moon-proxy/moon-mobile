@@ -238,6 +238,7 @@ private val timeFormat = DateFormat("dd.MM HH:mm")
  * «Отчёты» tab: there [current] is null (no chart to narrow to) and [onClose] is null while the
  * tab bar is on screen (nothing to close).
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReportPanel(
     cores: List<Core>,
@@ -253,6 +254,35 @@ internal fun ReportPanel(
         mutableStateOf(
             ReportPeriod.entries.firstOrNull { it.name == AppPrefs.text(context, "report_period", "") } ?: ReportPeriod.TODAY,
         )
+    }
+    var custom by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+    var chooseDates by remember { mutableStateOf(false) }
+    fun dates(): String = custom?.let { (start, end) ->
+        val f = DateFormat("dd.MM.yy")
+        f.format(start) + " – " + f.format(end - 1)
+    } ?: tr("Период")
+    if (chooseDates) {
+        val picker = androidx.compose.material3.rememberDateRangePickerState()
+        androidx.compose.material3.DatePickerDialog(
+            onDismissRequest = { chooseDates = false },
+            confirmButton = {
+                TextButton(enabled = picker.selectedEndDateMillis != null, onClick = {
+                    // Picker dates are UTC midnights. Convert each boundary separately for DST.
+                    fun midnight(day: Long): Long {
+                        val guess = day - app.moonmobile.text.localOffsetMs(day)
+                        return day - app.moonmobile.text.localOffsetMs(guess)
+                    }
+                    val from = picker.selectedStartDateMillis
+                    val to = picker.selectedEndDateMillis
+                    if (from != null && to != null) custom = midnight(from) to midnight(to + 86400000L)
+                    chooseDates = false
+                }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { chooseDates = false }) { Text("✕") } },
+        ) {
+            androidx.compose.material3.DateRangePicker(state = picker, title = null, headline = null,
+                modifier = Modifier.height(420.dp))
+        }
     }
     // Every core, or the open chart's core alone.
     var chartCoreOnly by remember { mutableStateOf(AppPrefs.flag(context, "report_chart_core", false)) }
@@ -308,8 +338,8 @@ internal fun ReportPanel(
         val now = nowMs()
         val request = JSONObject()
             .put("op", "report")
-            .put("from_ms", periodStart(period, now))
-            .put("to_ms", if (period == ReportPeriod.YESTERDAY) localDayStart(now) else now + 60_000)
+            .put("from_ms", custom?.first ?: periodStart(period, now))
+            .put("to_ms", custom?.second ?: if (period == ReportPeriod.YESTERDAY) localDayStart(now) else now + 60_000)
             .put("offset", offset)
             .put("limit", limit)
             .put("coin", coin)
@@ -341,7 +371,7 @@ internal fun ReportPanel(
         return true
     }
 
-    LaunchedEffect(period, chartCoreOnly, reload, coin, strategy, emulator, exchangeCores) {
+    LaunchedEffect(period, custom, current?.first, chartCoreOnly, reload, coin, strategy, emulator, exchangeCores) {
         loading = true
         read(0)
         loading = false
@@ -379,11 +409,13 @@ internal fun ReportPanel(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 for (p in ReportPeriod.entries) {
-                    Chip(p.title, selected = p == period) {
+                    Chip(p.title, selected = custom == null && p == period) {
+                        custom = null
                         period = p
                         AppPrefs.setText(context, "report_period", p.name)
                     }
                 }
+                Chip(dates(), selected = custom != null) { chooseDates = true }
                 if (current != null) {
                     Spacer(Modifier.width(6.dp))
                     Chip(
@@ -503,7 +535,7 @@ internal fun ReportPanel(
         }
         if (!loading && error == null && rows.isEmpty()) {
             Text(
-                emptyText(period, emptyHint, byId),
+                emptyText(period, emptyHint, byId, custom?.first),
                 color = Palette.textDim,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(10.dp),
@@ -536,7 +568,7 @@ internal fun ReportPanel(
 
     if (exporting) {
         ExportDialog(
-            period = period.title,
+            period = if (custom == null) period.title else dates(),
             onClose = { exporting = false },
             request = { request(0, 0) },
             onNote = { exportNote = it },
@@ -548,12 +580,12 @@ internal fun ReportPanel(
  * What an empty period says: that it is empty, since when the period runs, the newest trade the
  * phone holds whatever the period, the last 30 days' count, and the emulator's trades left out.
  */
-private fun emptyText(period: ReportPeriod, hint: JSONObject?, byId: Map<Long, Core>): String {
+private fun emptyText(period: ReportPeriod, hint: JSONObject?, byId: Map<Long, Core>, from: Long?): String {
     val now = nowMs()
     val clock = DateFormat("dd.MM HH:mm")
     val h = hint ?: JSONObject()
     fun long(key: String): Long? = if (!h.has(key) || h.isNull(key)) null else h.optLong(key)
-    val lines = mutableListOf(tr("За этот период закрытых сделок нет (с {0}).", clock.format(periodStart(period, now))))
+    val lines = mutableListOf(tr("За этот период закрытых сделок нет (с {0}).", clock.format(from ?: periodStart(period, now))))
     val newest = long("newest_close_ms")?.takeIf { it > 0 }
     if (newest != null) {
         val coin = if (h.isNull("newest_coin")) null else h.optString("newest_coin").takeIf { it.isNotEmpty() }

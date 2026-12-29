@@ -1406,6 +1406,14 @@ fn order_lines(
 ) -> Vec<OrderCaption> {
     let mut captions = Vec::new();
     let right = book.x + book.w;
+    let key = |line: &OrderLine| (line.price.to_bits(), line.role as u8, line.short);
+    let mut levels = std::collections::HashMap::new();
+    for line in lines {
+        if line.uid == 0 || line.label.is_empty() || line.start_ms.is_some_and(|t| x_of(t) > plot.x + plot.w) {
+            continue;
+        }
+        levels.entry(key(line)).or_insert((line.uid, 0usize)).1 += 1;
+    }
     let (mut above_x, mut below_x) = (plot.x + 14.0 * s, plot.x + 14.0 * s);
     for line in lines {
         // Placed after the window's right edge: not there yet in this stretch of time.
@@ -1486,12 +1494,21 @@ fn order_lines(
             continue;
         }
         // A shared caption never changes hit testing or combines the actual orders.
-        let same = |other: &&OrderLine| other.role == line.role && other.short == line.short
-            && other.price == line.price && other.uid != 0 && !other.label.is_empty();
-        let mut peers = lines.iter().filter(same).filter(|o| o.start_ms.is_none_or(|t| x_of(t) <= plot.x + plot.w));
-        if peers.next().is_some_and(|first| first.uid != line.uid) { continue; }
-        let count = 1 + peers.count();
-        let label = if count > 1 { format!("{} x{count}", line.label) } else { line.label.clone() };
+        let (first, count) = levels.get(&key(line)).copied().unwrap_or((line.uid, 1));
+        if first != line.uid { continue; }
+        let label = if count > 1 {
+            let side = match line.role {
+                LineRole::Entry if line.short => "SELL",
+                LineRole::Entry => "BUY",
+                LineRole::Exit if line.short => "BUY",
+                LineRole::Exit => "SELL",
+                LineRole::Stop => "SL",
+                LineRole::Take => "TP",
+                LineRole::Trailing => "TS",
+                _ => "POS",
+            };
+            format!("{side} x{count}")
+        } else { line.label.clone() };
         let width = text_width(&label, 11.0 * s);
         // Every caption keeps its place at the right, by its line, wherever the line goes: over
         // the caption block at the top and over one another. Moved aside they would wander off

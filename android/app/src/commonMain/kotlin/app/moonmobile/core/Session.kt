@@ -371,6 +371,7 @@ object Session {
                 }
                 return@launch
             }
+            Telemetry.gateway.value = reply.json.optString("gateway")
             onOpened()
             // The user's ties of cores to accounts, before the first balance is read.
             runCatching { Native.call(AccountLinks.request(app).toString()) }

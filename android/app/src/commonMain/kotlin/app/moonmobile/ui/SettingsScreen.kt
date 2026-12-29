@@ -464,6 +464,13 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                         body(key = "station") { StationPanel(appState.snapshot) }
                     }
                     SettingsGroup.CHART -> {
+                        body {
+                            var gap by remember { mutableStateOf(AppPrefs.flag(context, "show_liq_gap", true)) }
+                            Check(tr("Расстояние до ликвидации"), gap, hint = "Liq %") {
+                                gap = it
+                                AppPrefs.setFlag(context, "show_liq_gap", it)
+                            }
+                        }
                         body(key = "chart-mark") {
                             Check(
                                 tr("Марк-прайс"),
@@ -763,6 +770,26 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                                 notify.soundsMedia,
                                 hint = tr("Громкостью медиа: слышно, даже когда звук уведомлений на телефоне выключен. Без галочки — громкостью уведомлений."),
                             ) { change(notify.copy(soundsMedia = it)) }
+                        }
+                        body {
+                            var picking by remember { mutableStateOf(false) }
+                            val custom = userSounds.map { it.nameWithoutExtension }
+                            val choices = (custom + Sounds.builtIn).distinct()
+                            TextButton(onClick = { picking = true }) {
+                                Text("MiniSpread · " + notify.miniSound.ifBlank { tr("Звук стратегии") })
+                            }
+                            androidx.compose.material3.DropdownMenu(expanded = picking, onDismissRequest = { picking = false }) {
+                                for (name in listOf("") + choices) {
+                                    androidx.compose.material3.DropdownMenuItem(
+                                        text = { Text(name.ifBlank { tr("Звук стратегии") }) },
+                                        onClick = {
+                                            picking = false
+                                            change(notify.copy(miniSound = name))
+                                            if (name.isNotEmpty()) Sounds.preview(context, name)
+                                        },
+                                    )
+                                }
+                            }
                         }
                         if (missingSounds.isNotEmpty()) {
                             body { SubHeading(tr("Нет в приложении")) }

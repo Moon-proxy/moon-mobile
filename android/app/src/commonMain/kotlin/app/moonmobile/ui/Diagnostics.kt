@@ -55,7 +55,7 @@ internal fun DiagnosticsDialog(close: () -> Unit) {
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 510.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item {
                     Text("MoonMobile " + Session.appVersion(context) + " · MT 0.75.1")
-                    Text(if (state.viaStation) "Station · v16" else if (state.demo) "Demo" else "Direct")
+                    Text(if (state.viaStation) "Station · v16 · " + Telemetry.gateway.value else if (state.demo) "Demo" else "Direct")
                     Text(state.link ?: state.phase.name, color = if (s.offline) Palette.terminalRed else Palette.accent)
                     Text("Δt ${(now - s.start)/1000}s · RAM ${mem ?: "—"} MB")
                     Text("Snapshot · ${s.elapsed} ms · " + if (s.last > 0) "${now - s.last} ms ago" else "—")

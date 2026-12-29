@@ -1009,3 +1009,6 @@ SSH защищён: вход только по ключу, без root.	SSH secu
 Расчёт баланса	Balance calculation
 История команд	Command history
 ACK означает ответ моста. Исполнение на бирже проверяйте по ордерам.	ACK indicates a bridge reply. Check orders for exchange execution.
+Звук стратегии	Strategy sound
+Период	Period
+Расстояние до ликвидации	Distance to liquidation

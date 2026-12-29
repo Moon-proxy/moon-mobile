@@ -15,6 +15,7 @@ internal data class Monitor(
 
 /** Session-only measurements. Never retain request bodies, addresses, order IDs or raw replies. */
 internal object Telemetry {
+    val gateway = MutableStateFlow("")
     val memory = MutableStateFlow<Int?>(null)
     val monitor = MutableStateFlow(Monitor())
     fun opened() { monitor.value = Monitor(start = nowMs()) }
@@ -37,7 +38,7 @@ internal object Telemetry {
         }
     }
     private val tracked = setOf("cancel_order", "move_line", "order_panic", "take_to", "split_order",
-        "join_sells", "set_core_active", "cancel_market_buys", "place_order", "new_order", "set_leverage")
+        "join_sells", "set_core_active", "cancel_market_buys", "place_order", "new_order", "set_leverage", "panic_market", "set_control", "run")
     fun command(start: Long, req: JSONObject, reply: Reply) {
         val op = req.optString("op")
         if (op !in tracked) return

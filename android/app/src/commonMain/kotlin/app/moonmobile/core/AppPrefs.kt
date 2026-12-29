@@ -44,6 +44,7 @@ data class NotifySettings(
     val sounds: Boolean = true,
     /** Play them at the media volume, heard even when notifications are silenced. */
     val soundsMedia: Boolean = true,
+    val miniSound: String = "",
 )
 
 /**
@@ -90,6 +91,7 @@ object AppPrefs {
             memory = prefs.getBoolean("n_memory", true),
             apiLimits = prefs.getBoolean("n_api", true),
             sounds = prefs.getBoolean("n_sounds", true),
+            miniSound = prefs.getString("msp_sound", "").orEmpty(),
             soundsMedia = prefs.getBoolean("n_sounds_media", true),
         )
     }
@@ -123,6 +125,7 @@ object AppPrefs {
             .putBoolean("n_api", settings.apiLimits)
             .putBoolean("n_sounds", settings.sounds)
             .putBoolean("n_sounds_media", settings.soundsMedia)
+            .putString("msp_sound", settings.miniSound)
             .apply()
         notifyFlow.value = settings
     }

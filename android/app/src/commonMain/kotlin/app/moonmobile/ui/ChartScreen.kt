@@ -2882,6 +2882,7 @@ private fun PositionsPanel(
     val context = platformContext()
     val byId = remember(cores) { cores.associateBy { it.id } }
     // Recomposes when the remembered own orders change.
+    val showGap = remember { AppPrefs.flag(context, "show_liq_gap", true) }
     val mineKeys by Session.mine.collectAsState()
     val isMine: (Order) -> Boolean = { it.mine || "${it.core}:${it.uid}" in mineKeys }
     // "Order app": only the orders and positions placed from this phone; off lists every one,
@@ -3075,7 +3076,7 @@ private fun PositionsPanel(
                         )
                         val liq = order.liqPrice
                         val mark = order.markPrice
-                        if (liq != null && mark != null && liq > 0 && mark > 0) {
+                        if (showGap && liq != null && mark != null && liq > 0 && mark > 0) {
                             val gap = kotlin.math.abs(mark - liq) / mark * 100.0
                             Text("Liq " + liq.toString() + " · " + fmt("%.2f%%", gap),
                                 color = if (gap < 5.0) Palette.terminalRed else Palette.textDim, fontSize = 10.sp)

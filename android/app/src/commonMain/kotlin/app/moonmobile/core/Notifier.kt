@@ -103,6 +103,7 @@ object Notifier {
                     .put("cpu", settings.cpu)
                     .put("memory", settings.memory)
                     .put("api_limits", settings.apiLimits)
+                    .put("mini_sound", settings.miniSound)
                     .put("sounds", settings.sounds),
             )
             .put("server_names", JSONObject(names))

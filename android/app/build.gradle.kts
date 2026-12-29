@@ -84,7 +84,6 @@ android {
         debug {
             if (System.getenv("MM_SANDBOX") == "1") {
                 applicationIdSuffix = ".sandbox"
-                resValue("string", "sandbox_name", "MoonMobile TEST")
                 manifestPlaceholders["appLabel"] = "MoonMobile TEST"
             }
             if (releaseKey) signingConfig = signingConfigs.getByName("shared")

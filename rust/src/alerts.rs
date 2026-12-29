@@ -81,6 +81,7 @@ pub struct AlertSettings {
     pub api_limits: bool,
     /// Play the sound a detect's strategy chose, as MoonTerminal does.
     pub sounds: bool,
+    pub mini_sound: String,
 }
 
 impl Default for AlertSettings {
@@ -96,6 +97,7 @@ impl Default for AlertSettings {
             memory: true,
             api_limits: true,
             sounds: true,
+            mini_sound: String::new(),
         }
     }
 }
@@ -326,7 +328,11 @@ impl Alerts {
                 };
                 self.sound_seq.insert(*core, newest);
                 let heard = fresh.iter().filter(|d| d.sound.is_some()).max_by_key(|d| d.seq);
-                if let (true, Some(sound)) = (settings.sounds, heard.and_then(|d| d.sound.clone())) {
+                if let (true, Some(sound)) = (settings.sounds, heard.and_then(|d| {
+                    if d.kind == 24 && !settings.mini_sound.is_empty() {
+                        Some(settings.mini_sound.clone())
+                    } else { d.sound.clone() }
+                })) {
                     if self.sounds.len() < MAX_SOUNDS {
                         self.sounds.push(sound);
                     }

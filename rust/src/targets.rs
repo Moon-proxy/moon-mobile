@@ -4,7 +4,11 @@ use moon_core::feed::OrderTarget;
 use std::{cell::RefCell, collections::BTreeMap, time::{Instant, Duration}, sync::atomic::{AtomicU64,Ordering}};
 struct Seen { core:u64, market:String, filled:bool, at:Instant, target:OrderTarget }
 thread_local! { static CACHE: RefCell<BTreeMap<u64,Seen>> = RefCell::new(BTreeMap::new()); }
-static NEXT: AtomicU64 = AtomicU64::new(1);
+// Do not reuse a previous station process's handles after a reconnect.
+static NEXT: std::sync::LazyLock<AtomicU64> = std::sync::LazyLock::new(|| {
+    let epoch = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    AtomicU64::new(epoch.as_nanos() as u64)
+});
 const TTL: Duration = Duration::from_secs(120);
 pub fn capture(core:u64, market:&str, filled:bool, target:OrderTarget)->u64 {
     let id=NEXT.fetch_add(1,Ordering::Relaxed);
