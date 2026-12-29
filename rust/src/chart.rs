@@ -52,6 +52,7 @@ pub struct OrderLine {
     pub label_light: [u8; 3],
     /// The order the line belongs to, and which of its levels it is: what dragging it moves.
     pub uid: u64,
+    pub ticket: u64,
     pub role: LineRole,
     pub short: bool,
     /// What the caption is made of, so a dragged line can be captioned at its new price: the
@@ -895,6 +896,7 @@ pub fn render(data: &ChartData, view: &View, pixels: &mut [u8]) -> Option<Value>
                 // As text: order ids use the full unsigned 64-bit range, which a number in the
                 // app's JSON would round (and the core then finds no such order).
                 "uid": line.uid.to_string(),
+                "ticket": line.ticket.to_string(),
                 "role": line.role,
                 "price": line.price,
                 "y": y_of(line.price),

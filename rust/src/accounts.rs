@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 
 use moon_core::config::{AppConfig, TotalMode};
 use moon_core::feed::OrderRow;
-use moon_core::session::balances::{aggregate_account_figures, core_total_mode, BalanceFigures};
+use moon_core::session::balances::{aggregate_account_figures, core_total_mode, AccountReading, BalanceFigures, ReportedWallet};
 use moon_core::session::{BalanceState, CoreId, SessionManager};
 use moon_core::venue::{AccountMergeKey, Brand, MarketKind, WalletScope};
 use serde::Serialize;
@@ -216,7 +216,7 @@ pub fn total(session: &SessionManager, config: &AppConfig) -> Option<f64> {
 pub fn accounts(session: &SessionManager, config: &AppConfig, refresh: bool) -> AccountsDto {
     let store = session.store();
     let mut members: Vec<Member> = Vec::new();
-    let mut figures: Vec<(CoreId, String, BalanceFigures)> = Vec::new();
+    let mut figures: Vec<(CoreId, String, AccountReading)> = Vec::new();
     for server in &config.servers {
         if !(server.active && config.group(&server.group).active) {
             continue;
@@ -227,7 +227,7 @@ pub fn accounts(session: &SessionManager, config: &AppConfig, refresh: bool) -> 
             free: data.assets.global.free_usdt,
             total: data.assets.global.total_usdt,
         };
-        figures.push((server.id, server.name.clone(), reading));
+        figures.push((server.id, server.name.clone(), data.account_reading()));
         let merge = session.account_merge_key(server.id);
         let by_address = merge
             .is_none()
@@ -303,7 +303,24 @@ pub fn accounts(session: &SessionManager, config: &AppConfig, refresh: bool) -> 
         // A wallet belongs to a known account when the total folds it by account, or, on Gate and
         // HTX, by the deposit address its cores state.
         let owner = if kept.merge.is_some() || kept.by_address.is_some() { account_of(session, kept.id) } else { None };
-        wallets.push((owner, kept.id, wallet(session, &ordered, refresh)));
+        let mut dto = wallet(session, &ordered, refresh);
+        // Keep one asset list per account group. Summing that list per currency
+        // would duplicate coins when multiple cores return the same list.
+        if dto.kind == "futures" && kept.merge.as_ref().map(|k| k.brand()) == Some(Brand::Binance) {
+            let rows: Vec<_> = figures.iter()
+                .filter(|(id, _, _)| group.iter().any(|m| m.id == *id))
+                .cloned().collect();
+            if rows.iter().any(|(_, _, r)| r.wallet != ReportedWallet::Unknown) {
+                let sum = aggregate_account_figures(session, &config.servers, &rows).sum;
+                dto.total = sum.total;
+                dto.figure = sum.total;
+                dto.state = if sum.awaiting > 0 { "awaiting" }
+                    else if sum.unpriced > 0 { "unpriced" }
+                    else if sum.stale > 0 { "stale" }
+                    else { "live" };
+            }
+        }
+        wallets.push((owner, kept.id, dto));
     }
 
     settle_books(&mut wallets, |core| {

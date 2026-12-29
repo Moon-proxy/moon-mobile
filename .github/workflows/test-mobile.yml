@@ -1,0 +1,110 @@
+name: Mobile test
+on:
+  push:
+    branches: [kmp-test-1.59b]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sandbox-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  bridge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: bash scripts/fetch-moon-core.sh
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: rust
+          shared-key: test-host
+          save-if: always()
+      - name: Bridge tests and gateway checks
+        working-directory: rust
+        run: |
+          cargo check --locked --all-targets --features gateway,ffi
+          cargo test --locked --lib --features gateway,ffi
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      MM_SANDBOX: '1'
+      MM_VERSION_NAME: 1.59b-test
+      MM_VERSION_CODE: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: moon-core with patches
+        run: bash scripts/fetch-moon-core.sh
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # rust/rust-toolchain.toml names the compiler and the Android target; this installs both.
+      - name: Rust toolchain
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          rustup show
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust
+
+      - name: cargo-ndk
+        run: cargo install cargo-ndk --locked --version "^3"
+
+      - name: Rust bridge (arm64)
+        working-directory: rust
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          echo "NDK: $ANDROID_NDK_HOME"
+          cargo ndk -t arm64-v8a --platform 29 \
+            -o ../android/app/src/androidMain/jniLibs \
+            build --release --locked --features android
+          ls -la ../android/app/src/androidMain/jniLibs/arm64-v8a/
+
+      # «Через станцию»: the gateway the app puts on the station's server (rust/src/gateway), a
+      # static x86_64 Linux binary like MoonTerminal's station, carried in the APK's assets.
+      - name: Station gateway (x86_64-linux-musl)
+        working-directory: rust
+        env:
+          CFLAGS_x86_64_unknown_linux_musl: -march=x86-64 -mtune=generic
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends musl-tools
+          rustup target add x86_64-unknown-linux-musl
+          cargo build --release --locked --features gateway --bin moonmobile-gateway --target x86_64-unknown-linux-musl
+          install -D -m 0755 target/x86_64-unknown-linux-musl/release/moonmobile-gateway \
+            ../android/app/src/androidMain/assets/gateway/moonmobile-gateway-x86_64
+          ls -la ../android/app/src/androidMain/assets/gateway/
+
+      # Android 15+ may run with 16 KB memory pages; a library aligned to 4 KB does not load there.
+      - name: Check 16 KB alignment
+        run: |
+          lib=android/app/src/androidMain/jniLibs/arm64-v8a/libmoonmobile.so
+          aligns=$(readelf -lW "$lib" | awk '$1 == "LOAD" { print $NF }' | sort -u)
+          echo "LOAD align: $aligns"
+          for align in $aligns; do
+            if [ $((align)) -lt 16384 ]; then
+              echo "::error::libmoonmobile.so is not aligned to 16 KB"
+              exit 1
+            fi
+          done
+
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+
+      - name: Build isolated Android package
+        working-directory: android
+        run: bash ./gradlew --no-daemon :app:assembleDebug
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: MoonMobile-test-arm64
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7

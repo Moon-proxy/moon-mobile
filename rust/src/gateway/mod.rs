@@ -49,7 +49,8 @@ use std::io::{Read, Write};
 ///    again; a gateway from 10 to 13 may leave it out.
 /// 15: `balance_change`, the total's change since the day and the month began, from the
 ///    balances the gateway writes down ([`crate::balance_log`]).
-pub const PROTOCOL: u32 = 15;
+/// 16: chart lines and order rows include engine-local action tickets.
+pub const PROTOCOL: u32 = 16;
 
 /// Where the gateway's binary lives on the server.
 pub const BINARY: &str = "/opt/moonmobile/bin/moonmobile-gateway";

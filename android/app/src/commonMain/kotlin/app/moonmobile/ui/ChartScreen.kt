@@ -384,7 +384,7 @@ private class ChartView(span: Long) {
 }
 
 /** One own order line on the picture: which order and level it is, and where it lies. */
-private data class LineHit(val uid: String, val role: String, val price: Double, val y: Float, val short: Boolean)
+private data class LineHit(val uid: String, val ticket: String, val role: String, val price: Double, val y: Float, val short: Boolean)
 
 /** A dragged line: the line and the height the finger holds it at. */
 private data class Dragged(val line: LineHit, val y: Float)
@@ -551,7 +551,7 @@ internal fun ChartScreen(
                 .put("op", "move_line")
                 .put("core", core)
                 .put("market", market)
-                .put("uid", line.uid)
+                .put("ticket", line.ticket).put("uid", line.uid)
                 .put("role", line.role)
                 .put("price", price),
         )
@@ -858,7 +858,7 @@ internal fun ChartScreen(
                                 JSONObject()
                                     .put("op", "cancel_order")
                                     .put("core", order.core)
-                                    .put("uid", order.uid),
+                                    .put("ticket", order.ticket).put("uid", order.uid),
                             )
                         },
                         onControl = { controlled, on ->
@@ -1580,6 +1580,7 @@ private fun ChartCanvas(
                         LineHit(
                             // As text: an order id may use the whole unsigned 64-bit range.
                             uid = line.optString("uid"),
+                            ticket = line.optString("ticket"),
                             role = line.optString("role"),
                             price = line.optDouble("price"),
                             y = line.optDouble("y").toFloat(),

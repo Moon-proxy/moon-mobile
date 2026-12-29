@@ -109,6 +109,7 @@ data class Order(
     val core: Long,
     /** Decimal string: order ids use the full unsigned 64-bit range. */
     val uid: String,
+    val ticket: String,
     val market: String,
     val coin: String,
     val quote: String,
@@ -503,6 +504,7 @@ private fun parseCore(o: JSONObject, linkMs: Int): Core {
 private fun parseOrder(o: JSONObject): Order = Order(
     core = o.optLong("core"),
     uid = o.optString("uid"),
+    ticket = o.optString("ticket"),
     market = o.optString("market"),
     coin = o.optString("coin"),
     quote = o.optString("quote"),

@@ -528,6 +528,7 @@ fn lines_out(out: &mut Out, lines: &[OrderLine]) {
         out.rgb(line.label_color);
         out.rgb(line.label_light);
         out.u64(line.uid);
+        out.u64(line.ticket);
         out.u8(ROLES.iter().position(|role| *role == line.role).unwrap_or(0) as u8);
         out.bool(line.short);
         out.opt(line.entry_price, Out::f64);
@@ -551,6 +552,7 @@ fn lines_in(input: &mut In) -> io::Result<Vec<OrderLine>> {
                 label_color: input.rgb()?,
                 label_light: input.rgb()?,
                 uid: input.u64()?,
+                ticket: input.u64()?,
                 role: ROLES.get(input.u8()? as usize).copied().unwrap_or_default(),
                 short: input.bool()?,
                 entry_price: input.opt(In::f64)?,
@@ -1361,6 +1363,7 @@ mod tests {
                 color: [228, 158, 36],
                 label: format!("$5.92K [{}]", now % 7),
                 uid: 0xffff_ffff_ffff_fff0,
+                ticket: 987654321,
                 role: LineRole::Stop,
                 entry_price: Some(f64::from(price)),
                 tag: " [3]".into(),

@@ -1628,7 +1628,7 @@ private fun OrdersTab(
                                     request = JSONObject()
                                         .put("op", "cancel_order")
                                         .put("core", live.core)
-                                        .put("uid", live.uid),
+                                        .put("ticket", live.ticket).put("uid", live.uid),
                                 ),
                             )
                         }) { Text(tr("Отменить ордер"), color = Palette.red) }

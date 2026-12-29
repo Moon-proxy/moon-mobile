@@ -987,6 +987,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
 
 [[package]]
+name = "fastrand"
+version = "2.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
+
+[[package]]
 name = "fdeflate"
 version = "0.3.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1836,6 +1842,7 @@ dependencies = [
  "sha2 0.10.9",
  "sys-locale",
  "sysinfo",
+ "tempfile",
  "toml",
  "toml_edit",
  "touche",
@@ -1852,6 +1859,7 @@ name = "moon-core-settings"
 version = "0.1.0"
 dependencies = [
  "log",
+ "moon-tape-model",
  "moonproto",
 ]
 
@@ -1869,6 +1877,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "tempfile",
  "ureq",
  "zip",
 ]
@@ -1953,7 +1962,7 @@ dependencies = [
 [[package]]
 name = "moonproto"
 version = "0.1.0"
-source = "git+https://github.com/Moonbot-Tech/MoonProtoBeta#04a94e365cd46793099636ac614903d954f051bf"
+source = "git+https://github.com/Moonbot-Tech/MoonProtoBeta#7f9d584171fc6824d8099855d2f40b48193fed71"
 dependencies = [
  "aes-gcm 0.10.3",
  "base64 0.22.1",
@@ -2293,7 +2302,7 @@ dependencies = [
 [[package]]
 name = "polling"
 version = "3.11.0"
-source = "git+https://github.com/Moonbot-Tech/MoonProtoBeta#04a94e365cd46793099636ac614903d954f051bf"
+source = "git+https://github.com/Moonbot-Tech/MoonProtoBeta#7f9d584171fc6824d8099855d2f40b48193fed71"
 dependencies = [
  "cfg-if",
  "concurrent-queue",
@@ -3290,6 +3299,19 @@ dependencies = [
  "memchr",
  "ntapi",
  "windows 0.57.0",
+]
+
+[[package]]
+name = "tempfile"
+version = "3.27.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
+dependencies = [
+ "fastrand",
+ "getrandom 0.4.3",
+ "once_cell",
+ "rustix",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

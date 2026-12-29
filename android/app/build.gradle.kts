@@ -47,6 +47,7 @@ android {
 
     defaultConfig {
         applicationId = "app.moonmobile"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
         minSdk = 29
         targetSdk = 35
         // CI names each build: v1.0b, v1.01b, v1.02b… A local build carries VERSION as it is.
@@ -81,6 +82,11 @@ android {
 
     buildTypes {
         debug {
+            if (System.getenv("MM_SANDBOX") == "1") {
+                applicationIdSuffix = ".sandbox"
+                resValue("string", "sandbox_name", "MoonMobile TEST")
+                manifestPlaceholders["appLabel"] = "MoonMobile TEST"
+            }
             if (releaseKey) signingConfig = signingConfigs.getByName("shared")
         }
         release {

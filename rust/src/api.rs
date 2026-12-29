@@ -140,7 +140,7 @@ pub enum Call {
         on: bool,
     },
     /// Cancel one open order.
-    CancelOrder { core: u64, uid: Uid },
+    CancelOrder { core: u64, uid: Uid, ticket: Uid },
     /// Arm or disarm Panic Sell on one open position.
     OrderPanic { core: u64, uid: Uid, on: bool },
     /// Arm or disarm Panic Sell on every position of one market.
@@ -179,6 +179,7 @@ pub enum Call {
     /// Move one level of an order to `price`, as when its line is dragged: the entry while not
     /// filled, the exit, the stop, the trailing stop or the take profit. A LIVE exchange action.
     MoveLine {
+        ticket: Uid,
         core: u64,
         market: String,
         uid: Uid,
