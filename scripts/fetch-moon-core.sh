@@ -3,10 +3,10 @@
 # applied. rust/Cargo.toml builds moon-core from there. Safe to run again: it starts clean.
 set -euo pipefail
 
-TAG="v0.74.0"
+TAG="v0.76.1"
 # The commit the tag named when it was taken. A tag can be moved to other code upstream; the
 # fetch then refuses it rather than build that code into a signed release.
-COMMIT="afa8952f40aec8bedd88fabc6b2bcdca47ee96d0"
+COMMIT="eb1960f1853a0d59799e8d15cea80626f692157b"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DEST="$ROOT/third_party/MoonTerminal"
 
