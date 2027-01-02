@@ -384,7 +384,7 @@ private class ChartView(span: Long) {
 }
 
 /** One own order line on the picture: which order and level it is, and where it lies. */
-private data class LineHit(val uid: String, val role: String, val price: Double, val y: Float, val short: Boolean)
+private data class LineHit(val uid: String, val ticket: String, val role: String, val price: Double, val y: Float, val short: Boolean)
 
 /** A dragged line: the line and the height the finger holds it at. */
 private data class Dragged(val line: LineHit, val y: Float)
@@ -551,7 +551,7 @@ internal fun ChartScreen(
                 .put("op", "move_line")
                 .put("core", core)
                 .put("market", market)
-                .put("uid", line.uid)
+                .put("ticket", line.ticket).put("uid", line.uid)
                 .put("role", line.role)
                 .put("price", price),
         )
@@ -858,7 +858,7 @@ internal fun ChartScreen(
                                 JSONObject()
                                     .put("op", "cancel_order")
                                     .put("core", order.core)
-                                    .put("uid", order.uid),
+                                    .put("ticket", order.ticket).put("uid", order.uid),
                             )
                         },
                         onControl = { controlled, on ->
@@ -1550,6 +1550,7 @@ private fun ChartCanvas(
                 )
             }
             val text = request.toString()
+            val renderStart = nowMs()
             val reply = withContext(Dispatchers.Default) {
                 try {
                     parseReply(frame.draw(text))
@@ -1559,6 +1560,7 @@ private fun ChartCanvas(
             }
             if (reply.ok) {
                 val json = reply.json
+                app.moonmobile.core.Telemetry.frame(renderStart, json)
                 val plot = json.optJSONObject("plot")
                 if (plot != null) {
                     view.plotX = plot.optDouble("x", 0.0).toFloat()
@@ -1580,6 +1582,7 @@ private fun ChartCanvas(
                         LineHit(
                             // As text: an order id may use the whole unsigned 64-bit range.
                             uid = line.optString("uid"),
+                            ticket = line.optString("ticket"),
                             role = line.optString("role"),
                             price = line.optDouble("price"),
                             y = line.optDouble("y").toFloat(),
@@ -2253,10 +2256,17 @@ private fun DetectPanel(
             now = nowMs()
         }
     }
-    val alive = cards.filter { now < it.bornMs + it.ttlMs }
+    var miniOnly by remember { mutableStateOf(false) }
+    val activeCards = cards.filter { now < it.bornMs + it.ttlMs }
+    val alive = activeCards.filter { !miniOnly || it.miniSpread }
     // Settings → График: full cards or only their first two lines.
     val layers by ChartPrefs.layers(platformContext()).collectAsState()
     Column(modifier = modifier.background(panelBackground)) {
+        if (miniOnly || activeCards.any { it.miniSpread }) {
+            Text(if (miniOnly) "✓ MiniSpread ×" else "MiniSpread · " + activeCards.count { it.miniSpread },
+                color = Palette.accent, fontSize = 12.sp,
+                modifier = Modifier.fillMaxWidth().clickable { miniOnly = !miniOnly }.padding(8.dp))
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2872,6 +2882,7 @@ private fun PositionsPanel(
     val context = platformContext()
     val byId = remember(cores) { cores.associateBy { it.id } }
     // Recomposes when the remembered own orders change.
+    val showGap = remember { AppPrefs.flag(context, "show_liq_gap", true) }
     val mineKeys by Session.mine.collectAsState()
     val isMine: (Order) -> Boolean = { it.mine || "${it.core}:${it.uid}" in mineKeys }
     // "Order app": only the orders and positions placed from this phone; off lists every one,
@@ -3063,6 +3074,13 @@ private fun PositionsPanel(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        val liq = order.liqPrice
+                        val mark = order.markPrice
+                        if (showGap && liq != null && mark != null && liq > 0 && mark > 0) {
+                            val gap = kotlin.math.abs(mark - liq) / mark * 100.0
+                            Text("Liq " + liq.toString() + " · " + fmt("%.2f%%", gap),
+                                color = if (gap < 5.0) Palette.terminalRed else Palette.textDim, fontSize = 10.sp)
+                        }
                         Text(
                             listOf(core?.name.orEmpty(), order.strategy.ifEmpty { tr("ручной") })
                                 .filter { it.isNotEmpty() }.joinToString(" · "),

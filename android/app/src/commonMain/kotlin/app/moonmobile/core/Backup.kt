@@ -49,6 +49,7 @@ object Backup {
                     .put("memory", notify.memory)
                     .put("api_limits", notify.apiLimits)
                     .put("sounds", notify.sounds)
+                    .put("mini_sound", notify.miniSound)
                     .put("sounds_media", notify.soundsMedia),
             )
             .put(
@@ -140,6 +141,7 @@ object Backup {
                     memory = o.optBoolean("memory", base.memory),
                     apiLimits = o.optBoolean("api_limits", base.apiLimits),
                     sounds = o.optBoolean("sounds", base.sounds),
+                    miniSound = o.optString("mini_sound", base.miniSound),
                     soundsMedia = o.optBoolean("sounds_media", base.soundsMedia),
                 ),
             )

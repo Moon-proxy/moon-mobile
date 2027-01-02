@@ -1984,7 +1984,7 @@ fn chart_lines(
                     let stop = row.stop_loss.filter(|_| row.filled).map(|p| p as f32);
                     let fill = if row.filled { 100.0 } else { 0.0 };
                     let size = row.size as f32;
-                    let who = Who { uid: row.uid, short: row.is_short };
+                    let who = Who { ticket: crate::targets::capture(server.id, market, row.filled, row.target), uid: row.uid, short: row.is_short };
                     push_order_lines(of_market, at as u32 + 1, who, fill, size, size, rate, [
                         entry, exit, stop, None, None,
                     ], LineTimes::default());
@@ -2007,7 +2007,7 @@ fn chart_lines(
                 push_order_lines(
                     of_market,
                     order.chart_num,
-                    Who { uid: order.uid, short: order.is_short },
+                    Who { ticket: crate::targets::capture(server.id, market, order.fill_pct > 0.0, order.target), uid: order.uid, short: order.is_short },
                     order.fill_pct,
                     order.size,
                     order.exit_size(),
@@ -2072,6 +2072,7 @@ struct LineTimes {
 /// The order a set of lines belongs to.
 #[derive(Clone, Copy)]
 struct Who {
+    ticket: u64,
     uid: u64,
     short: bool,
 }
@@ -2119,6 +2120,7 @@ fn push_order_lines(
             label_color: label_colors.0,
             label_light: label_colors.1,
             uid: who.uid,
+            ticket: who.ticket,
             role,
             short: who.short,
             entry_price: None,
@@ -2903,11 +2905,15 @@ fn handle(
             let result = if outcome.sent.is_empty() { "already" } else { "sent" };
             Ok(ok(json!({ "result": result })))
         }
-        Call::CancelOrder { core, uid } => {
+        Call::CancelOrder { core, uid, ticket } => {
             online(session, config, core)?;
             order_listed(session, core, uid.0, false)?;
+            let row = session.store().core(core).and_then(|d| d.orders.iter().find(|o| o.uid == uid.0 && !o.job_is_done))
+                .ok_or_else(|| unavailable("Order closed"))?;
+            let target = crate::targets::resolve(ticket.0, core, &row.market, uid.0, row.filled)
+                .ok_or_else(|| unavailable("Order changed. Select it again."))?;
             session
-                .cancel_order(core, uid.0)
+                .cancel_order(core, target)
                 .map_err(|e| unavailable(e.to_string()))?;
             Ok(ok(json!({ "result": "sent" })))
         }
@@ -3016,9 +3022,9 @@ fn handle(
             queue_placed(stops, core, market, short, before, stop_pct.and_then(|pct| stop_level(entry, pct, short)));
             Ok(reply)
         }
-        Call::MoveLine { core, market, uid, role, price } => {
+        Call::MoveLine { core, market, uid, role, price, ticket } => {
             online(session, config, core)?;
-            move_line(session, core, market.trim(), uid.0, role, price)
+            move_line(session, core, market.trim(), uid.0, role, price, ticket.0)
         }
         Call::TakeTo { core, market, price, step } => {
             online(session, config, core)?;
@@ -3473,6 +3479,7 @@ fn tick_stops(session: &SessionManager, stops: &mut Vec<PendingStop>, mine: &mut
 /// What moving an order needs to know of it.
 #[derive(Clone, Copy)]
 struct Movable {
+    target: moon_core::feed::OrderTarget,
     uid: u64,
     seq: u64,
     number: u32,
@@ -3491,6 +3498,7 @@ fn movable(session: &SessionManager, core: CoreId, market: &str) -> Vec<Movable>
                 .iter_open_market(market)
                 .filter(|o| !o.pending)
                 .map(|o| Movable {
+                    target: o.target,
                     uid: o.uid,
                     seq: o.seq as u64,
                     number: o.chart_num,
@@ -3506,10 +3514,12 @@ fn movable(session: &SessionManager, core: CoreId, market: &str) -> Vec<Movable>
 }
 
 /// An open order of the core by its id, from the core's own list.
-fn listed_order(session: &SessionManager, core: CoreId, uid: u64) -> Option<Movable> {
+fn listed_order(session: &SessionManager, core: CoreId, market: &str, uid: u64) -> Option<Movable> {
     let data = session.store().core(core)?;
     let row = data.orders.iter().find(|o| o.uid == uid && !o.job_is_done)?;
+    if row.market != market { return None; }
     Some(Movable {
+        target: row.target,
         uid,
         seq: 0,
         number: 0,
@@ -3535,6 +3545,7 @@ fn move_line(
     uid: u64,
     role: LineRole,
     price: f64,
+    ticket: u64,
 ) -> ApiResult<Value> {
     if !(price.is_finite() && price > 0.0) {
         return Err(ApiError::new("bad_request", "a line moves to a positive price"));
@@ -3544,12 +3555,14 @@ fn move_line(
     let order = movable(session, core, market)
         .into_iter()
         .find(|o| o.uid == uid)
-        .or_else(|| listed_order(session, core, uid))
+        .or_else(|| listed_order(session, core, market, uid))
         .ok_or_else(|| {
             log::warn!("line move: no open order uid={uid} on core={core} market={market}");
             ApiError::new("not_found", format!("no open order {uid} on {market}"))
         })?;
     let price = on_tick(session, core, market, price);
+    let target = crate::targets::resolve(ticket, core, market, uid, order.fill_pct > 0.0)
+        .ok_or_else(|| unavailable("Order changed. Select it again."))?;
     let sent = match role {
         LineRole::Entry if order.fill_pct > 0.0 => {
             return Err(ApiError::new("bad_request", "a filled entry does not move"));
@@ -3558,13 +3571,13 @@ fn move_line(
         LineRole::Liquidation => {
             return Err(ApiError::new("bad_request", "the liquidation price is the exchange's, not an order's"));
         }
-        LineRole::Entry => session.move_order(core, uid, price),
+        LineRole::Entry => session.move_order(core, target, price),
         LineRole::Exit => {
             // Under panic sell the core would hold the exit where it is: drop that first.
             if order.panic_sell {
                 let _ = session.turn_order_panic_sell(core, uid, false);
             }
-            session.move_order(core, uid, price)
+            session.move_order(core, target, price)
         }
         LineRole::Stop => session.move_order_stop_price(core, uid, OrderLinePriceKind::StopLoss, price),
         LineRole::Trailing => {
@@ -3597,7 +3610,7 @@ fn take_to(
         if order.panic_sell {
             let _ = session.turn_order_panic_sell(core, order.uid, false);
         }
-        session.move_order(core, order.uid, price).map_err(|e| unavailable(e.to_string()))?;
+        session.move_order(core, order.target, price).map_err(|e| unavailable(e.to_string()))?;
         log::info!("take: exit of order {} on {market} moved to {price}", order.uid);
         return Ok(ok(json!({
             "result": "exit",
@@ -3619,7 +3632,7 @@ fn take_to(
         ));
     }
     if entries.len() == 1 {
-        session.move_order(core, entries[0].uid, price).map_err(|e| unavailable(e.to_string()))?;
+        session.move_order(core, entries[0].target, price).map_err(|e| unavailable(e.to_string()))?;
     } else {
         // Moonbot's parallel shift: the entry nearest the price lands on it, the rest keep
         // their spacing.

@@ -6,7 +6,7 @@
 
 use moon_core::config::AppConfig;
 use moon_core::feed::{ConnStatus, DetectRow, OrderRow, StrategyRow};
-use moon_core::session::balances::{aggregate_account_figures, BalanceFigures};
+use moon_core::session::balances::{aggregate_account_figures, AccountReading};
 use moon_core::session::{CoreId, SessionManager};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -219,6 +219,7 @@ pub struct CoinBalance {
 pub struct OrderDto {
     pub core: CoreId,
     pub uid: Uid,
+    pub ticket: Uid,
     pub market: String,
     pub coin: String,
     pub quote: String,
@@ -308,7 +309,7 @@ pub fn build(
     let mut orders = Vec::new();
     let mut detects: Vec<DetectDto> = Vec::new();
     let mut strategies = Vec::new();
-    let mut figures: Vec<(CoreId, String, BalanceFigures)> = Vec::new();
+    let mut figures: Vec<(CoreId, String, AccountReading)> = Vec::new();
 
     for server in &config.servers {
         let id = server.id;
@@ -452,11 +453,7 @@ pub fn build(
             figures.push((
                 id,
                 server.name.clone(),
-                BalanceFigures {
-                    state: data.balance_state(),
-                    free: data.assets.global.free_usdt,
-                    total: data.assets.global.total_usdt,
-                },
+                data.account_reading(),
             ));
         }
         if let Some(data) = data {
@@ -530,6 +527,7 @@ fn order_dto(core: CoreId, order: &OrderRow) -> OrderDto {
     OrderDto {
         core,
         uid: Uid(order.uid),
+        ticket: Uid(crate::targets::capture(core, &order.market, order.filled, order.target)),
         market: order.market.clone(),
         coin: order.coin.clone(),
         quote: order.quote.clone(),

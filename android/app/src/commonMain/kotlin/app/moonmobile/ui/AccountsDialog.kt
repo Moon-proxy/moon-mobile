@@ -66,6 +66,8 @@ internal data class Wallet(
     val smallUsdt: Double,
     /** Of staking: how much is on its way out to the spot wallet; null when nothing is. */
     val withdrawing: Double? = null,
+    val figure: Double? = null,
+    val decisions: List<String> = emptyList(),
 )
 
 /** One exchange account, however many cores trade on it, with its wallets. */
@@ -129,6 +131,8 @@ internal fun parseAccounts(json: JSONObject): Accounts {
                     },
                     smallCount = w.optInt("small_count"),
                     smallUsdt = w.num("small_usdt") ?: 0.0,
+                    figure = w.num("figure"),
+                    decisions = w.optJSONArray("decisions").strings(),
                     withdrawing = w.num("withdrawing")?.takeIf { it > 0.0 },
                 )
             },

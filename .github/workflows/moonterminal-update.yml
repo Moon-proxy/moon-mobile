@@ -26,6 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:
+      existing: ${{ steps.tag.outputs.existing }}
       pinned: ${{ steps.tag.outputs.pinned }}
       latest: ${{ steps.tag.outputs.latest }}
       branch: ${{ steps.tag.outputs.branch }}
@@ -48,10 +49,14 @@ jobs:
           branch="kmp-moonterminal-$latest"
           if [ -z "$latest" ] || [ "$latest" = "$pinned" ] \
              || [ "$(printf '%s\n%s\n' "$pinned" "$latest" | sort -V | tail -1)" = "$pinned" ]; then
+            if [ -z "$latest" ]; then echo "::error::No release tags"; exit 1; fi
             echo "Nothing newer."
             exit 0
           fi
-          if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+          existing=$(git ls-remote --heads origin "refs/heads/$branch" | cut -f1)
+          if [ -n "$existing" ]; then
+            echo "existing=$existing" >> "$GITHUB_OUTPUT"
+            echo "branch=$branch" >> "$GITHUB_OUTPUT"
             echo "$branch is already there."
             exit 0
           fi
@@ -87,7 +92,7 @@ jobs:
         working-directory: rust
         run: |
           # The rest of Cargo.lock follows only as far as the new moon-core needs.
-          if cargo check --all-targets > ../check.log 2>&1 && cargo test --lib > ../test.log 2>&1; then
+          if cargo check --all-targets > ../check.log 2>&1 && cargo test --locked --lib > ../test.log 2>&1 && cargo test --locked --lib --features gateway,ffi >> ../test.log 2>&1; then
             echo "build=ok" >> "$GITHUB_OUTPUT"
           else
             echo "build=failed" >> "$GITHUB_OUTPUT"
@@ -108,6 +113,30 @@ jobs:
           name: moonterminal-update
           path: handoff/
           retention-days: 7
+
+  recheck:
+    needs: check
+    if: needs.check.outputs.existing != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ needs.check.outputs.existing }}
+      - name: Verify existing candidate without overwriting branch changes
+        env:
+          BRANCH: ${{ needs.check.outputs.branch }}
+        run: |
+          set -euo pipefail
+          grep -Fxq "TAG=\"${BRANCH#kmp-moonterminal-}\"" scripts/fetch-moon-core.sh
+          bash scripts/fetch-moon-core.sh
+          cd rust
+          cargo check --locked --all-targets
+          cargo test --locked --lib
+          cargo test --locked --lib --features gateway,ffi
 
   branch:
     needs: check

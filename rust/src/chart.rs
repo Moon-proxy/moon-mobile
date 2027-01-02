@@ -52,6 +52,7 @@ pub struct OrderLine {
     pub label_light: [u8; 3],
     /// The order the line belongs to, and which of its levels it is: what dragging it moves.
     pub uid: u64,
+    pub ticket: u64,
     pub role: LineRole,
     pub short: bool,
     /// What the caption is made of, so a dragged line can be captioned at its new price: the
@@ -895,6 +896,7 @@ pub fn render(data: &ChartData, view: &View, pixels: &mut [u8]) -> Option<Value>
                 // As text: order ids use the full unsigned 64-bit range, which a number in the
                 // app's JSON would round (and the core then finds no such order).
                 "uid": line.uid.to_string(),
+                "ticket": line.ticket.to_string(),
                 "role": line.role,
                 "price": line.price,
                 "y": y_of(line.price),
@@ -1207,10 +1209,9 @@ fn candles(
     y_of: &dyn Fn(f64) -> f32,
     s: f32,
 ) {
-    let shown: Vec<&Candle> = candles
+    let shown = candles
         .iter()
-        .filter(|c| c.t_ms + c.tf_ms > view.from_ms && c.t_ms < until_ms && c.high >= c.low && c.low > 0.0)
-        .collect();
+        .filter(|c| c.t_ms + c.tf_ms > view.from_ms && c.t_ms < until_ms && c.high >= c.low && c.low > 0.0);
     let left = plot.x;
     let cut = x_of(until_ms).min(plot.x + plot.w);
     for candle in shown {
@@ -1405,6 +1406,14 @@ fn order_lines(
 ) -> Vec<OrderCaption> {
     let mut captions = Vec::new();
     let right = book.x + book.w;
+    let key = |line: &OrderLine| (line.price.to_bits(), line.role as u8, line.short);
+    let mut levels = std::collections::HashMap::new();
+    for line in lines {
+        if line.uid == 0 || line.label.is_empty() || line.start_ms.is_some_and(|t| x_of(t) > plot.x + plot.w) {
+            continue;
+        }
+        levels.entry(key(line)).or_insert((line.uid, 0usize)).1 += 1;
+    }
     let (mut above_x, mut below_x) = (plot.x + 14.0 * s, plot.x + 14.0 * s);
     for line in lines {
         // Placed after the window's right edge: not there yet in this stretch of time.
@@ -1484,7 +1493,23 @@ fn order_lines(
         if line.label.is_empty() {
             continue;
         }
-        let width = text_width(&line.label, 11.0 * s);
+        // A shared caption never changes hit testing or combines the actual orders.
+        let (first, count) = levels.get(&key(line)).copied().unwrap_or((line.uid, 1));
+        if first != line.uid { continue; }
+        let label = if count > 1 {
+            let side = match line.role {
+                LineRole::Entry if line.short => "SELL",
+                LineRole::Entry => "BUY",
+                LineRole::Exit if line.short => "BUY",
+                LineRole::Exit => "SELL",
+                LineRole::Stop => "SL",
+                LineRole::Take => "TP",
+                LineRole::Trailing => "TS",
+                _ => "POS",
+            };
+            format!("{side} x{count}")
+        } else { line.label.clone() };
+        let width = text_width(&label, 11.0 * s);
         // Every caption keeps its place at the right, by its line, wherever the line goes: over
         // the caption block at the top and over one another. Moved aside they would wander off
         // their line and read as belonging to nothing.
@@ -1494,7 +1519,7 @@ fn order_lines(
         }
         // A line at the very top or bottom keeps its whole caption on screen.
         let ly = y.clamp(plot.y + 9.0 * s, plot.y + plot.h - 9.0 * s);
-        captions.push(OrderCaption { x, y: ly, width, label: line.label.clone(), color: line.label_in_theme() });
+        captions.push(OrderCaption { x, y: ly, width, label, color: line.label_in_theme() });
     }
     captions
 }

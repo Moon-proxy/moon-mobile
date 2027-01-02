@@ -1,3 +1,12 @@
+v1.59b
+~ Station connections require gateway version 16. Update the app on every phone using the station when you upgrade the gateway.
++ Reports now show Profit Factor, average win and average loss. Select yesterday or a custom date range.
++ Filter MiniSpread detections and choose their sound.
++ The chart shows the order count at each level. Positions show the distance to liquidation.
++ Log settings now include diagnostics for the connection, balances, commands and chart.
+! When cancelling or moving a price, the app checks that the order is still in the same phase.
+! Binance Futures totals now account for separate and shared wallets as reported by the core.
+
 v1.58b
 + The total balance's change over the day and since the first of the month.
 ~ The chart's background changes with the theme. It is chosen separately for the dark and the light one.

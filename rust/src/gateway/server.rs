@@ -243,6 +243,7 @@ fn serve_phone(stream: UnixStream, state: Arc<State>) {
     // The order books this phone was last sent: the next ones are told apart from them.
     let books = Arc::new(Mutex::new(Books::default()));
     let mut reader = std::io::BufReader::with_capacity(64 << 10, stream);
+    let mut compatible = false;
     loop {
         let frame = match super::read_frame(&mut reader) {
             Ok(Some(frame)) => frame,
@@ -252,6 +253,17 @@ fn serve_phone(stream: UnixStream, state: Arc<State>) {
                 break;
             }
         };
+        if frame.kind == super::HELLO {
+            compatible = serde_json::from_slice::<Value>(&frame.body)
+                .is_ok_and(|v| super::compatible(&v));
+        }
+        // HELLO must still return our version so an older phone can explain the mismatch.
+        if !compatible && !matches!(frame.kind, super::HELLO | super::PING) {
+            let (kind, body) = refuse("gateway_old", "Gateway protocol mismatch");
+            let bytes = super::frame(frame.id, kind, &body);
+            if writer.lock().unwrap_or_else(|e| e.into_inner()).write_all(&bytes).is_err() { break; }
+            continue;
+        }
         let work = {
             let writer = writer.clone();
             let state = state.clone();
@@ -612,4 +624,28 @@ fn remove() -> anyhow::Result<()> {
     let _ = std::fs::remove_dir_all("/opt/moonmobile");
     println!("removed");
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn phone_handshake_before_gateway_requests() {
+    use super::{frame, read_frame, json_text, HELLO, OPEN};
+    let (mut phone, socket) = UnixStream::pair().unwrap();
+    phone.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+    let server = std::thread::spawn(move || serve_phone(socket, Arc::new(State {
+        state: "no_cores", cores: 0, note: String::new(), runtime: PathBuf::new(),
+        exports: AtomicU64::new(0),
+    })));
+    let mut ask = |kind, body: &[u8]| -> Value {
+        phone.write_all(&frame(1,kind,body)).unwrap();
+        let reply = read_frame(&mut phone).unwrap().unwrap();
+        serde_json::from_str(&json_text(&reply.body).unwrap()).unwrap()
+    };
+    assert_eq!(ask(OPEN,b"{}")["error"], "gateway_old");
+    assert_eq!(ask(HELLO,br#"{"proto":15}"#)["proto"], 16);
+    assert_eq!(ask(OPEN,b"{}")["error"], "gateway_old");
+    assert_eq!(ask(HELLO,br#"{"proto":16}"#)["proto"], 16);
+    assert_eq!(ask(OPEN,b"{}")["error"], "no_cores");
+    drop(phone);
+    server.join().unwrap();
 }

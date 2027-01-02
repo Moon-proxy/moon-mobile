@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 
 use moon_core::config::{AppConfig, TotalMode};
 use moon_core::feed::OrderRow;
-use moon_core::session::balances::{aggregate_account_figures, core_total_mode, BalanceFigures};
+use moon_core::session::balances::{aggregate_account_figures, core_total_mode, AccountReading, BalanceFigures, ReportedWallet};
 use moon_core::session::{BalanceState, CoreId, SessionManager};
 use moon_core::venue::{AccountMergeKey, Brand, MarketKind, WalletScope};
 use serde::Serialize;
@@ -145,8 +145,8 @@ pub struct WalletDto {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub withdrawing: Option<f64>,
     /// What the counted core itself says the wallet is worth, where that figure can be used.
-    #[serde(skip)]
     pub figure: Option<f64>,
+    pub decisions: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -216,7 +216,7 @@ pub fn total(session: &SessionManager, config: &AppConfig) -> Option<f64> {
 pub fn accounts(session: &SessionManager, config: &AppConfig, refresh: bool) -> AccountsDto {
     let store = session.store();
     let mut members: Vec<Member> = Vec::new();
-    let mut figures: Vec<(CoreId, String, BalanceFigures)> = Vec::new();
+    let mut figures: Vec<(CoreId, String, AccountReading)> = Vec::new();
     for server in &config.servers {
         if !(server.active && config.group(&server.group).active) {
             continue;
@@ -227,7 +227,7 @@ pub fn accounts(session: &SessionManager, config: &AppConfig, refresh: bool) -> 
             free: data.assets.global.free_usdt,
             total: data.assets.global.total_usdt,
         };
-        figures.push((server.id, server.name.clone(), reading));
+        figures.push((server.id, server.name.clone(), data.account_reading()));
         let merge = session.account_merge_key(server.id);
         let by_address = merge
             .is_none()
@@ -303,7 +303,25 @@ pub fn accounts(session: &SessionManager, config: &AppConfig, refresh: bool) -> 
         // A wallet belongs to a known account when the total folds it by account, or, on Gate and
         // HTX, by the deposit address its cores state.
         let owner = if kept.merge.is_some() || kept.by_address.is_some() { account_of(session, kept.id) } else { None };
-        wallets.push((owner, kept.id, wallet(session, &ordered, refresh)));
+        let mut dto = wallet(session, &ordered, refresh);
+        // Keep one asset list per account group. Summing that list per currency
+        // would duplicate coins when multiple cores return the same list.
+        if dto.kind == "futures" && kept.merge.as_ref().map(|k| k.brand()) == Some(Brand::Binance) {
+            let rows: Vec<_> = figures.iter()
+                .filter(|(id, _, _)| group.iter().any(|m| m.id == *id))
+                .cloned().collect();
+            if rows.iter().any(|(_, _, r)| r.wallet != ReportedWallet::Unknown) {
+                let sum = aggregate_account_figures(session, &config.servers, &rows).sum;
+                dto.decisions.extend(rows.iter().map(|(_, name, r)| format!("{} · {:?} {}", name, r.wallet, r.currency)));
+                dto.total = sum.total;
+                dto.figure = sum.total;
+                dto.state = if sum.awaiting > 0 { "awaiting" }
+                    else if sum.unpriced > 0 { "unpriced" }
+                    else if sum.stale > 0 { "stale" }
+                    else { "live" };
+            }
+        }
+        wallets.push((owner, kept.id, dto));
     }
 
     settle_books(&mut wallets, |core| {
@@ -348,16 +366,26 @@ fn settle_books(
         };
         let repeats = same_pool(wallet, &wallets[main].2);
         let own_sum = repeats && counts_another_sum(wallet);
-        let fold = match mode_of(*core) {
+        let mode = mode_of(*core);
+        let fold = match mode {
             Some(crate::hl_mode::Mode::OnePool) => true,
             Some(crate::hl_mode::Mode::Separate) | None => repeats && !own_sum,
         };
+        let reason = match mode {
+            Some(crate::hl_mode::Mode::OnePool) => "Unified",
+            Some(crate::hl_mode::Mode::Separate) => "Standard",
+            None => "mode unknown",
+        };
+        let decision = format!("{} · {} · {}", wallet.book.as_deref().unwrap_or("HIP-3"), reason,
+            if fold { "shared pool" } else if own_sum { "core balance" } else { "separate" });
         if fold {
+            wallets[main].2.decisions.push(decision);
             let (_, _, book) = wallets.remove(i);
             let main = if main > i { main - 1 } else { main };
             wallets[main].2.cores.extend(book.cores);
             continue;
         }
+        wallets[i].2.decisions.push(decision);
         if own_sum {
             let wallet = &mut wallets[i].2;
             let sum = wallet.figure.unwrap_or(0.0);
@@ -647,6 +675,7 @@ fn wallet(session: &SessionManager, members: &[&Member], refresh: bool) -> Walle
         small_count,
         small_usdt,
         withdrawing: None,
+        decisions: Vec::new(),
         figure: usable.then_some(kept.figures.total).filter(|t| t.is_finite() && *t > 0.0),
     }
 }
@@ -726,6 +755,7 @@ fn staking_wallet(stake: &crate::hl_staking::Stake, public: impl Fn(&str) -> Opt
         small_count: 0,
         small_usdt: 0.0,
         withdrawing: (stake.withdrawing > 0.0).then_some(stake.withdrawing),
+        decisions: vec!["HYPE staking".into()],
         figure: None,
     }
 }
@@ -1514,6 +1544,7 @@ mod tests {
             small_usdt: 0.0,
             withdrawing: None,
             figure: Some(total),
+            decisions: Vec::new(),
         }
     }
 
@@ -1590,5 +1621,30 @@ mod tests {
         assert_eq!(stable_hash(""), 0xcbf2_9ce4_8422_2325);
         assert_eq!(stable_hash("a"), 0xaf63_dc4c_8601_ec8c);
         assert_eq!(stable_hash("foobar"), 0x8594_4171_f739_67e8);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn binance_currency_and_shared_wallets_do_not_double_count() {
+    use moon_core::account::AccountIdentity;
+    use moon_core::session::balances::{aggregate_accounts, TotalMember};
+    use moon_core::venue::{merge_key, Venue};
+    let member = |currency: &str, total: f64, wallet: ReportedWallet| TotalMember {
+        name: currency.to_owned(),
+        reading: AccountReading {
+            currency: currency.to_owned(), wallet,
+            figures: BalanceFigures {state: BalanceState::Live, free: total, total},
+        },
+        mode: TotalMode::Auto,
+        merge: merge_key(Some(Venue { brand: Brand::Binance, kind: MarketKind::Futures }),
+                         AccountIdentity::from_auth("", "", 42)),
+    };
+    use ReportedWallet::{Currency, SharedUsd, Unknown};
+    for (mode, usdt, usdc, expected) in [
+        (Currency,100.,40.,140.), (SharedUsd,140.,140.,140.), (Unknown,100.,40.,100.),
+    ] {
+        let members = [member("USDT",usdt,mode), member("USDT",usdt,mode), member("USDC",usdc,mode)];
+        assert_eq!(aggregate_accounts(&members).sum.total, Some(expected));
     }
 }

@@ -258,7 +258,7 @@ impl Client {
         let hello = self.ask_on(&link, HELLO, json!({ "proto": super::PROTOCOL }).to_string().as_bytes(), Duration::from_secs(15))?;
         let hello = reply_json(hello)?;
         let value: Value = serde_json::from_str(&hello).unwrap_or(Value::Null);
-        if value["proto"].as_u64() != Some(u64::from(super::PROTOCOL)) {
+        if !super::compatible(&value) {
             return Err(ApiError::new("gateway_old", "Шлюз на станции другой версии: обновите его."));
         }
         match value["state"].as_str() {

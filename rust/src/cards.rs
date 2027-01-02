@@ -44,6 +44,7 @@ pub struct CardDto {
     pub ttl_ms: i64,
     /// The detect kind's badge: its code (`PMP`, `DRP`, ...) and colour.
     pub badge: String,
+    pub mini_spread: bool,
     pub badge_color: String,
     pub short: bool,
     pub alert: bool,
@@ -163,6 +164,7 @@ pub fn build(
                 coin,
                 born_ms: row.time_ms as i64,
                 ttl_ms: ttl_ms(row, server.synthetic),
+                mini_spread: kind == 24,
                 badge: badges.code(kind, row.is_short).to_string(),
                 badge_color: hex(badges.color(kind, false)),
                 short: row.is_short,

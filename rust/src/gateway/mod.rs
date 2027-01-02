@@ -49,7 +49,12 @@ use std::io::{Read, Write};
 ///    again; a gateway from 10 to 13 may leave it out.
 /// 15: `balance_change`, the total's change since the day and the month began, from the
 ///    balances the gateway writes down ([`crate::balance_log`]).
-pub const PROTOCOL: u32 = 15;
+/// 16: chart lines and order rows include engine-local action tickets.
+pub const PROTOCOL: u32 = 16;
+
+pub(super) fn compatible(value: &serde_json::Value) -> bool {
+    value["proto"].as_u64() == Some(u64::from(PROTOCOL))
+}
 
 /// Where the gateway's binary lives on the server.
 pub const BINARY: &str = "/opt/moonmobile/bin/moonmobile-gateway";
@@ -202,6 +207,15 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn version_boundaries() {
+        assert!(compatible(&serde_json::json!({"proto": 16})));
+        for version in [15, 17] {
+            assert!(!compatible(&serde_json::json!({"proto": version})));
+        }
+        assert!(!compatible(&serde_json::json!({})));
+    }
 
     #[test]
     fn json_survives_the_wire() {

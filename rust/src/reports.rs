@@ -417,7 +417,7 @@ fn strategy_choices(scope: &Scope, filter: &Value, doubles: &Doubles) -> Value {
         json!({
             "filter": trades,
             "group_by": ["strategy_name"],
-            "metrics": ["trades", "profit_usdt_sum"],
+            "metrics": ["trades", "profit_usdt_sum", "gross_win_usdt", "gross_loss_usdt", "winrate_pct"],
             "limit": 200,
         }),
     ));

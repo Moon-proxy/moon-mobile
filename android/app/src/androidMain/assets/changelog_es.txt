@@ -1,3 +1,12 @@
+v1.59b
+~ Para conectarte a través de la estación, actualiza la puerta de enlace a la versión 16. Actualiza también la aplicación en los demás teléfonos que usen esa estación.
++ El informe muestra el factor de beneficio, la ganancia media y la pérdida media. Puedes elegir el día de ayer o un intervalo de fechas.
++ Puedes filtrar las detecciones de MiniSpread y elegir su sonido.
++ El gráfico indica cuántas órdenes hay en cada nivel. Las posiciones muestran la distancia a la liquidación.
++ Los ajustes del registro incluyen diagnósticos de la conexión, los saldos, los comandos y el gráfico.
+! Al cancelar una orden o mover su precio, la aplicación comprueba que siga en la misma fase.
+! El saldo de Binance Futures tiene en cuenta las carteras separadas y compartidas según los datos del núcleo.
+
 v1.58b
 + El cambio del saldo total en el día y desde el primero de mes.
 ~ El fondo del gráfico cambia con el tema. Se elige por separado para el oscuro y el claro.

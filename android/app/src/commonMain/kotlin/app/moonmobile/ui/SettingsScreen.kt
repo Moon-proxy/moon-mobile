@@ -148,6 +148,7 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
     var logNote by remember { mutableStateOf<String?>(null) }
     var showUpdate by remember { mutableStateOf(false) }
     var showChanges by remember { mutableStateOf(false) }
+    var showDiagnostics by remember { mutableStateOf(false) }
     var showLog by remember { mutableStateOf(false) }
     val saveLogTo = rememberFolderPicker { tree ->
         if (tree != null) {
@@ -463,6 +464,13 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                         body(key = "station") { StationPanel(appState.snapshot) }
                     }
                     SettingsGroup.CHART -> {
+                        body {
+                            var gap by remember { mutableStateOf(AppPrefs.flag(context, "show_liq_gap", true)) }
+                            Check(tr("Расстояние до ликвидации"), gap, hint = "Liq %") {
+                                gap = it
+                                AppPrefs.setFlag(context, "show_liq_gap", it)
+                            }
+                        }
                         body(key = "chart-mark") {
                             Check(
                                 tr("Марк-прайс"),
@@ -763,6 +771,26 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                                 hint = tr("Громкостью медиа: слышно, даже когда звук уведомлений на телефоне выключен. Без галочки — громкостью уведомлений."),
                             ) { change(notify.copy(soundsMedia = it)) }
                         }
+                        body {
+                            var picking by remember { mutableStateOf(false) }
+                            val custom = userSounds.map { it.nameWithoutExtension }
+                            val choices = (custom + Sounds.builtIn).distinct()
+                            TextButton(onClick = { picking = true }) {
+                                Text("MiniSpread · " + notify.miniSound.ifBlank { tr("Звук стратегии") })
+                            }
+                            androidx.compose.material3.DropdownMenu(expanded = picking, onDismissRequest = { picking = false }) {
+                                for (name in listOf("") + choices) {
+                                    androidx.compose.material3.DropdownMenuItem(
+                                        text = { Text(name.ifBlank { tr("Звук стратегии") }) },
+                                        onClick = {
+                                            picking = false
+                                            change(notify.copy(miniSound = name))
+                                            if (name.isNotEmpty()) Sounds.preview(context, name)
+                                        },
+                                    )
+                                }
+                            }
+                        }
                         if (missingSounds.isNotEmpty()) {
                             body { SubHeading(tr("Нет в приложении")) }
                             body {
@@ -965,6 +993,7 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
                             }
                         }
                         body {
+                            TextButton(onClick = { showDiagnostics = true }) { Text(tr("Диагностика")) }
                             TextButton(onClick = { showLog = true }) { Text(tr("Последние записи")) }
                         }
                         logNote?.let { body { Note(it) } }
@@ -1021,6 +1050,7 @@ internal fun SettingsScreen(snapshot: Snapshot?, onBack: () -> Unit) {
     lockDialog?.let { mode -> LockPasswordDialog(mode) { lockDialog = null } }
     if (showUpdate) UpdateDialog { showUpdate = false }
     if (showChanges) ChangesDialog { showChanges = false }
+    if (showDiagnostics) DiagnosticsDialog { showDiagnostics = false }
     if (showLog) LogDialog { showLog = false }
 }
 
