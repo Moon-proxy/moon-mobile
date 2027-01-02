@@ -2,7 +2,7 @@ name: Android APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, kmp-test-1.59b]
   workflow_dispatch:
 
 concurrency:
@@ -171,10 +171,9 @@ jobs:
           mkdir -p out
           cp android/app/build/outputs/apk/release/app-release.apk "out/MoonMobile-v${MM_VERSION_NAME}.apk"
 
-      # On main the APK must carry the release key every installed copy has: an APK signed with
-      # anything else would not install over them.
+      # The signed test must update the installed app and retain its private storage.
       - name: Check signature
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/kmp-test-1.59b'
         run: |
           signer=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           cert=$("$signer" verify --print-certs "out/MoonMobile-v${MM_VERSION_NAME}.apk" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
@@ -183,6 +182,22 @@ jobs:
             echo "::error::The APK is not signed with the release key"
             exit 1
           fi
+
+      - name: Verify test upgrade against the current release
+        if: github.ref == 'refs/heads/kmp-test-1.59b'
+        run: |
+          set -euo pipefail
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          apk="out/MoonMobile-v${MM_VERSION_NAME}.apk"
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download"
+          curl --fail --location --silent --show-error --retry 3 "$base/version.json" -o "$RUNNER_TEMP/current.json"
+          current=$(jq -er '.code | numbers' "$RUNNER_TEMP/current.json")
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/app-info"
+          grep -F "package: name='app.moonmobile' versionCode='$MM_VERSION_CODE' versionName='$MM_VERSION_NAME'" "$RUNNER_TEMP/app-info"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/app-info"; then exit 1; fi
+          echo "Release code $current, signed test code $MM_VERSION_CODE"
+          test "$MM_VERSION_CODE" -gt "$current"
+          sha256sum "$apk"
 
       # The APK as it is, not in a zip: a test build is taken from here on the phone, and the
       # phone's file manager would not always get an APK out of the archive. Unzipped, the
@@ -252,7 +267,7 @@ jobs:
       # releases/latest, which skips pre-releases, and its tag (test-v…) is not counted when the
       # next version is chosen.
       - name: Publish test pre-release
-        if: github.ref != 'refs/heads/main'
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
